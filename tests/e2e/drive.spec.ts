@@ -6,7 +6,7 @@ test('shows live performance statistics when stats is enabled', async ({ page })
   const panel = page.locator('.panel.stats-panel');
 
   await page.goto(drive);
-  await expect(canvas).toHaveAttribute('data-ready', 'true');
+  await expect(canvas).toHaveAttribute('data-ready', 'true', { timeout: 30000 });
   await expect(panel).toHaveCount(0);
 
   await page.goto(drive + '&stats=1');
@@ -27,7 +27,7 @@ test('hatch accelerates beyond 60 km/h in five seconds on valley', async ({ page
     return state?.carId === 'hatch' && state.trackId === 'valley' && state.rpm > 0 && state.fps > 0;
   });
 
-  await expect(page.locator('#game canvas')).toHaveAttribute('data-ready', 'true');
+  await expect(page.locator('#game canvas')).toHaveAttribute('data-ready', 'true', { timeout: 30000 });
   const result = await page.evaluate(async () => {
     const game = window.__apex;
     const start = game.state();

@@ -16,3 +16,22 @@ export function circuitMap(track: Track, size: number, padding: number) {
   map.append(path,start);
   return map;
 }
+
+export class Minimap {
+  readonly element: SVGSVGElement;
+  private readonly player=svg('circle',{r:6,fill:'var(--accent)',stroke:'#fff','stroke-width':2});
+  private readonly ghost=svg('circle',{r:4,fill:'var(--ghost)'});
+  constructor(private readonly track: Track) {
+    this.element=circuitMap(track,200,19);
+    this.element.append(this.ghost,this.player);
+  }
+  update(player: {x:number; z:number}, ghost: {x:number; z:number} | null) {
+    const place=(circle: SVGCircleElement,p: {x:number;z:number})=>{
+      const [x,y]=this.track.minimapPoint(p.x,p.z);
+      circle.setAttribute('cx',x.toFixed(2)); circle.setAttribute('cy',y.toFixed(2));
+    };
+    place(this.player,player);
+    this.ghost.style.display=ghost?'':'none';
+    if(ghost) place(this.ghost,ghost);
+  }
+}

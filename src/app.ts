@@ -94,7 +94,7 @@ export class App {
     this.previous = performance.now();
     requestAnimationFrame(this.frame);
   }
-  private createMenu() { return new Menu(this.ui,this.changeMenu,this.selection,() => this.showroom); }
+  private createMenu() { return new Menu(this.ui,this.changeMenu,this.selection,() => this.showroom,() => this.drive); }
 
   private async startRace(trackId: TrackId, carId: CarConfig['id']) {
     this.selection.trackId=trackId; this.selection.carId=carId;

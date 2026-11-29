@@ -1,3 +1,5 @@
+import { Hud } from './hud';
+import type { DriveScene } from '@/game/driveScene';
 import { AudioEngine } from '@/audio/audioEngine';
 import * as settings from '@/game/settings';
 import { h, MenuNav } from './dom';
@@ -25,13 +27,14 @@ export class Menu {
   readonly countdown = new Countdown();
   readonly loading: LoadingScreen;
   private readonly screens: Record<MenuId, Screen>;
+  private hud?: Hud;
   private active?: { screen: Screen; layer: HTMLElement };
   private nav?: MenuNav;
   private transitioning = false;
   private changes = Promise.resolve();
 
   constructor(private readonly root: HTMLElement, private readonly change: (id: MenuId) => void,
-    selection: Selection, showroom: () => Showroom | undefined) {
+    selection: Selection, showroom: () => Showroom | undefined, drive: () => DriveScene | undefined) {
     this.loading = new LoadingScreen(selection);
     this.screens = {
       title: new Title(() => {
@@ -43,7 +46,15 @@ export class Menu {
       trackSelect: new TrackSelect(selection, () => { void this.show('loading'); }, () => { void this.show('carSelect'); }),
       loading: this.loading,
       countdown: { id: 'countdown', mount: root => this.countdown.mount(root), unmount: () => this.countdown.unmount() },
-      racing: { id: 'racing', mount: root => this.countdown.mount(root), unmount: () => this.countdown.unmount() },
+      racing: {
+        id: 'racing',
+        mount: root => {
+          const scene=drive();
+          if (scene) { this.hud=new Hud(scene); root.append(this.hud.element); }
+          this.countdown.mount(root);
+        },
+        unmount: () => { this.countdown.unmount(); this.hud?.element.remove(); this.hud=undefined; },
+      },
       settings: new SettingsScreen(() => { void this.show('mainMenu'); }),
       help: new HelpScreen(() => { void this.show('mainMenu'); }),
     };
@@ -62,6 +73,7 @@ export class Menu {
   };
 
   draw(dt: number) {
+    this.hud?.update();
     if (this.id === 'title' || this.id === 'mainMenu') this.lines.draw(dt);
   }
 

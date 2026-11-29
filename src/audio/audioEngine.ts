@@ -11,6 +11,7 @@ const sounds = {
 
 export class AudioEngine {
   private graph?: { context: AudioContext; master: GainNode; ui: GainNode; noise: AudioBuffer };
+  private paused = false;
 
   unlock(volume: Settings['volume']) {
     if (!this.graph) {
@@ -36,8 +37,15 @@ export class AudioEngine {
     ui.gain.setTargetAtTime(volume.effects, context.currentTime, .03);
   }
 
+  setPaused(paused: boolean) {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    const context = this.graph?.context;
+    if (context) void (paused ? context.suspend() : context.resume()).catch(() => {});
+  }
+
   swoosh() {
-    if (!this.graph) return;
+    if (!this.graph || this.paused) return;
     const { context, ui, noise } = this.graph, now = context.currentTime;
     const source = context.createBufferSource(), filter = context.createBiquadFilter();
     const envelope = context.createGain();
@@ -55,7 +63,7 @@ export class AudioEngine {
   }
 
   play(sound: UiSound) {
-    if (!this.graph) return;
+    if (!this.graph || this.paused) return;
     const { context, ui } = this.graph, { notes, length, gain } = sounds[sound];
     notes.forEach((note, i) => {
       const start = context.currentTime + i * length, end = start + length;

@@ -5,6 +5,8 @@ import * as settings from '@/game/settings';
 import { h, MenuNav } from './dom';
 import { HelpScreen } from './screens/help';
 import { MainMenu } from './screens/mainMenu';
+import { PauseScreen } from './screens/pause';
+import { ResultsScreen } from './screens/results';
 import type { Screen } from './screens/screen';
 import { SettingsScreen } from './screens/settings';
 import { TrackSelect } from './screens/trackSelect';
@@ -16,7 +18,8 @@ import type { Showroom } from '@/render/showroom';
 import { Title } from './screens/title';
 import { MENU_HEIGHT, MENU_WIDTH, SpeedLines } from './speedLines';
 
-export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'carSelect' | 'trackSelect' | 'loading' | 'countdown' | 'racing';
+export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'carSelect' | 'trackSelect' | 'loading' |
+  'countdown' | 'racing' | 'paused' | 'results';
 
 export class Menu {
   private readonly audio = new AudioEngine();
@@ -26,7 +29,9 @@ export class Menu {
   ]);
   readonly countdown = new Countdown();
   readonly loading: LoadingScreen;
+  readonly carSelect: CarSelect;
   private readonly screens: Record<MenuId, Screen>;
+  private settingsReturn: 'mainMenu' | 'paused' = 'mainMenu';
   private hud?: Hud;
   private active?: { screen: Screen; layer: HTMLElement };
   private nav?: MenuNav;
@@ -36,13 +41,15 @@ export class Menu {
   constructor(private readonly root: HTMLElement, private readonly change: (id: MenuId) => void,
     selection: Selection, showroom: () => Showroom | undefined, drive: () => DriveScene | undefined) {
     this.loading = new LoadingScreen(selection);
+    this.carSelect = new CarSelect(selection, showroom, () => { void this.show('trackSelect'); }, () => { void this.show('mainMenu'); });
+    const race = () => drive()?.race;
     this.screens = {
       title: new Title(() => {
         this.audio.unlock(settings.get().volume);
         void this.show('mainMenu');
       }),
       mainMenu: new MainMenu(id => { void this.show(id === 'drive' ? 'carSelect' : id); }),
-      carSelect: new CarSelect(selection, showroom, () => { void this.show('trackSelect'); }, () => { void this.show('mainMenu'); }),
+      carSelect: this.carSelect,
       trackSelect: new TrackSelect(selection, () => { void this.show('loading'); }, () => { void this.show('carSelect'); }),
       loading: this.loading,
       countdown: { id: 'countdown', mount: root => this.countdown.mount(root), unmount: () => this.countdown.unmount() },
@@ -55,7 +62,9 @@ export class Menu {
         },
         unmount: () => { this.countdown.unmount(); this.hud?.element.remove(); this.hud=undefined; },
       },
-      settings: new SettingsScreen(() => { void this.show('mainMenu'); }),
+      paused: new PauseScreen(race, id => { void this.show(id); }),
+      results: new ResultsScreen(race, id => { void this.show(id); }),
+      settings: new SettingsScreen(() => { void this.show(this.settingsReturn); }),
       help: new HelpScreen(() => { void this.show('mainMenu'); }),
     };
     settings.onChange(value => this.audio.setVolume(value.volume));
@@ -79,6 +88,8 @@ export class Menu {
 
   signal(count: number) { this.audio.play(count === 4 ? 'beepHigh' : 'beepLow'); }
 
+  setAudioPaused(paused: boolean) { this.audio.setPaused(paused); }
+
   show(id: MenuId) {
     this.changes = this.changes.then(() => this.switchScreen(id));
     return this.changes;
@@ -88,10 +99,12 @@ export class Menu {
     if (this.id === id) return;
     this.transitioning = true;
     const previous = this.active;
+    if (id === 'settings') this.settingsReturn = previous?.screen.id === 'paused' ? 'paused' : 'mainMenu';
     if (previous) {
       previous.layer.inert = true;
-      if (!(id === 'racing' && previous.screen.id === 'countdown')) {
-        previous.layer.classList.replace('screen-enter', 'screen-exit');
+      if (!document.hidden && !(id === 'racing' && previous.screen.id === 'countdown')) {
+        previous.layer.classList.remove('screen-enter');
+        previous.layer.classList.add('screen-exit');
         this.audio.swoosh();
         await Promise.all(previous.layer.getAnimations().map(animation => animation.finished.catch(() => {})));
       }
@@ -111,6 +124,7 @@ export class Menu {
     this.shell.classList.toggle('is-selection', id === 'carSelect' || id === 'trackSelect' || id === 'loading');
     this.shell.classList.toggle('is-live', id === 'countdown' || id==='racing');
     this.shell.classList.toggle('is-dialog', id === 'settings' || id === 'help');
+    this.shell.classList.toggle('is-race-dialog', id === 'paused' || id === 'results' || (id === 'settings' && this.settingsReturn === 'paused'));
     const layer = h('div', { class: id==='racing' ? 'menu-layer' : 'menu-layer screen-enter' });
     const screen = this.screens[id];
     this.shell.append(layer);

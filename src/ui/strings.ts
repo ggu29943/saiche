@@ -16,7 +16,7 @@ export const S = {
   pause: { title: '已暂停', resume: '继续', restart: '重新开始', settings: '设置', end: '结束练习',
            summary: (n: number, best: string) => `本次已完成 ${n} 圈 · 最佳 ${best}` },
   results: { title: '练习结束', newRecord: '新纪录', lap: '圈', time: '用时', status: '状态',
-             valid: '有效', invalid: '无效', again: '再来一次', menu: '返回主菜单' },
+             valid: '有效', invalid: '无效', noLaps: '尚未完成一圈', again: '再来一次', menu: '返回主菜单' },
   settings: { title: '设置', quality: '画质', q: { auto: '自动', low: '低', medium: '中', high: '高' },
               assists: '驾驶辅助', abs: 'ABS 防抱死', tcs: 'TCS 牵引力控制', esc: 'ESC 车身稳定', autoGear: '自动挡',
               steerAssist: '转向辅助', keyboard: '键盘', gamepad: '手柄', touch: '触屏',

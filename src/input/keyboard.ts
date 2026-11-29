@@ -21,6 +21,7 @@ const drivingKeys = new Set([...throttleKeys, ...brakeKeys, ...leftKeys, ...righ
 export class KeyboardInput {
   private readonly pressed = new Set<string>();
   private events: ActionEvent[] = [];
+  private enabled = true;
 
   constructor(private readonly target: Window = window) {
     target.addEventListener('keydown', this.onKeyDown);
@@ -44,6 +45,11 @@ export class KeyboardInput {
     return events;
   }
 
+  setEnabled(enabled: boolean) {
+    this.enabled = enabled;
+    this.clear();
+  }
+
   dispose(): void {
     this.target.removeEventListener('keydown', this.onKeyDown);
     this.target.removeEventListener('keyup', this.onKeyUp);
@@ -56,6 +62,7 @@ export class KeyboardInput {
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
+    if (!this.enabled) return;
     const action = actions.get(event.code);
     const driving = drivingKeys.has(event.code);
     if (!action && !driving) return;

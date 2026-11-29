@@ -24,12 +24,13 @@ export class DriveScene {
   readonly world: PhysicsWorld;
   readonly camera: CameraRig;
   private readonly input?: InputManager;
-  private readonly smoothing = new InputSmoothing();
+  private smoothing = new InputSmoothing();
   private readonly shifts: (-1 | 1)[] = [];
   override: DriveOverride | null = null;
   progressS: number;
   lapInvalid = false;
   frozen = false;
+  onPause?: () => void;
   race?: RaceController;
   ghostView?: GhostView;
   private readonly reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -67,12 +68,31 @@ export class DriveScene {
 
   startGrid(light: (count: number) => void) {
     this.ghostView?.dispose();
-    this.race = new RaceController(this.track,this.vehicle,light);
+    this.progressS = this.track.data.startS - this.track.data.spawnBehindStart;
+    resetToTrack(this.vehicle, this.track, this.progressS);
+    this.world.prev = { pos: [...this.vehicle.pos], q: [...this.vehicle.q] };
+    this.world.accumulator = this.world.lastImpact = 0;
+    this.elapsedSteps = this.nextResetStep = this.upsideDownSteps = 0;
+    this.lapInvalid = false;
+    this.brake = 0;
+    this.override = null;
+    this.setPaused(false);
+    this.camera.mode = 'chase';
+    this.camera.reset();
+    this.car.update(this.vehicle, this.vehicle.wheels, 1);
+    this.race = new RaceController(this.track, this.vehicle, light);
     this.ghostView = new GhostView(this.car);
     this.level.scene.add(this.ghostView.root);
-    this.frozen=false; this.camera.mode='chase'; this.camera.reset();
-    this.physicsTime=performance.now(); this.world.accumulator=0;
     light(1);
+  }
+
+  setPaused(paused: boolean) {
+    this.frozen = paused;
+    this.input?.setEnabled(!paused);
+    this.smoothing = new InputSmoothing();
+    this.shifts.length = 0;
+    this.pendingSteps = 0;
+    this.physicsTime = performance.now();
   }
 
   setQuality(quality: RaceRenderer['quality']) {
@@ -102,7 +122,7 @@ export class DriveScene {
     const settings = get();
     return {
       ...controls,
-      steer: steeringAssist(controls.steer, this.vehicle, settings.steeringAssist[intent.device]),
+      steer: this.override ? controls.steer : steeringAssist(controls.steer, this.vehicle, settings.steeringAssist[intent.device]),
       shift: this.shifts.shift() ?? 0,
       assists: settings.assists,
     };
@@ -144,6 +164,10 @@ export class DriveScene {
       this.input.poll();
       for (const event of this.input.consumeEvents()) {
         if (this.race?.phase === 'countdown') continue;
+        if (event === 'pause' && this.onPause) {
+          this.onPause();
+          if (this.frozen) return 0;
+        }
         if (event === 'ghost' && this.race) update({showGhost:!get().showGhost});
         if (event === 'reset') this.recover();
         if (event === 'camera') this.camera.cycle();
@@ -165,9 +189,11 @@ export class DriveScene {
       const ghost=racing && get().showGhost ? this.race.ghost?.sample(this.race.timer.lapTime) : null;
       this.ghostView?.update(ghost ?? null,this.car.carRoot.position);
     }
-    this.camera.update(dt, this.car, this.vehicle);
-    this.level.environment.update(this.car.carRoot.position, this.display.camera.position);
-    this.level.water?.update(dt);
+    if (!this.frozen || !this.race) {
+      this.camera.update(dt, this.car, this.vehicle);
+      this.level.environment.update(this.car.carRoot.position, this.display.camera.position);
+      this.level.water?.update(dt);
+    }
     this.display.draw(dt);
     return steps;
   }

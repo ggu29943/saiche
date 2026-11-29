@@ -28,6 +28,13 @@ export class LapTimer {
   get lapTime() { return this.elapsed - this.lapStart; }
   get lapDist() { return this.distance; }
   get invalid() { return this.invalidLap; }
+  get fastestValidLap() {
+    let fastest: LapRecord | undefined;
+    for (const lap of this.laps) {
+      if (lap.valid && (!fastest || lap.timeMs < fastest.timeMs)) fastest = lap;
+    }
+    return fastest;
+  }
 
   private progressDelta(from: number, to: number) {
     const { length } = this.track;

@@ -58,7 +58,7 @@ export class App {
     const track = params.get('track') === 'coast' ? TRACKS.coast : TRACKS.valley;
     const q = params.get('q');
     this.forced = q === 'low' || q === 'medium' || q === 'high' ? q : undefined;
-    const cycles = Number(params.get('cycle'));
+    const cycles = params.get('view') === 'drive' ? Number(params.get('cycle')) : 0;
     this.cycleLimit = Number.isSafeInteger(cycles) && cycles > 0 ? cycles : 0;
     if (params.get('view') === 'drive') {
       const id = params.get('car');
@@ -71,13 +71,23 @@ export class App {
       this.menu = this.createMenu();
       void this.menu.show('title');
     }
-    settings.onChange(this.applyQuality);
+    let defaultCamera = saved.camera;
+    settings.onChange(next => {
+      this.applyQuality(next);
+      if (defaultCamera !== next.camera && this.drive?.race?.phase === 'racing') {
+        this.drive.camera.mode = next.camera;
+        this.drive.camera.reset();
+      }
+      defaultCamera = next.camera;
+    });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.pauseRace(); });
     if (params.get('stats') === '1') this.stats = new StatsPanel(ui);
     const debug: DebugApi = {
       state: () => ({
         screen: this.menu?.id ?? (this.drive && !this.demo ? 'drive' : this.viewer ? 'track' : 'loading'),
         trackId: this.menu?.id === 'trackSelect' || this.menu?.id === 'loading' ? this.selection.trackId : this.drive?.track.data.id ?? this.viewer?.track.data.id ?? null,
-        carId: this.menu?.id === 'carSelect' || this.menu?.id === 'trackSelect' ? this.selection.carId : this.drive?.vehicle.cfg.id ?? null,
+        carId: this.menu?.id === 'carSelect' || this.menu?.id === 'trackSelect' || this.menu?.id === 'loading'
+          ? this.selection.carId : this.drive?.vehicle.cfg.id ?? null,
         carModel: this.showroom?.car?.source ?? this.drive?.car.source ?? null,
         paint: this.showroom?.car?.selectedPaint ?? this.drive?.car.selectedPaint ?? null,
         speedKmh: this.drive?.vehicle.speedKmh() ?? 0,
@@ -87,8 +97,13 @@ export class App {
         lastLapMs: this.drive?.race?.timer.laps.at(-1)?.timeMs ?? null, bestLapMs: this.drive?.race?.best?.lapMs ?? null,
         lapInvalid: this.drive?.race?.timer.invalid ?? this.drive?.lapInvalid ?? false, progressS: this.drive?.progressS ?? 0, fps: this.fps, quality: this.display?.quality ?? 'medium',
       }),
-      setPaint: index => { if (!this.demo) this.drive?.car.setPaint(index); },
-      startRace: (track,car) => this.startRace(track,car), setInputOverride: input => { if (this.drive && !this.demo) this.drive.override = input; }, skipCountdown: () => this.drive?.race?.go(),
+      setPaint: index => {
+        if (this.menu?.id === 'carSelect') this.menu.carSelect.paint(index);
+        else this.drive?.car.setPaint(index);
+      },
+      startRace: (track, car) => this.startRace(track, car),
+      setInputOverride: input => { if (this.drive && !this.demo) this.drive.override = input; },
+      skipCountdown: () => { if (this.menu?.id === 'countdown') this.drive?.race?.go(); },
     };
     window.__apex = debug;
     this.previous = performance.now();
@@ -132,19 +147,36 @@ export class App {
     if (this.display?.quality !== tier) this.drive.setQuality(tier);
   };
 
+  private pauseRace = () => {
+    if (this.menu?.id !== 'racing' || !this.drive?.race || this.drive.frozen) return;
+    this.drive.setPaused(true);
+    this.menu.setAudioPaused(true);
+    void this.menu.show('paused');
+  };
+
   private changeMenu = (id: MenuId) => {
+    if (id === 'paused' || id === 'results' || (id === 'settings' && this.drive?.race)) {
+      this.menu?.setAudioPaused(id !== 'results');
+      return;
+    }
+    this.menu?.setAudioPaused(false);
     if (id === 'countdown') {
       this.drive?.startGrid(count => {
         this.menu?.signal(count);
         this.menu?.countdown.update(count,0);
-        if (count === 4) {
+        if (count === 4 && this.menu?.id === 'countdown') {
           if (this.drive) this.drive.camera.mode=settings.get().camera;
           void this.menu?.show('racing');
         }
       });
       return;
     }
-    if (id === 'racing') { this.menu?.countdown.update(4,this.drive?.race?.timer.raceTime ?? 0); return; }
+    if (id === 'racing') {
+      if (this.drive?.frozen) this.drive.setPaused(false);
+      this.menu?.countdown.update(4, this.drive?.race?.timer.raceTime ?? 0);
+      if (document.hidden) this.pauseRace();
+      return;
+    }
     if (id === 'loading') {
       this.requestedBackdrop=undefined;
       const { trackId, carId } = this.selection;
@@ -215,8 +247,11 @@ export class App {
       if (display.quality !== latest) display.setQuality(latest);
       this.demo = Boolean(selection.demo);
       this.drive = new DriveScene(display, level, selection.demo);
-      this.drive.frozen = Boolean(progress);
-      if (progress) this.drive.camera.mode = 'chase';
+      if (progress) {
+        this.drive.onPause = this.pauseRace;
+        this.drive.setPaused(true);
+        this.drive.camera.mode = 'chase';
+      }
       if (!this.demo && !this.forced && settings.get().quality === 'auto') this.sampler = new AutoQuality(this.coarse);
     } else {
       const track = new Track(TRACKS[trackId]);
@@ -235,11 +270,12 @@ export class App {
 
   private cycleTrack() {
     const drive = this.drive;
-    if (!drive || this.demo || !this.cycleLimit || this.reported || !drive.display.renderer.domElement.dataset.ready) return;
+    if (!drive || this.menu || !this.cycleLimit || this.reported || !drive.display.renderer.domElement.dataset.ready) return;
     this.reported = true;
     console.info('[cycle]', this.switches, drive.track.data.id, { ...drive.display.renderer.info.memory });
     if (this.switches >= this.cycleLimit) return;
     this.cycleTimer = window.setTimeout(() => {
+      if (this.menu) return;
       this.switches++;
       const next = drive.track.data.id === 'valley' ? TRACKS.coast : TRACKS.valley;
       void this.openTrack(next.id, { cfg: drive.vehicle.cfg, paintIndex: drive.car.selectedPaint });

@@ -54,11 +54,13 @@ test('reset and off-track events invalidate one lap each', () => {
     timer.step(.1, pmod(spawn + distance, track.length), false);
   }
   expect(timer.laps.map(lap => lap.valid)).toEqual([false, true]);
+  expect(timer.fastestValidLap).toBe(timer.laps[1]);
   expect(timer.step(.1, pmod(spawn + distance, track.length), true)).toEqual([{ type: 'invalid', reason: 'offtrack' }]);
   expect(timer.step(.1, pmod(spawn + distance, track.length), true)).toEqual([]);
   timer.reset(spawn);
   expect(timer.lap).toBe(1);
   expect(timer.lapDist).toBe(-6);
   expect(timer.laps).toHaveLength(0);
+  expect(timer.fastestValidLap).toBeUndefined();
   expect(timer.invalid).toBe(false);
 });

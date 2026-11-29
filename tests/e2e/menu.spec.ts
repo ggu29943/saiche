@@ -1,7 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 
 async function screen(page: Page, name: string) {
-  await page.waitForFunction(name => window.__apex?.state().screen === name, name);
+  await page.waitForFunction(name => window.__apex?.state().screen === name, name, { polling: 30 });
+}
+
+function browserErrors(page: Page) {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  return errors;
 }
 
 async function movingBackdrop(page: Page, trackId: string) {
@@ -13,9 +20,7 @@ async function movingBackdrop(page: Page, trackId: string) {
 }
 
 test('drives both backgrounds and saves keyboard settings across reloads', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
-  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  const errors = browserErrors(page);
 
   await page.goto('/');
   await screen(page, 'title');
@@ -100,4 +105,99 @@ test('the full three-second start holds first gear and position', async ({ page 
   expect(finish.now-start.now).toBeGreaterThan(2800);
   expect(finish.state.gear).toBe(1);
   expect(Math.hypot(...finish.state.pos.map((value,i)=>value-start.state.pos[i]))).toBeLessThan(.5);
+});
+
+test('drives the full keyboard menu flow on coast and returns from results', async ({ page }) => {
+  const errors = browserErrors(page);
+  await page.goto('/');
+  await screen(page, 'title');
+  await page.keyboard.press('Enter');
+  await screen(page, 'mainMenu');
+  await expect(page.getByRole('button', { name: '开始驾驶' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await screen(page, 'carSelect');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('heading', { name: '雷隼 AWD' })).toBeVisible();
+  expect(await page.evaluate(() => window.__apex.state().carId)).toBe('rally');
+  await page.keyboard.press('Enter');
+  await screen(page, 'trackSelect');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('heading', { name: '灯塔海岸' })).toBeVisible();
+  expect(await page.evaluate(() => window.__apex.state().trackId)).toBe('coast');
+  await page.keyboard.press('Enter');
+  await screen(page, 'loading');
+  await expect(page.getByRole('progressbar')).toBeVisible();
+  await screen(page, 'countdown');
+  await screen(page, 'racing');
+  expect(await page.evaluate(() => window.__apex.state())).toMatchObject({ carId: 'rally', trackId: 'coast', gear: 1 });
+  await page.keyboard.press('Escape');
+  await screen(page, 'paused');
+  await expect(page.getByRole('button', { name: '继续', exact: true })).toBeFocused();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('button', { name: '结束练习' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await screen(page, 'results');
+  await expect(page.getByRole('heading', { name: '练习结束' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '尚未完成一圈' })).toBeVisible();
+  await expect(page.getByText('新纪录', { exact: true })).toHaveCount(0);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await screen(page, 'mainMenu');
+  await movingBackdrop(page, 'valley');
+  expect(errors).toEqual([]);
+});
+
+test('pauses on visibility loss, returns from settings, and reuses the grid for both restart actions', async ({ page }) => {
+  const errors = browserErrors(page);
+  await page.goto('/');
+  const spawn = await page.evaluate(async () => {
+    await window.__apex.startRace('valley', 'coupe');
+    const { pos } = window.__apex.state();
+    window.__apex.skipCountdown();
+    return pos;
+  });
+  await screen(page, 'racing');
+  const assetRequests: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.includes('/assets/')) assetRequests.push(request.url()); });
+  await page.evaluate(() => window.__apex.setInputOverride({ throttle: 1, brake: 0, handbrake: 0, steer: 0 }));
+  await page.waitForFunction(() => window.__apex.state().speedKmh > 15);
+  await page.keyboard.press('r');
+  await page.waitForFunction(() => window.__apex.state().lapInvalid);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Reflect.deleteProperty(document, 'hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await screen(page, 'paused');
+  const paused = await page.evaluate(() => window.__apex.state());
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await screen(page, 'settings');
+  await page.keyboard.press('Escape');
+  await screen(page, 'paused');
+  expect(await page.evaluate(() => window.__apex.state())).toMatchObject({ pos: paused.pos, lapTimeMs: paused.lapTimeMs });
+  await page.keyboard.press('p');
+  await screen(page, 'racing');
+  await page.waitForFunction(time => window.__apex.state().lapTimeMs > time, paused.lapTimeMs);
+  await page.keyboard.press('p');
+  await screen(page, 'paused');
+
+  for (const choice of ['重新开始', '再来一次']) {
+    if (choice === '再来一次') {
+      await page.getByRole('button', { name: '结束练习' }).click();
+      await screen(page, 'results');
+    }
+    await page.getByRole('button', { name: choice, exact: true }).click();
+    await screen(page, 'countdown');
+    const grid = await page.evaluate(() => window.__apex.state());
+    expect(grid).toMatchObject({ carId: 'coupe', trackId: 'valley', gear: 1, lap: 1, lapTimeMs: 0, lapInvalid: false });
+    expect(Math.hypot(...grid.pos.map((value, i) => value - spawn[i]))).toBeLessThan(.5);
+    await page.evaluate(() => window.__apex.skipCountdown());
+    await screen(page, 'racing');
+    await page.keyboard.press('Escape');
+    await screen(page, 'paused');
+  }
+  expect(assetRequests).toEqual([]);
+  expect(errors).toEqual([]);
 });

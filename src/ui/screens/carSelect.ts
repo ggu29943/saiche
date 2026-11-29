@@ -61,10 +61,11 @@ export class CarSelect implements Screen {
     this.info.querySelectorAll('.swatch').forEach((el,i) => el.setAttribute('aria-pressed',String(i === paint)));
   }
 
-  private paint(index: number) {
-    const id = this.selection.carId, value = pmod(index,CARS[id].visual.paints.length);
-    settings.update({paint:{[id]:value}});
-    this.showroom()?.select(id,value); this.reflectPaint();
+  paint(index: number) {
+    const id = this.selection.carId;
+    if (!Number.isInteger(index) || !CARS[id].visual.paints[index]) return;
+    settings.update({paint:{[id]:index}});
+    this.showroom()?.select(id,index); this.reflectPaint();
   }
 
   private change(dir: -1 | 1) {
@@ -83,7 +84,10 @@ export class CarSelect implements Screen {
   onAction(action: MenuAction) {
     if (action === 'back') this.back();
     if (action === 'left' || action === 'right') this.change(action === 'left' ? -1 : 1);
-    if (action === 'up' || action === 'down') this.paint(settings.get().paint[this.selection.carId]+(action==='down'?1:-1));
+    if (action === 'up' || action === 'down') {
+      const id = this.selection.carId;
+      this.paint(pmod(settings.get().paint[id] + (action === 'down' ? 1 : -1), CARS[id].visual.paints.length));
+    }
     if (action === 'confirm') this.confirm();
   }
 

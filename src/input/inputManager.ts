@@ -24,6 +24,10 @@ export class InputManager {
     return this.keyboard.consumeEvents();
   }
 
+  setEnabled(enabled: boolean) {
+    this.keyboard.setEnabled(enabled);
+  }
+
   dispose(): void {
     this.keyboard.dispose();
   }

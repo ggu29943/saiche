@@ -1,0 +1,41 @@
+.is-race-dialog .menu-speed-lines { visibility: hidden; }
+.is-race-dialog .menu-scrim {
+  background: var(--scrim);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.is-race-dialog .menu-scrim::after { display: none; }
+
+.race-menu-header { display: flex; justify-content: space-between; align-items: center; gap: 24px; }
+.race-menu-header .stripe-group { --stripe-width: 28px; }
+.pause-menu { width: 400px; }
+.pause-menu h1 { font: 700 32px/1.2 var(--font); }
+.pause-actions { display: grid; gap: 12px; margin: 22px 0; }
+.pause-choice { width: 100%; height: 58px; font-size: 20px; }
+.pause-choice > .unskew { display: block; }
+.pause-choice > .unskew::after {
+  content: ''; float: right; width: 8px; height: 8px; margin: 5px 4px;
+  border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg);
+}
+.pause-summary { color: var(--text-dim); font: 600 14px/1.5 var(--font); text-align: center; }
+
+.result-panel { width: 760px; padding: 36px 58px 32px; border-left: 4px solid var(--accent); }
+.result-panel h1 { font: 900 40px/1.2 var(--font); letter-spacing: .04em; }
+.record-badge {
+  margin-bottom: 10px; padding: 6px 10px; color: #090910; background: var(--best);
+  font: 800 12px/1 var(--font); letter-spacing: .2em;
+}
+.result-times { max-height: 425px; overflow: auto; scrollbar-width: thin; margin: 24px 0; }
+.result-times table { width: 100%; border-collapse: collapse; white-space: nowrap; text-align: right; }
+.result-times th, .result-times td { padding: 12px 8px; border-bottom: 1px solid var(--line); }
+.result-times thead { position: sticky; top: 0; background: var(--panel-solid); }
+.result-times thead th { color: var(--text-dim); font: 700 13px/1.3 var(--font); }
+.result-times tbody { font: 600 16px/1.35 var(--font); }
+.result-times tr > :first-child { text-align: left; }
+.result-times .fastest-lap { color: var(--best); }
+.result-times .invalid-lap > * { color: var(--text-dim); text-decoration: line-through; }
+.result-times td.no-laps { padding: 30px 0; color: var(--text-dim); text-align: center; }
+.result-actions { display: flex; justify-content: flex-end; gap: 18px; }
+.result-choice { width: 176px; min-width: 0; height: 46px; font-size: 17px; }
+.result-choice > .unskew { display: block; text-align: center; }
+.result-choice:is(.is-focused, :focus-visible) { transform: skewX(var(--skew)); }

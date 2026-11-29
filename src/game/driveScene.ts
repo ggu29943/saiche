@@ -12,7 +12,9 @@ import type { CarView } from '@/render/carView';
 import { RaceRenderer } from '@/render/renderer';
 import type { RaceScene } from './raceScene';
 import type { Track } from '@/track/track';
-import { get } from './settings';
+import { get, update } from './settings';
+import { RaceController, startGridInput } from './raceController';
+import { GhostView } from '@/render/ghostView';
 import { menuDriveInput, type DemoDrive } from './menuDriver';
 
 export type DriveOverride = Pick<DriveInput, 'steer' | 'throttle' | 'brake' | 'handbrake'>;
@@ -28,6 +30,9 @@ export class DriveScene {
   progressS: number;
   lapInvalid = false;
   frozen = false;
+  race?: RaceController;
+  ghostView?: GhostView;
+  private readonly reduced = matchMedia('(prefers-reduced-motion: reduce)');
   private brake = 0;
   private elapsedSteps = 0;
   private physicsTime = performance.now();
@@ -60,6 +65,16 @@ export class DriveScene {
     }
   }
 
+  startGrid(light: (count: number) => void) {
+    this.ghostView?.dispose();
+    this.race = new RaceController(this.track,this.vehicle,light);
+    this.ghostView = new GhostView(this.car);
+    this.level.scene.add(this.ghostView.root);
+    this.frozen=false; this.camera.mode='chase'; this.camera.reset();
+    this.physicsTime=performance.now(); this.world.accumulator=0;
+    light(1);
+  }
+
   setQuality(quality: RaceRenderer['quality']) {
     this.level.setQuality(quality);
     this.display.setQuality(quality);
@@ -68,6 +83,7 @@ export class DriveScene {
   dispose() {
     window.clearInterval(this.physicsTimer);
     this.input?.dispose();
+    this.ghostView?.dispose();
     this.level.dispose();
   }
 
@@ -76,6 +92,9 @@ export class DriveScene {
       const controls = menuDriveInput(this.track, this.vehicle);
       this.brake = controls.brake;
       return controls;
+    }
+    if (this.race?.phase === 'countdown') {
+      this.brake=0; return { ...startGridInput, assists:get().assists };
     }
     const intent = this.input!.intent();
     const controls = this.override ?? this.smoothing.step(intent, PHYSICS_DT);
@@ -96,6 +115,7 @@ export class DriveScene {
     this.camera.reset();
     this.shifts.length = 0;
     this.lapInvalid = true;
+    this.race?.timer.invalidate('reset');
     this.upsideDownSteps = 0;
     this.nextResetStep = this.elapsedSteps + Math.round(RESET_COOLDOWN_S / PHYSICS_DT);
   }
@@ -103,7 +123,9 @@ export class DriveScene {
   private afterStep = () => {
     this.elapsedSteps++;
     const [x, , z] = this.vehicle.pos;
-    this.progressS = this.track.project(x, z)?.s ?? this.progressS;
+    const projection = this.track.project(x,z);
+    this.progressS = projection?.s ?? this.progressS;
+    this.race?.step(projection);
     const up = qRot(this.vehicle.q, [0, 1, 0]);
     this.upsideDownSteps = up[1] < 0.3 ? this.upsideDownSteps + 1 : 0;
     if (this.upsideDownSteps * PHYSICS_DT >= AUTO_RESET_UPSIDE_DOWN_S) this.recover();
@@ -121,6 +143,8 @@ export class DriveScene {
     if (this.input) {
       this.input.poll();
       for (const event of this.input.consumeEvents()) {
+        if (this.race?.phase === 'countdown') continue;
+        if (event === 'ghost' && this.race) update({showGhost:!get().showGhost});
         if (event === 'reset') this.recover();
         if (event === 'camera') this.camera.cycle();
         if (event === 'shiftUp') this.shifts.push(1);
@@ -135,6 +159,12 @@ export class DriveScene {
     this.pendingSteps = 0;
     const pose = this.world.interpolated();
     this.car.update(pose, this.vehicle.wheels, this.world.accumulator / PHYSICS_DT, this.brake);
+    if (this.race) {
+      const racing=this.race.phase==='racing';
+      this.display.setLaunchRush(racing && !this.reduced.matches ? .35*Math.max(0,1-this.race.timer.raceTime/.4) : 0);
+      const ghost=racing && get().showGhost ? this.race.ghost?.sample(this.race.timer.lapTime) : null;
+      this.ghostView?.update(ghost ?? null,this.car.carRoot.position);
+    }
     this.camera.update(dt, this.car, this.vehicle);
     this.level.environment.update(this.car.carRoot.position, this.display.camera.position);
     this.level.water?.update(dt);

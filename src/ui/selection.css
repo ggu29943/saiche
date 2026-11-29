@@ -66,3 +66,14 @@
 .load-tip span { font:500 15px var(--font); }
 .menu-shell.is-live .menu-scrim,.menu-shell.is-live .menu-speed-lines { display:none; }
 .menu-shell.is-live .menu-layer { pointer-events:none; }
+.grid-overlay { position:absolute; inset:0; pointer-events:none; }
+.grid-display { position:absolute; top:18%; left:50%; transform:translateX(-50%); text-align:center; }
+.grid-lamp-panel { background:rgba(10,12,17,.91); padding:14px 27px; }
+.grid-lamps { display:flex; gap:18px; }
+.grid-lamps i { width:44px; height:44px; border-radius:50%; background:#2A2F38; }
+.grid-lamps .red { background:#FF3B30; box-shadow:0 0 24px #FF3B30; }
+.grid-lamps .green { background:#30D158; box-shadow:0 0 24px #30D158; }
+.grid-go { display:block; margin-top:12px; font:800 72px/1 var(--font); transform:skewX(var(--skew)); }
+.grid-go[hidden],.grid-hints[hidden],.grid-overlay[hidden] { display:none; }
+.grid-hints { position:absolute; bottom:5%; left:50%; transform:translateX(-50%); display:flex; flex-wrap:wrap; width:max-content;
+  max-width:88%; justify-content:center; gap:9px 15px; padding:12px 18px; background:var(--panel); font-size:12px; }

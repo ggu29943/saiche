@@ -1,7 +1,9 @@
 import type { Settings } from '@/game/settings';
 
-type UiSound = 'move' | 'confirm' | 'back';
+type UiSound = 'move' | 'confirm' | 'back' | 'beepLow' | 'beepHigh';
 const sounds = {
+  beepLow: { notes: [660], length: .18, gain: .25 },
+  beepHigh: { notes: [1320], length: .40, gain: .25 },
   move: { notes: [880], length: .03, gain: .15 },
   confirm: { notes: [660, 990], length: .04, gain: .2 },
   back: { notes: [990, 660], length: .04, gain: .2 },
@@ -60,8 +62,10 @@ export class AudioEngine {
       const tone = context.createOscillator(), envelope = context.createGain();
       tone.frequency.setValueAtTime(note, start);
       envelope.gain.setValueAtTime(0, start);
-      envelope.gain.linearRampToValueAtTime(gain, start + .004);
-      envelope.gain.linearRampToValueAtTime(0, end);
+      const beep = sound === 'beepLow' || sound === 'beepHigh';
+      envelope.gain.linearRampToValueAtTime(gain, start + (beep ? .005 : .004));
+      if (beep) envelope.gain.setTargetAtTime(0,start+.005,.04);
+      else envelope.gain.linearRampToValueAtTime(0, end);
       tone.connect(envelope).connect(ui);
       tone.start(start);
       tone.stop(end);

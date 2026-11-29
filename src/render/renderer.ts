@@ -7,7 +7,7 @@ export class RaceRenderer {
   readonly camera = new THREE.PerspectiveCamera(55, 1, 0.1, 2200);
   private composer?: ReturnType<typeof createPostFX>;
   private scene?: THREE.Scene;
-  private menu = false;
+  private menu: boolean | 'race' = false;
   private inFlight: WebGLSync | null = null;
   private submittedAt = 0;
   private nextSoftwareFrame = 0;
@@ -51,7 +51,7 @@ export class RaceRenderer {
     this.camera.updateProjectionMatrix();
   };
 
-  setScene(scene?: THREE.Scene, menu = false) {
+  setScene(scene?: THREE.Scene, menu: boolean | 'race' = false) {
     this.composer?.dispose();
     this.scene = scene;
     this.menu = menu;
@@ -63,7 +63,7 @@ export class RaceRenderer {
     this.renderer.renderLists.dispose();
   }
 
-  prepareScene(scene: THREE.Scene, menu = false) {
+  prepareScene(scene: THREE.Scene, menu: boolean | 'race' = false) {
     this.setScene(scene, menu);
     const previous = this.renderer.getRenderTarget();
     // Compile the same linear HDR shaders used by RenderPass on the first frame.
@@ -74,6 +74,8 @@ export class RaceRenderer {
       this.renderer.setRenderTarget(previous);
     }
   }
+
+  setLaunchRush(strength: number) { this.composer?.setLaunchRush(strength); }
 
   draw(dt: number) {
     if (!this.composer) return;

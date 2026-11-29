@@ -86,3 +86,18 @@ test('drives both backgrounds and saves keyboard settings across reloads', async
   for (const name of ['总音量', '引擎', '音效']) await expect(page.getByRole('slider', { name, exact: true })).toHaveValue('79');
   expect(errors).toEqual([]);
 });
+
+test('the full three-second start holds first gear and position', async ({ page }) => {
+  await page.goto('/');
+  const start = await page.evaluate(async () => {
+    await window.__apex.startRace('valley','hatch');
+    const state = window.__apex.state();
+    return { state, now: performance.now() };
+  });
+  expect(start.state.screen).toBe('countdown');
+  await screen(page,'racing');
+  const finish=await page.evaluate(()=>({ state:window.__apex.state(), now:performance.now() }));
+  expect(finish.now-start.now).toBeGreaterThan(2800);
+  expect(finish.state.gear).toBe(1);
+  expect(Math.hypot(...finish.state.pos.map((value,i)=>value-start.state.pos[i]))).toBeLessThan(.5);
+});

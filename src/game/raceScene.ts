@@ -48,7 +48,7 @@ export async function buildRaceScene(trackId: keyof typeof TRACKS, carId: keyof 
     const cameraRig = new CameraRig(display.camera, track, level.heightAt, demo?.framing);
     resources.beforeCompile();
     await stage('shaders');
-    await display.prepareScene(level.scene, Boolean(demo));
+    await display.prepareScene(level.scene, demo ? true : onProgress ? 'race' : false);
     report(1,'shaders');
     return { ...level, track, vehicle, world, carView, cameraRig, env: level.environment };
   } catch (error) { level.dispose(); throw error; }

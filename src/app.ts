@@ -41,6 +41,7 @@ export class App {
   private cycleTimer?: number;
   private reported = false;
   private menu?: Menu;
+  private raceLoading?: Promise<void>;
   private requestedBackdrop?: TrackId;
   private demo = false;
   private showroom?: Showroom;
@@ -51,7 +52,7 @@ export class App {
   private previousRender?: number;
   private stepsSinceRender = 0;
   private fps = 0;
-  constructor(readonly game: HTMLElement, ui: HTMLElement) {
+  constructor(readonly game: HTMLElement, private readonly ui: HTMLElement) {
     const saved = settings.load();
     const params = new URLSearchParams(location.search);
     const track = params.get('track') === 'coast' ? TRACKS.coast : TRACKS.valley;
@@ -67,12 +68,11 @@ export class App {
     } else if (params.get('view') === 'track') {
       void this.openTrack(track.id);
     } else {
-      this.menu = new Menu(ui, this.changeMenu, this.selection, () => this.showroom);
+      this.menu = this.createMenu();
       void this.menu.show('title');
     }
     settings.onChange(this.applyQuality);
     if (params.get('stats') === '1') this.stats = new StatsPanel(ui);
-    const pending = () => { throw new Error('not implemented'); };
     const debug: DebugApi = {
       state: () => ({
         screen: this.menu?.id ?? (this.drive && !this.demo ? 'drive' : this.viewer ? 'track' : 'loading'),
@@ -82,16 +82,28 @@ export class App {
         paint: this.showroom?.car?.selectedPaint ?? this.drive?.car.selectedPaint ?? null,
         speedKmh: this.drive?.vehicle.speedKmh() ?? 0,
         rpm: this.drive?.vehicle.rpm ?? 0, gear: this.drive?.vehicle.gear ?? 0,
-        pos: this.drive ? [...this.drive.vehicle.pos] : [0,0,0], lap: 0, lapTimeMs: 0, lastLapMs: null, bestLapMs: null,
-        lapInvalid: this.drive?.lapInvalid ?? false, progressS: this.drive?.progressS ?? 0, fps: this.fps, quality: this.display?.quality ?? 'medium',
+        pos: this.drive ? [...this.drive.vehicle.pos] : [0,0,0],
+        lap: this.drive?.race?.timer.lap ?? 0, lapTimeMs: Math.round((this.drive?.race?.timer.lapTime ?? 0)*1000),
+        lastLapMs: this.drive?.race?.timer.laps.at(-1)?.timeMs ?? null, bestLapMs: this.drive?.race?.best?.lapMs ?? null,
+        lapInvalid: this.drive?.race?.timer.invalid ?? this.drive?.lapInvalid ?? false, progressS: this.drive?.progressS ?? 0, fps: this.fps, quality: this.display?.quality ?? 'medium',
       }),
       setPaint: index => { if (!this.demo) this.drive?.car.setPaint(index); },
-      startRace: pending, setInputOverride: input => { if (this.drive && !this.demo) this.drive.override = input; }, skipCountdown: pending,
+      startRace: (track,car) => this.startRace(track,car), setInputOverride: input => { if (this.drive && !this.demo) this.drive.override = input; }, skipCountdown: () => this.drive?.race?.go(),
     };
     window.__apex = debug;
     this.previous = performance.now();
     requestAnimationFrame(this.frame);
   }
+  private createMenu() { return new Menu(this.ui,this.changeMenu,this.selection,() => this.showroom); }
+
+  private async startRace(trackId: TrackId, carId: CarConfig['id']) {
+    this.selection.trackId=trackId; this.selection.carId=carId;
+    this.menu ??= this.createMenu();
+    if (this.menu.id==='loading') this.changeMenu('loading');
+    else await this.menu.show('loading');
+    await this.raceLoading;
+  }
+
   private unloadTrack() {
     this.stepsSinceRender = 0;
     window.clearTimeout(this.cycleTimer);
@@ -121,12 +133,29 @@ export class App {
   };
 
   private changeMenu = (id: MenuId) => {
-    if (id === 'countdown') return;
+    if (id === 'countdown') {
+      this.drive?.startGrid(count => {
+        this.menu?.signal(count);
+        this.menu?.countdown.update(count,0);
+        if (count === 4) {
+          if (this.drive) this.drive.camera.mode=settings.get().camera;
+          void this.menu?.show('racing');
+        }
+      });
+      return;
+    }
+    if (id === 'racing') { this.menu?.countdown.update(4,this.drive?.race?.timer.raceTime ?? 0); return; }
     if (id === 'loading') {
+      this.requestedBackdrop=undefined;
       const { trackId, carId } = this.selection;
       const progress: LoadProgress = (value, step) => this.menu?.loading.update(value, step);
-      void this.openTrack(trackId, { cfg: CARS[carId], paintIndex: settings.get().paint[carId] },progress).then(() => {
-        if (this.menu?.id === 'loading' && this.drive) void this.menu.show('countdown');
+      const generation=this.generation+1;
+      this.raceLoading=this.openTrack(trackId, { cfg: CARS[carId], paintIndex: settings.get().paint[carId] },progress).then(async () => {
+        // The grid lights start once the player can see the track, including on a cold GPU.
+        while (generation===this.generation && this.drive && !this.display?.renderer.domElement.dataset.ready) {
+          await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+        }
+        if (generation===this.generation && this.menu?.id === 'loading' && this.drive) return this.menu.show('countdown');
       });
       return;
     }
@@ -187,6 +216,7 @@ export class App {
       this.demo = Boolean(selection.demo);
       this.drive = new DriveScene(display, level, selection.demo);
       this.drive.frozen = Boolean(progress);
+      if (progress) this.drive.camera.mode = 'chase';
       if (!this.demo && !this.forced && settings.get().quality === 'auto') this.sampler = new AutoQuality(this.coarse);
     } else {
       const track = new Track(TRACKS[trackId]);
@@ -226,6 +256,9 @@ export class App {
     this.viewer?.draw(dt / 1000);
     this.showroom?.draw(Math.min(dt/1000,.1));
     this.menu?.draw(dt / 1000);
+    if (this.drive?.race && (this.menu?.id==='racing' || this.menu?.id==='countdown')) {
+      this.menu.countdown.update(this.drive.race.lights,this.drive.race.timer.raceTime);
+    }
 
     // CPU physics also runs between GPU frames. Report all steps for the last frame actually drawn.
     if (render && (this.drive || this.viewer) && render.frame !== lastFrame) {

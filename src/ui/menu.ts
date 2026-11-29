@@ -6,6 +6,7 @@ import { MainMenu } from './screens/mainMenu';
 import type { Screen } from './screens/screen';
 import { SettingsScreen } from './screens/settings';
 import { TrackSelect } from './screens/trackSelect';
+import { Countdown } from './screens/countdown';
 import { LoadingScreen } from './screens/loading';
 import { CarSelect } from './screens/carSelect';
 import type { Selection } from './selection';
@@ -13,7 +14,7 @@ import type { Showroom } from '@/render/showroom';
 import { Title } from './screens/title';
 import { MENU_HEIGHT, MENU_WIDTH, SpeedLines } from './speedLines';
 
-export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'carSelect' | 'trackSelect' | 'loading' | 'countdown';
+export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'carSelect' | 'trackSelect' | 'loading' | 'countdown' | 'racing';
 
 export class Menu {
   private readonly audio = new AudioEngine();
@@ -21,11 +22,13 @@ export class Menu {
   private readonly shell = h('div', { class: 'menu-shell' }, [
     this.lines.canvas, h('div', { class: 'menu-scrim', 'aria-hidden': 'true' }),
   ]);
+  readonly countdown = new Countdown();
   readonly loading: LoadingScreen;
   private readonly screens: Record<MenuId, Screen>;
   private active?: { screen: Screen; layer: HTMLElement };
   private nav?: MenuNav;
   private transitioning = false;
+  private changes = Promise.resolve();
 
   constructor(private readonly root: HTMLElement, private readonly change: (id: MenuId) => void,
     selection: Selection, showroom: () => Showroom | undefined) {
@@ -39,7 +42,8 @@ export class Menu {
       carSelect: new CarSelect(selection, showroom, () => { void this.show('trackSelect'); }, () => { void this.show('mainMenu'); }),
       trackSelect: new TrackSelect(selection, () => { void this.show('loading'); }, () => { void this.show('carSelect'); }),
       loading: this.loading,
-      countdown: { id: 'countdown', mount() {}, unmount() {} },
+      countdown: { id: 'countdown', mount: root => this.countdown.mount(root), unmount: () => this.countdown.unmount() },
+      racing: { id: 'racing', mount: root => this.countdown.mount(root), unmount: () => this.countdown.unmount() },
       settings: new SettingsScreen(() => { void this.show('mainMenu'); }),
       help: new HelpScreen(() => { void this.show('mainMenu'); }),
     };
@@ -61,21 +65,31 @@ export class Menu {
     if (this.id === 'title' || this.id === 'mainMenu') this.lines.draw(dt);
   }
 
-  async show(id: MenuId) {
-    if (this.transitioning || this.id === id) return;
+  signal(count: number) { this.audio.play(count === 4 ? 'beepHigh' : 'beepLow'); }
+
+  show(id: MenuId) {
+    this.changes = this.changes.then(() => this.switchScreen(id));
+    return this.changes;
+  }
+
+  private async switchScreen(id: MenuId) {
+    if (this.id === id) return;
     this.transitioning = true;
     const previous = this.active;
     if (previous) {
       previous.layer.inert = true;
-      previous.layer.classList.replace('screen-enter', 'screen-exit');
-      this.audio.swoosh();
-      await Promise.all(previous.layer.getAnimations().map(animation => animation.finished.catch(() => {})));
+      if (!(id === 'racing' && previous.screen.id === 'countdown')) {
+        previous.layer.classList.replace('screen-enter', 'screen-exit');
+        this.audio.swoosh();
+        await Promise.all(previous.layer.getAnimations().map(animation => animation.finished.catch(() => {})));
+      }
       previous.screen.unmount();
       previous.layer.remove();
       this.active = undefined;
     }
     if (!this.shell.isConnected) this.root.prepend(this.shell);
-    this.nav ??= new MenuNav(action => {
+    if (id==='racing' || id==='countdown') { this.nav?.dispose(); this.nav=undefined; }
+    else this.nav ??= new MenuNav(action => {
       const screen = this.active?.screen;
       if (this.transitioning || !screen?.onAction) return;
       if (action === 'confirm' || action === 'back') this.audio.play(action);
@@ -83,9 +97,9 @@ export class Menu {
       screen.onAction(action);
     });
     this.shell.classList.toggle('is-selection', id === 'carSelect' || id === 'trackSelect' || id === 'loading');
-    this.shell.classList.toggle('is-live', id === 'countdown');
+    this.shell.classList.toggle('is-live', id === 'countdown' || id==='racing');
     this.shell.classList.toggle('is-dialog', id === 'settings' || id === 'help');
-    const layer = h('div', { class: 'menu-layer screen-enter' });
+    const layer = h('div', { class: id==='racing' ? 'menu-layer' : 'menu-layer screen-enter' });
     const screen = this.screens[id];
     this.shell.append(layer);
     this.active = { screen, layer };

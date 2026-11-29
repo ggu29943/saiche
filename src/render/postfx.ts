@@ -4,7 +4,7 @@ import { BloomEffect, BrightnessContrastEffect, HueSaturationEffect, EffectCompo
 import { QUALITY, type Quality } from './quality';
 import { RadialRushEffect } from './radialRush';
 
-export function createPostFX(renderer: WebGLRenderer, scene: Scene, camera: Camera, quality: Quality, menu = false) {
+export function createPostFX(renderer: WebGLRenderer, scene: Scene, camera: Camera, quality: Quality, mode: boolean | 'race' = false) {
   const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, multisampling: 0 });
   const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
   composer.addPass(new RenderPass(scene, camera));
@@ -18,7 +18,17 @@ export function createPostFX(renderer: WebGLRenderer, scene: Scene, camera: Came
       new HueSaturationEffect({ saturation: .15 }), new BrightnessContrastEffect({ contrast: .08 })));
   }
   const preset = quality === 'high' ? SMAAPreset.HIGH : SMAAPreset.MEDIUM;
-  composer.addPass(new EffectPass(camera, low ? new FXAAEffect() : new SMAAEffect({ preset })));
-  if (menu) composer.addPass(new EffectPass(camera, new RadialRushEffect()));
-  return composer;
+  const aa = new EffectPass(camera, low ? new FXAAEffect() : new SMAAEffect({ preset }));
+  composer.addPass(aa);
+  const rush = mode && new RadialRushEffect();
+  const pass = rush && new EffectPass(camera,rush);
+  if (pass) composer.addPass(pass);
+  function setLaunchRush(value: number) {
+    if (mode !== 'race' || !rush || !pass) return;
+    rush.strength.value=value;
+    pass.enabled=value>0;
+    aa.renderToScreen=!pass.enabled;
+  }
+  setLaunchRush(0);
+  return Object.assign(composer,{setLaunchRush});
 }

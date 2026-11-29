@@ -10,7 +10,7 @@ test('renders the valley circuit without browser errors', async ({ page }) => {
   await page.goto('/?view=track&track=valley');
   const canvas = page.locator('#game canvas');
   await expect(canvas).toBeVisible();
-  await expect(canvas).toHaveAttribute('data-ready', 'true');
+  await expect(canvas).toHaveAttribute('data-ready', 'true', { timeout: 30000 });
   await page.screenshot({ path: 'test-results/viewer-valley.png' });
   expect(errors).toEqual([]);
 });

@@ -1,7 +1,39 @@
-export const strings = {
-  title: '极限线',
-  stats: {
-    label: '性能统计',
-    metrics: ['FPS', '画质', 'draw calls', '三角面', '物理步数'],
+export const S = {
+  title: '极限线', titleEn: 'APEX LINE', pressAnyKey: '按任意键开始',
+  menu: { drive: '开始驾驶', settings: '设置', help: '操作说明', localBests: '本地最佳成绩' },
+  car: { power: '最大功率', torque: '最大扭矩', mass: '整备质量', accel: '0–100 km/h', paint: '涂装',
+         drive: { FWD: 'FWD 前驱', RWD: 'RWD 后驱', AWD: 'AWD 四驱' }, confirm: '确认' },
+  track: { length: '全长', elevation: '海拔落差', time: { valley: '晨间', coast: '黄昏' }, bests: '最佳圈' },
+  nav: { hint: '← → 选择   ↑ ↓ 换色   Enter 确认   Esc 返回', hintTrack: '← → 选择   Enter 开始   Esc 返回' },
+  loading: { assets: '加载素材…', mesh: '生成赛道…', terrain: '生成地形…', scenery: '摆放景物…', shaders: '编译着色器…' },
+  hud: { lap: (n: number) => `第 ${n} 圈`, last: '上一圈', best: '最佳', kmh: 'km/h', go: 'GO',
+         invalidOff: '本圈无效：四轮出界', invalidReset: '本圈无效：已重置车辆', wrongWay: '逆行',
+         newBest: (t: string) => `新的个人最佳！${t}`, sector: (i: number) => `S${i}` },
+  pause: { title: '已暂停', resume: '继续', restart: '重新开始', settings: '设置', end: '结束练习',
+           summary: (n: number, best: string) => `本次已完成 ${n} 圈 · 最佳 ${best}` },
+  results: { title: '练习结束', newRecord: '新纪录', lap: '圈', time: '用时', status: '状态',
+             valid: '有效', invalid: '无效', again: '再来一次', menu: '返回主菜单' },
+  settings: { title: '设置', quality: '画质', q: { auto: '自动', low: '低', medium: '中', high: '高' },
+              assists: '驾驶辅助', abs: 'ABS 防抱死', tcs: 'TCS 牵引力控制', esc: 'ESC 车身稳定', autoGear: '自动挡',
+              steerAssist: '转向辅助', keyboard: '键盘', gamepad: '手柄', touch: '触屏',
+              display: '显示', camera: '默认视角', cam: { chase: '追尾', chaseFar: '远追尾', hood: '引擎盖', bumper: '保险杠' },
+              ghost: '幽灵车', volume: '音量', master: '总音量', engine: '引擎', effects: '音效',
+              note: '画质中的地形精度与景物数量在下次加载赛道时生效', back: '返回' },
+  help: {
+    title: '操作说明',
+    keyboard: [['W / ↑', '油门'], ['S / ↓', '刹车 / 倒车'], ['A D / ← →', '转向'], ['空格', '手刹'], ['Q / E', '降档 / 升档（手动挡）'],
+               ['C', '切换视角'], ['R', '重置车辆'], ['G', '幽灵车开关'], ['Esc / P', '暂停']],
+    gamepad: [['左摇杆', '转向'], ['RT', '油门'], ['LT', '刹车 / 倒车'], ['A', '手刹'], ['LB / RB', '降档 / 升档'],
+              ['Y', '切换视角'], ['X', '重置车辆'], ['View', '幽灵车开关'], ['Menu', '暂停']],
+    touch: [['左半屏左右拖动', '转向'], ['右下「油门」', '油门'], ['右下「刹车」', '刹车 / 倒车'], ['「手刹」', '手刹'],
+            ['右上按钮', '暂停 / 视角 / 重置']],
   },
-};
+  touch: { throttle: '油门', brake: '刹车', handbrake: '手刹' },
+  rotate: '请将设备横过来',
+  empty: '—',
+} as const;
+
+export const statsStrings = {
+  label: '性能统计',
+  metrics: ['FPS', '画质', 'draw calls', '三角面', '物理步数'],
+} as const;

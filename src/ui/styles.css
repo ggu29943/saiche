@@ -1,48 +1,86 @@
 :root {
-  --font: "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font: "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", system-ui, sans-serif;
   --text: #F2F4F7;
   --text-dim: #9AA3AF;
   --text-faint: #5F6773;
   --accent: #FF4D2E;          /* 主强调色：信号橙红 */
   --accent-soft: rgba(255, 77, 46, 0.16);
+  --amber: #FFB020;
   --good: #3DDC84;            /* 比最佳快 */
   --bad: #FF5A5A;             /* 比最佳慢 */
   --best: #B57BFF;            /* 个人最佳 */
   --ghost: #7FD1FF;
-  --panel: rgba(14, 17, 23, 0.72);
+  --panel: rgba(10, 12, 17, 0.74);
   --panel-solid: #0E1117;
-  --line: rgba(255, 255, 255, 0.08);
+  --line: rgba(255, 255, 255, 0.10);
   --scrim: rgba(6, 8, 12, 0.66);
-  --radius: 14px;
-  --radius-sm: 8px;
+  --skew: -10deg;
   --shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --screen-in: 200ms;
+  --screen-out: 160ms;
 }
 html, body { margin: 0; height: 100%; background: #07090C; color: var(--text); font-family: var(--font); overflow: hidden; -webkit-font-smoothing: antialiased; }
 #game { position: fixed; inset: 0; }
 #ui { position: fixed; inset: 0; pointer-events: none; }
 #ui > * { pointer-events: auto; }
+.ui-motion-defs { display: block; position: absolute; pointer-events: none; }
 .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: var(--shadow); }
+.unskew { transform: skewX(10deg); }
+.panel, .btn, .tag, .swatch { box-sizing: border-box; transform: skewX(var(--skew)); border-radius: 0; }
+.panel {
+  background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+.tag { display: inline-flex; align-items: center; }
+.btn {
+  display: flex; align-items: center; justify-content: center; gap: 12px; min-width: 280px; height: 52px; padding: 0 20px;
+  background: rgba(10, 12, 17, 0.62); border: 1px solid var(--line); color: var(--text);
+  font: 600 17px/1 var(--font); letter-spacing: 0.02em; cursor: pointer;
+  transition: background 160ms var(--ease), border-color 160ms var(--ease), transform 160ms var(--ease);
+}
+.btn:hover { border-color: var(--accent); }
+.btn:is(.is-focused, :focus-visible) {
+  outline: 1px solid var(--accent); outline-offset: 2px; border-color: transparent; background: var(--accent-soft);
+}
+.stripe-group { display: flex; align-items: center; gap: 22px; }
+.stripe {
+  display: block; width: var(--stripe-width, 55px); height: 10px;
+  background: var(--accent); transform: skewX(-35deg);
+}
+.stripe:nth-child(2) { opacity: .78; }
+.stripe:nth-child(3) { opacity: .56; }
+.key-hint { display: inline-flex; align-items: center; gap: 8px; }
+.keycap {
+  display: inline-grid; place-items: center; box-sizing: border-box; min-width: 25px; padding: 3px 6px;
+  border: 1px solid var(--line); border-radius: 4px; background: rgba(255, 255, 255, .06);
+  color: var(--text); font: 700 12px/1.25 var(--font); white-space: nowrap;
+}
 #ui > .stats-panel {
   position: absolute;
   bottom: max(12px, env(safe-area-inset-bottom));
   left: max(12px, env(safe-area-inset-left));
-  display: grid;
-  grid-template-columns: auto minmax(7ch, auto);
-  gap: 2px 12px;
-  margin: 0;
-  padding: 8px 12px;
+  padding: 8px 16px;
   font: 12px/1.5 ui-monospace, Consolas, monospace;
   pointer-events: none;
 }
+.stats-values { display: grid; grid-template-columns: auto minmax(7ch, auto); gap: 2px 12px; margin: 0; }
 .stats-panel dt { color: var(--text-dim); }
 .stats-panel dd { margin: 0; text-align: right; }
-.btn { display: flex; align-items: center; gap: 12px; min-width: 280px; height: 52px; padding: 0 20px; border-radius: var(--radius-sm);
-       background: transparent; border: 1px solid var(--line); color: var(--text); font: 600 17px/1 var(--font); letter-spacing: 0.02em;
-       cursor: pointer; transition: background 160ms var(--ease), border-color 160ms var(--ease), transform 160ms var(--ease); }
-.btn:hover, .btn.is-focused { background: var(--accent-soft); border-color: var(--accent); transform: translateX(6px); }
-.btn.is-focused::before { content: ""; width: 4px; height: 20px; border-radius: 2px; background: var(--accent); }
-.screen-enter { animation: screenIn 280ms var(--ease) both; }
-@keyframes screenIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .screen-enter { animation: none; } .btn { transition: none; } }
+.screen-enter { animation: screenIn var(--screen-in) var(--ease) both; }
+.screen-exit { animation: screenOut var(--screen-out) ease-in both; pointer-events: none; }
+@keyframes screenIn {
+  from { opacity: 0; transform: translateX(14vw); filter: url(#ui-motion-blur); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@keyframes screenOut {
+  from { opacity: 1; transform: none; filter: none; }
+  to { opacity: 0; transform: translateX(-14vw); filter: url(#ui-motion-blur); }
+}
+@keyframes screenFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes screenFadeOut { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .screen-enter { animation-name: screenFadeIn; }
+  .screen-exit { animation-name: screenFadeOut; }
+  .btn { transition: none; }
+}

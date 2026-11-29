@@ -9,6 +9,11 @@
 </head>
 <body>
   <div id="game"></div>
+  <svg class="ui-motion-defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <filter id="ui-motion-blur" x="-10%" width="120%">
+      <feGaussianBlur stdDeviation="3 0" />
+    </filter>
+  </svg>
   <div id="ui"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>

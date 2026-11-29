@@ -5,10 +5,13 @@ import { HelpScreen } from './screens/help';
 import { MainMenu } from './screens/mainMenu';
 import type { Screen } from './screens/screen';
 import { SettingsScreen } from './screens/settings';
+import { CarSelect } from './screens/carSelect';
+import type { Selection } from './selection';
+import type { Showroom } from '@/render/showroom';
 import { Title } from './screens/title';
 import { MENU_HEIGHT, MENU_WIDTH, SpeedLines } from './speedLines';
 
-export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help';
+export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'carSelect' | 'trackSelect';
 
 export class Menu {
   private readonly audio = new AudioEngine();
@@ -21,13 +24,16 @@ export class Menu {
   private nav?: MenuNav;
   private transitioning = false;
 
-  constructor(private readonly root: HTMLElement, private readonly change: (id: MenuId | 'drive') => void) {
+  constructor(private readonly root: HTMLElement, private readonly change: (id: MenuId) => void,
+    selection: Selection, showroom: () => Showroom | undefined) {
     this.screens = {
       title: new Title(() => {
         this.audio.unlock(settings.get().volume);
         void this.show('mainMenu');
       }),
-      mainMenu: new MainMenu(id => { void this.show(id); }),
+      mainMenu: new MainMenu(id => { void this.show(id === 'drive' ? 'carSelect' : id); }),
+      carSelect: new CarSelect(selection, showroom, () => { void this.show('trackSelect'); }, () => { void this.show('mainMenu'); }),
+      trackSelect: { id: 'trackSelect', mount() {}, unmount() {}, onAction: action => { if (action === 'back') void this.show('carSelect'); } },
       settings: new SettingsScreen(() => { void this.show('mainMenu'); }),
       help: new HelpScreen(() => { void this.show('mainMenu'); }),
     };
@@ -49,7 +55,7 @@ export class Menu {
     if (this.id === 'title' || this.id === 'mainMenu') this.lines.draw(dt);
   }
 
-  async show(id: MenuId | 'drive') {
+  async show(id: MenuId) {
     if (this.transitioning || this.id === id) return;
     this.transitioning = true;
     const previous = this.active;
@@ -62,26 +68,21 @@ export class Menu {
       previous.layer.remove();
       this.active = undefined;
     }
-    if (id === 'drive') {
-      this.nav?.dispose();
-      this.nav = undefined;
-      this.shell.remove();
-    } else {
-      if (!this.shell.isConnected) this.root.prepend(this.shell);
-      this.nav ??= new MenuNav(action => {
-        const screen = this.active?.screen;
-        if (this.transitioning || !screen?.onAction) return;
-        if (action === 'confirm' || action === 'back') this.audio.play(action);
-        else if (screen.id !== 'help') this.audio.play('move');
-        screen.onAction(action);
-      });
-      this.shell.classList.toggle('is-dialog', id === 'settings' || id === 'help');
-      const layer = h('div', { class: 'menu-layer screen-enter' });
-      const screen = this.screens[id];
-      this.shell.append(layer);
-      this.active = { screen, layer };
-      screen.mount(layer);
-    }
+    if (!this.shell.isConnected) this.root.prepend(this.shell);
+    this.nav ??= new MenuNav(action => {
+      const screen = this.active?.screen;
+      if (this.transitioning || !screen?.onAction) return;
+      if (action === 'confirm' || action === 'back') this.audio.play(action);
+      else if (screen.id !== 'help') this.audio.play('move');
+      screen.onAction(action);
+    });
+    this.shell.classList.toggle('is-selection', id === 'carSelect' || id === 'trackSelect');
+    this.shell.classList.toggle('is-dialog', id === 'settings' || id === 'help');
+    const layer = h('div', { class: 'menu-layer screen-enter' });
+    const screen = this.screens[id];
+    this.shell.append(layer);
+    this.active = { screen, layer };
+    screen.mount(layer);
     this.transitioning = false;
     this.change(id);
   }

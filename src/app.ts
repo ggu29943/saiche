@@ -12,6 +12,8 @@ import type { DemoDrive } from './game/menuDriver';
 import { CARS, TRACKS } from './data';
 import type { DebugApi } from './debug/debugApi';
 import { Menu, type MenuId } from './ui/menu';
+import { Showroom } from './render/showroom';
+import type { Selection } from './ui/selection';
 import { StatsPanel } from './ui/statsPanel';
 
 type TrackId = Track['data']['id'];
@@ -41,7 +43,8 @@ export class App {
   private menu?: Menu;
   private requestedBackdrop?: TrackId;
   private demo = false;
-  private practice = false;
+  private showroom?: Showroom;
+  private readonly selection: Selection = { carId: 'hatch', trackId: 'valley' };
   private readonly stats?: StatsPanel;
   private readonly intervals: number[] = [];
   private previous = performance.now();
@@ -64,8 +67,7 @@ export class App {
     } else if (params.get('view') === 'track') {
       void this.openTrack(new Track(track));
     } else {
-      this.menu = new Menu(ui, this.changeMenu);
-      window.addEventListener('keydown', this.returnToMenu);
+      this.menu = new Menu(ui, this.changeMenu, this.selection, () => this.showroom);
       void this.menu.show('title');
     }
     settings.onChange(this.applyQuality);
@@ -75,8 +77,9 @@ export class App {
       state: () => ({
         screen: this.menu?.id ?? (this.drive && !this.demo ? 'drive' : this.viewer ? 'track' : 'loading'),
         trackId: this.drive?.track.data.id ?? this.viewer?.track.data.id ?? null,
-        carId: this.drive?.vehicle.cfg.id ?? null,
-        carModel: this.drive?.car.source ?? null, paint: this.drive?.car.selectedPaint ?? null,
+        carId: this.menu?.id === 'carSelect' || this.menu?.id === 'trackSelect' ? this.selection.carId : this.drive?.vehicle.cfg.id ?? null,
+        carModel: this.showroom?.car?.source ?? this.drive?.car.source ?? null,
+        paint: this.showroom?.car?.selectedPaint ?? this.drive?.car.selectedPaint ?? null,
         speedKmh: this.drive?.vehicle.speedKmh() ?? 0,
         rpm: this.drive?.vehicle.rpm ?? 0, gear: this.drive?.vehicle.gear ?? 0,
         pos: this.drive ? [...this.drive.vehicle.pos] : [0,0,0], lap: 0, lapTimeMs: 0, lastLapMs: null, bestLapMs: null,
@@ -96,6 +99,8 @@ export class App {
     this.sampler = undefined;
     this.reported = false;
     this.display?.setScene();
+    this.showroom?.dispose();
+    this.showroom = undefined;
     this.drive?.dispose();
     this.viewer?.dispose();
     this.drive = undefined;
@@ -115,25 +120,32 @@ export class App {
     if (this.display?.quality !== tier) this.drive.setQuality(tier);
   };
 
-  private changeMenu = (id: MenuId | 'drive') => {
-    if (id === 'drive') {
-      // T42 接入选车前，开始键使用已完成的自由驾驶。
-      this.practice = true;
+  private changeMenu = (id: MenuId) => {
+    if (id === 'carSelect' || id === 'trackSelect') {
       this.requestedBackdrop = undefined;
-      void this.openTrack(new Track(TRACKS.valley), { cfg: CARS.hatch, paintIndex: settings.get().paint.hatch });
+      const generation = ++this.generation;
+      this.sceneQueue = this.sceneQueue.then(async () => {
+        if (generation !== this.generation) return;
+        this.unloadTrack();
+        if (id !== 'carSelect') return;
+        const display = this.display ??= new RaceRenderer(this.game, this.targetQuality(), false);
+        const room = new Showroom(display);
+        try {
+          await room.load(new AssetManager(import.meta.env.BASE_URL + 'assets/'));
+          if (generation !== this.generation) { room.dispose(); return; }
+          const car = this.selection.carId;
+          room.select(car, settings.get().paint[car]);
+          await display.prepareScene(room.scene);
+          if (generation !== this.generation) { room.dispose(); return; }
+          this.showroom = room;
+        } catch (error) { room.dispose(); throw error; }
+      }).catch(error => console.warn('[showroom]', error));
       return;
     }
     const trackId = id === 'title' ? 'coast' : 'valley';
     if (this.requestedBackdrop === trackId) return;
     this.requestedBackdrop = trackId;
     void this.openTrack(new Track(TRACKS[trackId]), menuDrives[trackId]);
-  };
-
-  private returnToMenu = (event: KeyboardEvent) => {
-    if (!this.practice || event.repeat || (event.key !== 'Escape' && event.key !== 'Backspace')) return;
-    event.preventDefault();
-    this.practice = false;
-    void this.menu?.show('mainMenu');
   };
 
   private openTrack(track: Track, selection?: { cfg: CarConfig; paintIndex: number; demo?: DemoDrive }) {
@@ -219,6 +231,7 @@ export class App {
     const lastFrame = render?.frame;
     this.stepsSinceRender += this.drive?.draw(Math.min(dt / 1000, 0.1)) ?? 0;
     this.viewer?.draw(dt / 1000);
+    this.showroom?.draw(Math.min(dt/1000,.1));
     this.menu?.draw(dt / 1000);
 
     // CPU physics also runs between GPU frames. Report all steps for the last frame actually drawn.

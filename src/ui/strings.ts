@@ -57,3 +57,8 @@ export const menuStrings = {
   backKey: 'Esc',
   km: 'km',
 } as const;
+
+export const selectionStrings = {
+  car: '选择车辆', track: '选择赛道', previous: '上一项', next: '下一项', changeCar: '选车', changePaint: '换色',
+  confirm: '确认 ›', paintNumber: (n: number) => '涂装 ' + n,
+} as const;

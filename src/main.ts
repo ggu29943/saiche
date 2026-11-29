@@ -1,4 +1,5 @@
 import './ui/styles.css';
 import './ui/menus.css';
+import './ui/selection.css';
 import { App } from './app';
 new App(document.getElementById('game')!, document.getElementById('ui')!);

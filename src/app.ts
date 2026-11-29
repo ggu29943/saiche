@@ -3,7 +3,7 @@ import { buildTrackScene } from './render/trackScene';
 import { TrackViewer } from './render/trackViewer';
 import { Track } from './track/track';
 import { AssetManager } from './assets/assetManager';
-import { CarView } from './render/carView';
+import { buildRaceScene, type LoadProgress } from './game/raceScene';
 import type { CarConfig } from './physics/types';
 import { AutoQuality, initialQuality, type Quality } from './render/quality';
 import * as settings from './game/settings';
@@ -63,9 +63,9 @@ export class App {
       const id = params.get('car');
       const cfg = id === 'coupe' || id === 'rally' ? CARS[id] : CARS.hatch;
       const paintIndex = Number(params.get('paint') ?? saved.paint[cfg.id]);
-      void this.openTrack(new Track(track), { cfg, paintIndex });
+      void this.openTrack(track.id, { cfg, paintIndex });
     } else if (params.get('view') === 'track') {
-      void this.openTrack(new Track(track));
+      void this.openTrack(track.id);
     } else {
       this.menu = new Menu(ui, this.changeMenu, this.selection, () => this.showroom);
       void this.menu.show('title');
@@ -76,7 +76,7 @@ export class App {
     const debug: DebugApi = {
       state: () => ({
         screen: this.menu?.id ?? (this.drive && !this.demo ? 'drive' : this.viewer ? 'track' : 'loading'),
-        trackId: this.drive?.track.data.id ?? this.viewer?.track.data.id ?? null,
+        trackId: this.menu?.id === 'trackSelect' || this.menu?.id === 'loading' ? this.selection.trackId : this.drive?.track.data.id ?? this.viewer?.track.data.id ?? null,
         carId: this.menu?.id === 'carSelect' || this.menu?.id === 'trackSelect' ? this.selection.carId : this.drive?.vehicle.cfg.id ?? null,
         carModel: this.showroom?.car?.source ?? this.drive?.car.source ?? null,
         paint: this.showroom?.car?.selectedPaint ?? this.drive?.car.selectedPaint ?? null,
@@ -121,6 +121,15 @@ export class App {
   };
 
   private changeMenu = (id: MenuId) => {
+    if (id === 'countdown') return;
+    if (id === 'loading') {
+      const { trackId, carId } = this.selection;
+      const progress: LoadProgress = (value, step) => this.menu?.loading.update(value, step);
+      void this.openTrack(trackId, { cfg: CARS[carId], paintIndex: settings.get().paint[carId] },progress).then(() => {
+        if (this.menu?.id === 'loading' && this.drive) void this.menu.show('countdown');
+      });
+      return;
+    }
     if (id === 'carSelect' || id === 'trackSelect') {
       this.requestedBackdrop = undefined;
       const generation = ++this.generation;
@@ -145,65 +154,49 @@ export class App {
     const trackId = id === 'title' ? 'coast' : 'valley';
     if (this.requestedBackdrop === trackId) return;
     this.requestedBackdrop = trackId;
-    void this.openTrack(new Track(TRACKS[trackId]), menuDrives[trackId]);
+    void this.openTrack(trackId, menuDrives[trackId]);
   };
 
-  private openTrack(track: Track, selection?: { cfg: CarConfig; paintIndex: number; demo?: DemoDrive }) {
+  private openTrack(trackId: TrackId, selection?: { cfg: CarConfig; paintIndex: number; demo?: DemoDrive }, progress?: LoadProgress) {
     const generation = ++this.generation;
     this.sceneQueue = this.sceneQueue.then(async () => {
-      if (this.generation === generation) await this.loadTrack(track, generation, selection);
+      if (this.generation === generation) await this.loadTrack(trackId, generation, selection, progress);
     }).catch(error => {
       if (this.generation !== generation) return;
       this.requestedBackdrop = undefined;
-      console.warn('[scene] Could not load track', track.data.id, error);
+      console.warn('[scene] Could not load track', trackId, error);
     });
     return this.sceneQueue;
   }
 
-  private async loadTrack(track: Track, generation: number, selection?: { cfg: CarConfig; paintIndex: number; demo?: DemoDrive }) {
+  private async loadTrack(trackId: TrackId, generation: number, selection?: { cfg: CarConfig; paintIndex: number; demo?: DemoDrive },
+    progress?: LoadProgress) {
     if (!selection?.demo || !this.demo) this.unloadTrack();
     const quality = this.targetQuality();
     const display = this.display ??= new RaceRenderer(this.game, quality, !this.forced && settings.get().quality === 'auto');
     if (display.quality !== quality && !this.drive && !this.viewer) display.setQuality(quality);
     const assets = new AssetManager(import.meta.env.BASE_URL + 'assets/');
-    const [level, car] = await Promise.all([
-      buildTrackScene(track, display, assets), selection && CarView.load(selection.cfg, track.data.id, assets),
-    ]);
-    if (car && selection) {
-      car.setPaintEnvironment(level.scene);
-      car.setPaint(selection.paintIndex);
-      level.scene.add(car.carRoot);
-    }
-    if (this.generation !== generation) {
-      level.dispose();
-      return;
-    }
-    this.unloadTrack();
-    const activeQuality = this.targetQuality();
-    if (display.quality !== activeQuality) display.setQuality(activeQuality);
-    if (quality !== activeQuality) level.setQuality(activeQuality);
-    try {
-      await display.prepareScene(level.scene, Boolean(selection?.demo));
-    } catch (error) {
-      display.setScene();
-      level.dispose();
-      throw error;
-    }
-    if (this.generation !== generation) {
-      display.setScene();
-      level.dispose();
-      return;
-    }
-    const latestQuality = this.targetQuality();
-    if (latestQuality !== activeQuality) {
-      level.setQuality(latestQuality);
-      display.setQuality(latestQuality);
-    }
-    if (car) {
-      this.demo = Boolean(selection?.demo);
-      this.drive = new DriveScene(display, track, car, level, selection?.demo);
+    if (selection) {
+      const level = await buildRaceScene(trackId, selection.cfg.id, {
+        display, manager: assets, paint: selection.paintIndex, demo: selection.demo, beforeCompile: () => this.unloadTrack(),
+      }, quality, progress);
+      if (this.generation !== generation) { display.setScene(); level.dispose(); return; }
+      const latest = this.targetQuality();
+      if (quality !== latest) level.setQuality(latest);
+      if (display.quality !== latest) display.setQuality(latest);
+      this.demo = Boolean(selection.demo);
+      this.drive = new DriveScene(display, level, selection.demo);
+      this.drive.frozen = Boolean(progress);
       if (!this.demo && !this.forced && settings.get().quality === 'auto') this.sampler = new AutoQuality(this.coarse);
-    } else this.viewer = new TrackViewer(display, track, level);
+    } else {
+      const track = new Track(TRACKS[trackId]);
+      const level = await buildTrackScene(track, display, assets);
+      if (this.generation !== generation) { level.dispose(); return; }
+      try { await display.prepareScene(level.scene); }
+      catch (error) { level.dispose(); throw error; }
+      if (this.generation !== generation) { display.setScene(); level.dispose(); return; }
+      this.viewer = new TrackViewer(display, track, level);
+    }
     this.previous = performance.now();
     this.previousRender = undefined;
     this.intervals.length = 0;
@@ -219,7 +212,7 @@ export class App {
     this.cycleTimer = window.setTimeout(() => {
       this.switches++;
       const next = drive.track.data.id === 'valley' ? TRACKS.coast : TRACKS.valley;
-      void this.openTrack(new Track(next), { cfg: drive.vehicle.cfg, paintIndex: drive.car.selectedPaint });
+      void this.openTrack(next.id, { cfg: drive.vehicle.cfg, paintIndex: drive.car.selectedPaint });
     }, 3000);
   }
 

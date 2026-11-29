@@ -1,0 +1,56 @@
+import { AssetManager } from '@/assets/assetManager';
+import { CARS, TRACKS } from '@/data';
+import { resolveBarriers, resolveBodyGround } from '@/physics/collision';
+import { resetToTrack } from '@/physics/reset';
+import { Vehicle } from '@/physics/vehicle';
+import { PhysicsWorld } from '@/physics/world';
+import { CameraRig } from '@/render/cameraRig';
+import { CarView } from '@/render/carView';
+import type { Quality } from '@/render/quality';
+import type { RaceRenderer } from '@/render/renderer';
+import { buildTrackScene } from '@/render/trackScene';
+import { Track } from '@/track/track';
+import type { DemoDrive } from './menuDriver';
+import { get } from './settings';
+
+export type LoadStep = 'assets' | 'mesh' | 'terrain' | 'scenery' | 'shaders';
+export type LoadProgress = (value: number, step: LoadStep) => void;
+const starts = { assets: 0, mesh: .45, terrain: .60, scenery: .75, shaders: .85 };
+interface RaceResources {
+  display: RaceRenderer; manager: AssetManager; beforeCompile: () => void;
+  paint?: number; demo?: DemoDrive;
+}
+
+export async function buildRaceScene(trackId: keyof typeof TRACKS, carId: keyof typeof CARS,
+  resources: RaceResources, quality: Quality, onProgress?: LoadProgress) {
+  const { display, manager, demo } = resources;
+  let downloading = true, value = 0;
+  const report = (fraction: number, step: LoadStep) => { value = Math.max(value, fraction); onProgress?.(value, step); };
+  const stage = async (step: LoadStep) => {
+    downloading = false;
+    report(starts[step], step);
+    if (onProgress) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  };
+  report(0,'assets');
+  manager.onProgress = (loaded,total) => { if (downloading && total) report(.43 * loaded/total,'assets'); };
+  const track = new Track(TRACKS[trackId]);
+  const [level, carView] = await Promise.all([
+    buildTrackScene(track, display, manager, quality, stage),
+    CarView.load(CARS[carId], trackId, manager),
+  ]);
+  try {
+    carView.setPaintEnvironment(level.scene);
+    carView.setPaint(resources.paint ?? get().paint[carId]);
+    level.scene.add(carView.carRoot);
+    const vehicle = new Vehicle(carView.cfg, track.query);
+    resetToTrack(vehicle, track, demo?.spawnS ?? track.data.startS - track.data.spawnBehindStart);
+    const world = new PhysicsWorld(vehicle, v => resolveBarriers(v, track), v => resolveBodyGround(v, track.query));
+    const cameraRig = new CameraRig(display.camera, track, level.heightAt, demo?.framing);
+    resources.beforeCompile();
+    await stage('shaders');
+    await display.prepareScene(level.scene, Boolean(demo));
+    report(1,'shaders');
+    return { ...level, track, vehicle, world, carView, cameraRig, env: level.environment };
+  } catch (error) { level.dispose(); throw error; }
+}
+export type RaceScene = Awaited<ReturnType<typeof buildRaceScene>>;

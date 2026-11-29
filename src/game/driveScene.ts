@@ -3,7 +3,6 @@ import { AUTO_RESET_UPSIDE_DOWN_S, PHYSICS_DT, RESET_COOLDOWN_S } from '@/config
 import { InputManager } from '@/input/inputManager';
 import { InputSmoothing } from '@/input/smoothing';
 import { steeringAssist } from '@/input/steeringAssist';
-import { resolveBarriers, resolveBodyGround } from '@/physics/collision';
 import { resetToTrack } from '@/physics/reset';
 import type { DriveInput } from '@/physics/types';
 import { Vehicle } from '@/physics/vehicle';
@@ -11,7 +10,7 @@ import { PhysicsWorld } from '@/physics/world';
 import { CameraRig } from '@/render/cameraRig';
 import type { CarView } from '@/render/carView';
 import { RaceRenderer } from '@/render/renderer';
-import type { TrackScene } from '@/render/trackScene';
+import type { RaceScene } from './raceScene';
 import type { Track } from '@/track/track';
 import { get } from './settings';
 import { menuDriveInput, type DemoDrive } from './menuDriver';
@@ -28,6 +27,7 @@ export class DriveScene {
   override: DriveOverride | null = null;
   progressS: number;
   lapInvalid = false;
+  frozen = false;
   private brake = 0;
   private elapsedSteps = 0;
   private physicsTime = performance.now();
@@ -36,16 +36,16 @@ export class DriveScene {
   private upsideDownSteps = 0;
   private nextResetStep = 0;
 
-  constructor(readonly display: RaceRenderer, readonly track: Track, readonly car: CarView,
-    private readonly level: TrackScene, private readonly demo?: DemoDrive) {
-    const { heightAt } = level;
-    this.vehicle = new Vehicle(car.cfg, track.query);
-    this.progressS = demo?.spawnS ?? track.data.startS - track.data.spawnBehindStart;
-    resetToTrack(this.vehicle, track, this.progressS);
-    this.world = new PhysicsWorld(this.vehicle,
-      vehicle => resolveBarriers(vehicle, track),
-      vehicle => resolveBodyGround(vehicle, track.query));
-    this.camera = new CameraRig(this.display.camera, track, heightAt, demo?.framing);
+  readonly track: Track;
+  readonly car: CarView;
+
+  constructor(readonly display: RaceRenderer, readonly level: RaceScene, private readonly demo?: DemoDrive) {
+    this.track = level.track;
+    this.car = level.carView;
+    this.vehicle = level.vehicle;
+    this.world = level.world;
+    this.camera = level.cameraRig;
+    this.progressS = demo?.spawnS ?? this.track.data.startS - this.track.data.spawnBehindStart;
     if (demo) {
       // 规格未指定：先让演示车在取景路段起步，加载完成时已在行驶。
       for (let elapsed = 0; elapsed < 2; elapsed += PHYSICS_DT) this.advance(PHYSICS_DT);
@@ -117,6 +117,7 @@ export class DriveScene {
   }
 
   private advance(dt: number) {
+    if (this.frozen) return 0;
     if (this.input) {
       this.input.poll();
       for (const event of this.input.consumeEvents()) {

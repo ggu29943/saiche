@@ -5,13 +5,15 @@ import { HelpScreen } from './screens/help';
 import { MainMenu } from './screens/mainMenu';
 import type { Screen } from './screens/screen';
 import { SettingsScreen } from './screens/settings';
+import { TrackSelect } from './screens/trackSelect';
+import { LoadingScreen } from './screens/loading';
 import { CarSelect } from './screens/carSelect';
 import type { Selection } from './selection';
 import type { Showroom } from '@/render/showroom';
 import { Title } from './screens/title';
 import { MENU_HEIGHT, MENU_WIDTH, SpeedLines } from './speedLines';
 
-export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'carSelect' | 'trackSelect';
+export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'carSelect' | 'trackSelect' | 'loading' | 'countdown';
 
 export class Menu {
   private readonly audio = new AudioEngine();
@@ -19,6 +21,7 @@ export class Menu {
   private readonly shell = h('div', { class: 'menu-shell' }, [
     this.lines.canvas, h('div', { class: 'menu-scrim', 'aria-hidden': 'true' }),
   ]);
+  readonly loading: LoadingScreen;
   private readonly screens: Record<MenuId, Screen>;
   private active?: { screen: Screen; layer: HTMLElement };
   private nav?: MenuNav;
@@ -26,6 +29,7 @@ export class Menu {
 
   constructor(private readonly root: HTMLElement, private readonly change: (id: MenuId) => void,
     selection: Selection, showroom: () => Showroom | undefined) {
+    this.loading = new LoadingScreen(selection);
     this.screens = {
       title: new Title(() => {
         this.audio.unlock(settings.get().volume);
@@ -33,7 +37,9 @@ export class Menu {
       }),
       mainMenu: new MainMenu(id => { void this.show(id === 'drive' ? 'carSelect' : id); }),
       carSelect: new CarSelect(selection, showroom, () => { void this.show('trackSelect'); }, () => { void this.show('mainMenu'); }),
-      trackSelect: { id: 'trackSelect', mount() {}, unmount() {}, onAction: action => { if (action === 'back') void this.show('carSelect'); } },
+      trackSelect: new TrackSelect(selection, () => { void this.show('loading'); }, () => { void this.show('carSelect'); }),
+      loading: this.loading,
+      countdown: { id: 'countdown', mount() {}, unmount() {} },
       settings: new SettingsScreen(() => { void this.show('mainMenu'); }),
       help: new HelpScreen(() => { void this.show('mainMenu'); }),
     };
@@ -76,7 +82,8 @@ export class Menu {
       else if (screen.id !== 'help') this.audio.play('move');
       screen.onAction(action);
     });
-    this.shell.classList.toggle('is-selection', id === 'carSelect' || id === 'trackSelect');
+    this.shell.classList.toggle('is-selection', id === 'carSelect' || id === 'trackSelect' || id === 'loading');
+    this.shell.classList.toggle('is-live', id === 'countdown');
     this.shell.classList.toggle('is-dialog', id === 'settings' || id === 'help');
     const layer = h('div', { class: 'menu-layer screen-enter' });
     const screen = this.screens[id];

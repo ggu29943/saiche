@@ -14,10 +14,11 @@ import type { AssetManager } from '@/assets/assetManager';
 import { setupEnvironment } from './environment';
 import { buildWater } from './water';
 
-export async function buildTrackScene(track: Track, display: RaceRenderer, assets: AssetManager) {
+export async function buildTrackScene(track: Track, display: RaceRenderer, assets: AssetManager,
+  quality = display.quality, stage?: (step: 'mesh' | 'terrain' | 'scenery') => Promise<void>) {
   const scene = new THREE.Scene();
   scene.name = track.data.id;
-  const { quality, renderer } = display;
+  const { renderer } = display;
   const [environment, mats, water] = await Promise.all([
     setupEnvironment(scene, renderer, track, assets, quality), createMaterials(assets, quality, track.data.environment.sea?.level),
     buildWater(scene, track.data, assets, quality),
@@ -27,8 +28,12 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
     mats.asphalt.normalMap, mats.asphalt.roughnessMap, mats.kerb.map]) {
     if (texture instanceof THREE.Texture) renderer.initTexture(texture);
   }
+  await stage?.('mesh');
+  scene.add(buildTrackMeshes(track,mats),buildBarriers(track,mats));
+  await stage?.('terrain');
   const { mesh, heightAt } = buildTerrain(track, quality, mats);
-  scene.add(mesh, buildTrackMeshes(track, mats), buildBarriers(track, mats));
+  scene.add(mesh);
+  await stage?.('scenery');
   const [props, scenery] = await Promise.all([
     buildProps(track, heightAt, assets), placeScenery(track, heightAt, quality, assets, environment.canopy),
   ]);

@@ -62,3 +62,12 @@ export const selectionStrings = {
   car: '选择车辆', track: '选择赛道', previous: '上一项', next: '下一项', changeCar: '选车', changePaint: '换色',
   confirm: '确认 ›', paintNumber: (n: number) => '涂装 ' + n,
 } as const;
+
+export const loadingStrings = {
+  starting: '即将出发 · TIME ATTACK', rpm: '×1000 RPM', tip: 'TIP',
+  tips: {
+    FWD: '前驱车入弯前收油，等车头对准出弯方向，再逐渐加速。',
+    RWD: '后驱车出弯时逐渐松开方向，同时平顺加油，让后轮保持抓地。',
+    AWD: '四驱车出弯牵引力强，入弯前仍需先把速度降下来。',
+  },
+} as const;

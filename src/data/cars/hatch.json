@@ -89,7 +89,7 @@
       "C": 1.4,
       "E": 0.0
     },
-    "mu": 1.05,
+    "mu": 1.2,
     "loadRef": 3066,
     "loadSensitivity": -0.1,
     "relaxLon": 0.1,

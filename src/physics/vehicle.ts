@@ -195,7 +195,8 @@ export class Vehicle implements VehicleState {
     else if (this.rpm < engine.limiterRpm - 200) this.limiterCut = false;
     if (assists.tcs) {
       const maxSlip = Math.max(...driven.map(i => this.wheels[i].kappa));
-      this.tcsScale = maxSlip > 1.2 * this.kp ? Math.max(0.2, this.tcsScale - 6 * dt) : Math.min(1, this.tcsScale + 2 * dt);
+      const target = clamp(1 - 2.5 * (maxSlip / this.kp - 1.05), 0.25, 1);
+      this.tcsScale += (target - this.tcsScale) * Math.min(1, 20 * dt);
     } else {
       this.tcsScale = 1;
     }

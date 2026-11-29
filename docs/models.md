@@ -5,7 +5,7 @@
 | 车型 | 前 3/4 | 后 3/4 | 正侧面 | 正上方 | 正后方 |
 | --- | --- | --- | --- | --- | --- |
 | 雨燕 GTi · hatch | [![雨燕车头](screenshots/car-hatch-front.png)](screenshots/car-hatch-front.png) | [![雨燕车尾](screenshots/car-hatch-rear.png)](screenshots/car-hatch-rear.png) | [![雨燕侧面](screenshots/car-hatch-side.png)](screenshots/car-hatch-side.png) | [![雨燕上方](screenshots/car-hatch-top.png)](screenshots/car-hatch-top.png) | [正后方](screenshots/car-hatch-back.png) |
-| 朱雀 R · coupe | [![朱雀车头](screenshots/car-coupe-front.png)](screenshots/car-coupe-front.png) | [![朱雀车尾](screenshots/car-coupe-rear.png)](screenshots/car-coupe-rear.png) | [![朱雀侧面](screenshots/car-coupe-side.png)](screenshots/car-coupe-side.png) | [![朱雀上方](screenshots/car-coupe-top.png)](screenshots/car-coupe-top.png) | [正后方](screenshots/car-coupe-back.png) |
+| 金雕 R · coupe | [![金雕车头](screenshots/car-coupe-front.png)](screenshots/car-coupe-front.png) | [![金雕车尾](screenshots/car-coupe-rear.png)](screenshots/car-coupe-rear.png) | [![金雕侧面](screenshots/car-coupe-side.png)](screenshots/car-coupe-side.png) | [![金雕上方](screenshots/car-coupe-top.png)](screenshots/car-coupe-top.png) | [正后方](screenshots/car-coupe-back.png) |
 | 雷隼 AWD · rally | [![雷隼车头](screenshots/car-rally-front.png)](screenshots/car-rally-front.png) | [![雷隼车尾](screenshots/car-rally-rear.png)](screenshots/car-rally-rear.png) | [![雷隼侧面](screenshots/car-rally-side.png)](screenshots/car-rally-side.png) | [![雷隼上方](screenshots/car-rally-top.png)](screenshots/car-rally-top.png) | [正后方](screenshots/car-rally-back.png) |
 
 ## 离地高度对照
@@ -14,7 +14,7 @@
 
 三车共用正交相机、比例尺和地面零线，每条水平线相隔 0.1 m。下表高度取自交付的 GLB，单位为米。腰线取侧窗玻璃下沿，引擎盖取前轴正上方的车身中线，保险杠后倾角从竖直方向量起。
 
-| 测量项 | 雨燕 GTi | 雷隼 AWD | 朱雀 R |
+| 测量项 | 雨燕 GTi | 雷隼 AWD | 金雕 R |
 | --- | ---: | ---: | ---: |
 | 车顶最高点 | 1.44 | 1.47 | 1.30 |
 | 腰线 | 0.98 | 1.00 | 0.88 |
@@ -33,11 +33,11 @@
 
 后窗下沿、后翼子板、行李厢盖与后保险杠沿同一组截面放样。相邻曲面共享边界采样点和法线。保险杠为灯具留出真实开口，密封边略低于外皮，灯罩和发光区沿外皮曲率填入开口。压缩后的三车灯面相对同一横向位置与高度的车身曲面最多凸出 2.8 mm。
 
-后保险杠下缘按每根排气管的位置切出圆孔。孔边向内翻成凹槽，镀铬管口固定在槽底，内壁一直延伸到深色管底。雨燕为单侧双出，朱雀为左右双出，雷隼为单出。压缩后沿五个管口的圆周测量，管唇比同一位置的保险杠表面向后伸出 24.2–25.1 mm。
+后保险杠下缘按每根排气管的位置切出圆孔。孔边向内翻成凹槽，镀铬管口固定在槽底，内壁一直延伸到深色管底。雨燕为单侧双出，金雕为左右双出，雷隼为单出。压缩后沿五个管口的圆周测量，管唇比同一位置的保险杠表面向后伸出 24.2–25.1 mm。
 
 - 雨燕 GTi 从 B 柱向后的车顶下收 9.0 cm。后窗中心线上沿比下沿靠前 25.4 cm，与竖直方向成 30.0°。C 柱两侧玻璃边缘之间约 9–11 cm。无支架尾翼接着车顶后缘向后伸出 18 cm，两侧尾灯开口各宽 35 cm、高 8 cm。前大灯外框下沿约 0.56 m，高于 0.52 m 的保险杠上沿。
 - 雷隼 AWD 的后窗带独立玻璃和加热丝，行李厢盖支撑大尾翼。尾灯两侧各宽 30 cm、高 10 cm，后翼子板平顺接入厢盖。前轴中线处引擎盖离地 0.860 m，前轴前方设进气口。大灯外框下沿约 0.51 m，前保险杠上沿为 0.48 m。
-- 朱雀 R 的驾驶舱与车顶后缘相对改前向前移 15 cm。后窗中心线的水平投影长 65.4 cm，后窗下沿到车尾的厢盖长 45.3 cm，末端鸭尾上扬 1.9 cm。前后保险杠底部均高 0.150 m。贯穿尾灯宽 1.70 m，前翼子板保留连续漆面。
+- 金雕 R 的驾驶舱与车顶后缘相对改前向前移 15 cm。后窗中心线的水平投影长 65.4 cm，后窗下沿到车尾的厢盖长 45.3 cm，末端鸭尾上扬 1.9 cm。前后保险杠底部均高 0.150 m。贯穿尾灯宽 1.70 m，前翼子板保留连续漆面。
 
 三车的胎面、内外胎壁和防擦凸缘共用 `#151515` 的非金属橡胶材质，轮辋单独着色。导出器按材质合并同一刚体上的零件，减面时锁住曲面接缝和车顶、引擎盖、保险杠及前唇的中线测量点。每侧的前后轮共用网格数据，并由各自的节点驱动。
 
@@ -68,7 +68,7 @@ node scripts/models/capture.mjs
 | 赛道与视角 | 画面 |
 | --- | --- |
 | 云杉谷 · 雷隼 AWD 追尾 | [查看截图](screenshots/fix-valley-rally-chase.png) |
-| 灯塔海岸 · 朱雀 R 迎着太阳 | [查看截图](screenshots/fix-coast-coupe-chase-toward-sun.png) |
-| 灯塔海岸 · 朱雀 R 背对太阳 | [查看截图](screenshots/fix-coast-coupe-chase-away-from-sun.png) |
+| 灯塔海岸 · 金雕 R 迎着太阳 | [查看截图](screenshots/fix-coast-coupe-chase-toward-sun.png) |
+| 灯塔海岸 · 金雕 R 背对太阳 | [查看截图](screenshots/fix-coast-coupe-chase-away-from-sun.png) |
 | 灯塔海岸 · 雨燕 GTi 引擎盖 | [查看截图](screenshots/fix-coast-hatch-hood.png) |
 | 灯塔海岸 · 临海弯道和灯塔 | [查看截图](screenshots/fix-coast-sea.png) |

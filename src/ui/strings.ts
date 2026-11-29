@@ -1,3 +1,7 @@
+import type { CarConfig } from '@/physics/types';
+
+export const carAccelerationSeconds = { hatch: 6.1, coupe: 4.6, rally: 4.7 } as const satisfies Record<CarConfig['id'], number>;
+
 export const S = {
   title: '极限线', titleEn: 'APEX LINE', pressAnyKey: '按任意键开始',
   menu: { drive: '开始驾驶', settings: '设置', help: '操作说明', localBests: '本地最佳成绩' },

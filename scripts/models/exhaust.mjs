@@ -1,7 +1,7 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three';
 import { mesh, mix, steps, v3 } from './geometry.mjs';
 
-// 规格未指定：雨燕保留单侧双出，朱雀保留左右双出，雷隼保留单出。尺寸均为米。
+// 规格未指定：雨燕保留单侧双出，金雕保留左右双出，雷隼保留单出。尺寸均为米。
 const layouts = {
   hatch: { centers: [.51, .675], halfSpan: .081, radius: .037, rise: .061 },
   coupe: { centers: [-.65, .65], halfSpan: .086, radius: .043, rise: .063 },

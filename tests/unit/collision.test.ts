@@ -17,9 +17,9 @@ const input = { steer: 0, throttle: 0, brake: 0, handbrake: 0, shift: 0,
   assists: { abs: true, tcs: true, esc: false, autoGear: true } } as const;
 
 test.each([
-  { angle: 90, hit: 94, rebound: 2.86, maxPen: 0.05 },
-  { angle: 60, hit: 107, rebound: 0.37, maxPen: 0.08 },
-  { angle: 120, hit: 107, rebound: 0.37, maxPen: 0.08 },
+  { angle: 90, hit: 94, rebound: 2.55, maxPen: 0.05 },
+  { angle: 60, hit: 107, rebound: 0.11, maxPen: 0.08 },
+  { angle: 120, hit: 107, rebound: 0.11, maxPen: 0.08 },
 ])('barrier impact at $angle degrees matches the reference', ({ angle, hit, rebound, maxPen }) => {
   const vehicle = new Vehicle(CARS.hatch, track.query);
   vehicle.reset([150,0,0], Math.PI + (angle - 90) * Math.PI / 180);

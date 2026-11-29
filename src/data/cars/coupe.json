@@ -1,6 +1,6 @@
 {
   "id": "coupe",
-  "name": "朱雀 R",
+  "name": "金雕 R",
   "description": "后驱双涡轮跑车。功率大，油门需要克制。",
   "mass": 1420,
   "inertia": {
@@ -16,8 +16,8 @@
       "side": "left",
       "mount": [
         0.79,
-        0.0861,
-        1.272
+        0.0862,
+        1.4045
       ]
     },
     {
@@ -26,8 +26,8 @@
       "side": "right",
       "mount": [
         -0.79,
-        0.0861,
-        1.272
+        0.0862,
+        1.4045
       ]
     },
     {
@@ -37,7 +37,7 @@
       "mount": [
         0.79,
         0.0986,
-        -1.378
+        -1.2455
       ]
     },
     {
@@ -47,7 +47,7 @@
       "mount": [
         -0.79,
         0.0986,
-        -1.378
+        -1.2455
       ]
     }
   ],
@@ -60,17 +60,17 @@
     "front": {
       "restLength": 0.3,
       "maxCompression": 0.12,
-      "stiffness": 52600.0,
-      "damperBump": 2640.0,
-      "damperRebound": 4850.0,
+      "stiffness": 47600.0,
+      "damperBump": 2390.0,
+      "damperRebound": 4380.0,
       "antiRollStiffness": 22000
     },
     "rear": {
       "restLength": 0.3,
       "maxCompression": 0.12,
-      "stiffness": 59300.0,
-      "damperBump": 2700.0,
-      "damperRebound": 4950.0,
+      "stiffness": 65500.0,
+      "damperBump": 2980.0,
+      "damperRebound": 5460.0,
       "antiRollStiffness": 14000
     },
     "bumpStopStiffness": 150000
@@ -89,7 +89,7 @@
       "C": 1.4,
       "E": 0.0
     },
-    "mu": 1.05,
+    "mu": 1.2,
     "loadRef": 3483,
     "loadSensitivity": -0.1,
     "relaxLon": 0.1,
@@ -106,43 +106,43 @@
     "torqueCurve": [
       [
         1000,
-        280
+        314
       ],
       [
         1500,
-        380
+        426
       ],
       [
         2000,
-        480
+        538
       ],
       [
         2500,
-        520
+        582
       ],
       [
         4500,
-        520
+        582
       ],
       [
         5500,
-        500
+        560
       ],
       [
         6000,
-        470
+        526
       ],
       [
         6500,
-        430
+        482
       ],
       [
         7000,
-        385
+        431
       ],
       [
         7500,
-        340
+        381
       ]
     ]
   },

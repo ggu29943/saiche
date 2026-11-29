@@ -276,8 +276,9 @@ class Vehicle:
         # TCS
         if a["tcs"]:
             maxk = max((self.wheels[i]["kappa"] for i in drv), default=0.0)
-            if maxk > self.kp * 1.2: self.tcsScale = max(0.2, self.tcsScale - 6.0 * dt)
-            else: self.tcsScale = min(1.0, self.tcsScale + 2.0 * dt)
+            # 比例式牵引力控制：打滑越多收油越多，平滑趋近目标值，避免“砍油—放油”来回抖动
+            target = clamp(1.0 - 2.5 * (maxk / self.kp - 1.05), 0.25, 1.0)
+            self.tcsScale += (target - self.tcsScale) * min(1.0, 20.0 * dt)
         else:
             self.tcsScale = 1.0
         thr_eff = throttle * self.tcsScale

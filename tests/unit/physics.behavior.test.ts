@@ -8,7 +8,7 @@ import { Vehicle } from '@/physics/vehicle';
 
 const idle: DriveInput = { steer: 0, throttle: 0, brake: 0, handbrake: 0, shift: 0,
   assists: { abs: true, tcs: true, esc: false, autoGear: true } };
-const accelerationRange = { hatch: [6.5, 7.6], coupe: [5.5, 6.5], rally: [4.6, 5.6] };
+const accelerationRange = { hatch: [5.6, 6.6], coupe: [4.1, 5.1], rally: [4.3, 5.2] };
 
 test.each(CAR_IDS)('%s settles, accelerates to 100 and brakes to rest', id => {
   const car = new Vehicle(CARS[id]);
@@ -31,8 +31,8 @@ test.each(CAR_IDS)('%s settles, accelerates to 100 and brakes to rest', id => {
   while (car.speedKmh() > 0.1 && steps++ < 2400) car.step(braking);
   expect(steps).toBeLessThan(2400);
   const distance = length(sub(car.pos, start));
-  expect(distance).toBeGreaterThanOrEqual(37);
-  expect(distance).toBeLessThanOrEqual(45);
+  expect(distance).toBeGreaterThanOrEqual(31);
+  expect(distance).toBeLessThanOrEqual(44);
 });
 
 test.each(CAR_IDS)('%s holds a 12% slope facing across and uphill', id => {

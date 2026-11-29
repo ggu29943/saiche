@@ -37,3 +37,19 @@ export const statsStrings = {
   label: '性能统计',
   metrics: ['FPS', '画质', 'draw calls', '三角面', '物理步数'],
 } as const;
+
+export const menuStrings = {
+  pressAnyKeyEn: 'PRESS ANY KEY',
+  tracksAndCars: '2 TRACKS · 3 CARS',
+  timeAttack: 'TIME ATTACK',
+  move: '选择',
+  adjust: '调整',
+  confirm: '确认',
+  back: '返回',
+  nextSection: '下一项',
+  selectKeys: '↑ ↓',
+  adjustKeys: '← →',
+  confirmKey: 'Enter',
+  backKey: 'Esc',
+  km: 'km',
+} as const;

@@ -1,0 +1,88 @@
+import { AudioEngine } from '@/audio/audioEngine';
+import * as settings from '@/game/settings';
+import { h, MenuNav } from './dom';
+import { HelpScreen } from './screens/help';
+import { MainMenu } from './screens/mainMenu';
+import type { Screen } from './screens/screen';
+import { SettingsScreen } from './screens/settings';
+import { Title } from './screens/title';
+import { MENU_HEIGHT, MENU_WIDTH, SpeedLines } from './speedLines';
+
+export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help';
+
+export class Menu {
+  private readonly audio = new AudioEngine();
+  private readonly lines = new SpeedLines();
+  private readonly shell = h('div', { class: 'menu-shell' }, [
+    this.lines.canvas, h('div', { class: 'menu-scrim', 'aria-hidden': 'true' }),
+  ]);
+  private readonly screens: Record<MenuId, Screen>;
+  private active?: { screen: Screen; layer: HTMLElement };
+  private nav?: MenuNav;
+  private transitioning = false;
+
+  constructor(private readonly root: HTMLElement, private readonly change: (id: MenuId | 'drive') => void) {
+    this.screens = {
+      title: new Title(() => {
+        this.audio.unlock(settings.get().volume);
+        void this.show('mainMenu');
+      }),
+      mainMenu: new MainMenu(id => { void this.show(id); }),
+      settings: new SettingsScreen(() => { void this.show('mainMenu'); }),
+      help: new HelpScreen(() => { void this.show('mainMenu'); }),
+    };
+    settings.onChange(value => this.audio.setVolume(value.volume));
+    window.addEventListener('resize', this.resize);
+    this.resize();
+  }
+
+  get id() { return this.active?.screen.id; }
+
+  private resize = () => {
+    const scale = Math.min(innerWidth / MENU_WIDTH, innerHeight / MENU_HEIGHT);
+    if (scale <= 0) return;
+    this.shell.style.setProperty('--menu-scale', String(scale));
+    this.lines.resize(scale);
+  };
+
+  draw(dt: number) {
+    if (this.id === 'title' || this.id === 'mainMenu') this.lines.draw(dt);
+  }
+
+  async show(id: MenuId | 'drive') {
+    if (this.transitioning || this.id === id) return;
+    this.transitioning = true;
+    const previous = this.active;
+    if (previous) {
+      previous.layer.inert = true;
+      previous.layer.classList.replace('screen-enter', 'screen-exit');
+      this.audio.swoosh();
+      await Promise.all(previous.layer.getAnimations().map(animation => animation.finished.catch(() => {})));
+      previous.screen.unmount();
+      previous.layer.remove();
+      this.active = undefined;
+    }
+    if (id === 'drive') {
+      this.nav?.dispose();
+      this.nav = undefined;
+      this.shell.remove();
+    } else {
+      if (!this.shell.isConnected) this.root.prepend(this.shell);
+      this.nav ??= new MenuNav(action => {
+        const screen = this.active?.screen;
+        if (this.transitioning || !screen?.onAction) return;
+        if (action === 'confirm' || action === 'back') this.audio.play(action);
+        else if (screen.id !== 'help') this.audio.play('move');
+        screen.onAction(action);
+      });
+      this.shell.classList.toggle('is-dialog', id === 'settings' || id === 'help');
+      const layer = h('div', { class: 'menu-layer screen-enter' });
+      const screen = this.screens[id];
+      this.shell.append(layer);
+      this.active = { screen, layer };
+      screen.mount(layer);
+    }
+    this.transitioning = false;
+    this.change(id);
+  }
+}

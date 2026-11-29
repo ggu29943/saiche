@@ -6,19 +6,31 @@ import { AssetManager } from './assets/assetManager';
 import { CarView } from './render/carView';
 import type { CarConfig } from './physics/types';
 import { AutoQuality, initialQuality, type Quality } from './render/quality';
-import { DEFAULT_SETTINGS } from './game/settings';
+import * as settings from './game/settings';
 import { DriveScene } from './game/driveScene';
+import type { DemoDrive } from './game/menuDriver';
 import { CARS, TRACKS } from './data';
 import type { DebugApi } from './debug/debugApi';
-import { Title } from './ui/screens/title';
-import type { Screen } from './ui/screens/screen';
+import { Menu, type MenuId } from './ui/menu';
 import { StatsPanel } from './ui/statsPanel';
+
+type TrackId = Track['data']['id'];
+const menuDrives: Record<TrackId, { cfg: CarConfig; paintIndex: number; demo: DemoDrive }> = {
+  // 规格未指定：在能看到海湾和山坡的路段开始演示行驶。
+  coast: { cfg: CARS.coupe, paintIndex: 0,
+    demo: { spawnS: 1570, framing: { distance: 5.3, height: 1.72, lookAhead: 1.1, lookHeight: .45,
+      fov: 58, speedFov: 5, left: 2.2, lookLeft: 1.15 } } },
+  valley: { cfg: CARS.rally, paintIndex: 1,
+    demo: { spawnS: 1470, framing: { distance: 7.15, height: 2.06, lookAhead: .95, lookHeight: -.68,
+      fov: 57, speedFov: 5, left: 3.2, lookLeft: 2.75 } } },
+};
 
 export class App {
   private drive?: DriveScene;
   private viewer?: TrackViewer;
   private display?: RaceRenderer;
   private generation = 0;
+  private sceneQueue = Promise.resolve();
   private readonly coarse = matchMedia('(pointer: coarse)').matches;
   private readonly forced?: Quality;
   private sampler?: AutoQuality;
@@ -26,15 +38,18 @@ export class App {
   private switches = 0;
   private cycleTimer?: number;
   private reported = false;
-  private screens = new Map<string, Screen>([['title', new Title()]]);
-  private current?: Screen;
+  private menu?: Menu;
+  private requestedBackdrop?: TrackId;
+  private demo = false;
+  private practice = false;
   private readonly stats?: StatsPanel;
   private readonly intervals: number[] = [];
   private previous = performance.now();
   private previousRender?: number;
   private stepsSinceRender = 0;
   private fps = 0;
-  constructor(readonly game: HTMLElement, private ui: HTMLElement) {
+  constructor(readonly game: HTMLElement, ui: HTMLElement) {
+    const saved = settings.load();
     const params = new URLSearchParams(location.search);
     const track = params.get('track') === 'coast' ? TRACKS.coast : TRACKS.valley;
     const q = params.get('q');
@@ -44,16 +59,21 @@ export class App {
     if (params.get('view') === 'drive') {
       const id = params.get('car');
       const cfg = id === 'coupe' || id === 'rally' ? CARS[id] : CARS.hatch;
-      const paintIndex = Number(params.get('paint') ?? DEFAULT_SETTINGS.paint[cfg.id]);
+      const paintIndex = Number(params.get('paint') ?? saved.paint[cfg.id]);
       void this.openTrack(new Track(track), { cfg, paintIndex });
     } else if (params.get('view') === 'track') {
       void this.openTrack(new Track(track));
-    } else this.go('title');
+    } else {
+      this.menu = new Menu(ui, this.changeMenu);
+      window.addEventListener('keydown', this.returnToMenu);
+      void this.menu.show('title');
+    }
+    settings.onChange(this.applyQuality);
     if (params.get('stats') === '1') this.stats = new StatsPanel(ui);
     const pending = () => { throw new Error('not implemented'); };
     const debug: DebugApi = {
       state: () => ({
-        screen: this.current?.id ?? (this.drive ? 'drive' : this.viewer ? 'track' : 'loading'),
+        screen: this.menu?.id ?? (this.drive && !this.demo ? 'drive' : this.viewer ? 'track' : 'loading'),
         trackId: this.drive?.track.data.id ?? this.viewer?.track.data.id ?? null,
         carId: this.drive?.vehicle.cfg.id ?? null,
         carModel: this.drive?.car.source ?? null, paint: this.drive?.car.selectedPaint ?? null,
@@ -62,15 +82,14 @@ export class App {
         pos: this.drive ? [...this.drive.vehicle.pos] : [0,0,0], lap: 0, lapTimeMs: 0, lastLapMs: null, bestLapMs: null,
         lapInvalid: this.drive?.lapInvalid ?? false, progressS: this.drive?.progressS ?? 0, fps: this.fps, quality: this.display?.quality ?? 'medium',
       }),
-      setPaint: index => this.drive?.car.setPaint(index),
-      startRace: pending, setInputOverride: input => { if (this.drive) this.drive.override = input; }, skipCountdown: pending,
+      setPaint: index => { if (!this.demo) this.drive?.car.setPaint(index); },
+      startRace: pending, setInputOverride: input => { if (this.drive && !this.demo) this.drive.override = input; }, skipCountdown: pending,
     };
     window.__apex = debug;
     this.previous = performance.now();
     requestAnimationFrame(this.frame);
   }
   private unloadTrack() {
-    ++this.generation;
     this.stepsSinceRender = 0;
     window.clearTimeout(this.cycleTimer);
     this.cycleTimer = undefined;
@@ -81,15 +100,59 @@ export class App {
     this.viewer?.dispose();
     this.drive = undefined;
     this.viewer = undefined;
+    this.demo = false;
   }
 
-  private async openTrack(track: Track, selection?: { cfg: CarConfig; paintIndex: number }) {
-    this.unloadTrack();
-    this.current?.unmount();
-    this.current = undefined;
-    const generation = this.generation;
-    const display = this.display ??= new RaceRenderer(this.game, this.forced ?? initialQuality(this.coarse), !this.forced);
-    display.renderer.domElement.hidden = false;
+  private targetQuality(quality = settings.get().quality): Quality {
+    return this.forced ?? (quality === 'auto' ? initialQuality(this.coarse) : quality);
+  }
+
+  private applyQuality = (next: settings.Settings) => {
+    if (this.forced || !this.drive) return;
+    const tier = this.targetQuality(next.quality);
+    if (next.quality !== 'auto' || this.demo) this.sampler = undefined;
+    else this.sampler ??= new AutoQuality(this.coarse);
+    if (this.display?.quality !== tier) this.drive.setQuality(tier);
+  };
+
+  private changeMenu = (id: MenuId | 'drive') => {
+    if (id === 'drive') {
+      // T42 接入选车前，开始键使用已完成的自由驾驶。
+      this.practice = true;
+      this.requestedBackdrop = undefined;
+      void this.openTrack(new Track(TRACKS.valley), { cfg: CARS.hatch, paintIndex: settings.get().paint.hatch });
+      return;
+    }
+    const trackId = id === 'title' ? 'coast' : 'valley';
+    if (this.requestedBackdrop === trackId) return;
+    this.requestedBackdrop = trackId;
+    void this.openTrack(new Track(TRACKS[trackId]), menuDrives[trackId]);
+  };
+
+  private returnToMenu = (event: KeyboardEvent) => {
+    if (!this.practice || event.repeat || (event.key !== 'Escape' && event.key !== 'Backspace')) return;
+    event.preventDefault();
+    this.practice = false;
+    void this.menu?.show('mainMenu');
+  };
+
+  private openTrack(track: Track, selection?: { cfg: CarConfig; paintIndex: number; demo?: DemoDrive }) {
+    const generation = ++this.generation;
+    this.sceneQueue = this.sceneQueue.then(async () => {
+      if (this.generation === generation) await this.loadTrack(track, generation, selection);
+    }).catch(error => {
+      if (this.generation !== generation) return;
+      this.requestedBackdrop = undefined;
+      console.warn('[scene] Could not load track', track.data.id, error);
+    });
+    return this.sceneQueue;
+  }
+
+  private async loadTrack(track: Track, generation: number, selection?: { cfg: CarConfig; paintIndex: number; demo?: DemoDrive }) {
+    if (!selection?.demo || !this.demo) this.unloadTrack();
+    const quality = this.targetQuality();
+    const display = this.display ??= new RaceRenderer(this.game, quality, !this.forced && settings.get().quality === 'auto');
+    if (display.quality !== quality && !this.drive && !this.viewer) display.setQuality(quality);
     const assets = new AssetManager(import.meta.env.BASE_URL + 'assets/');
     const [level, car] = await Promise.all([
       buildTrackScene(track, display, assets), selection && CarView.load(selection.cfg, track.data.id, assets),
@@ -99,14 +162,35 @@ export class App {
       car.setPaint(selection.paintIndex);
       level.scene.add(car.carRoot);
     }
-    if (this.generation === generation) await display.prepareScene(level.scene);
     if (this.generation !== generation) {
       level.dispose();
       return;
     }
+    this.unloadTrack();
+    const activeQuality = this.targetQuality();
+    if (display.quality !== activeQuality) display.setQuality(activeQuality);
+    if (quality !== activeQuality) level.setQuality(activeQuality);
+    try {
+      await display.prepareScene(level.scene, Boolean(selection?.demo));
+    } catch (error) {
+      display.setScene();
+      level.dispose();
+      throw error;
+    }
+    if (this.generation !== generation) {
+      display.setScene();
+      level.dispose();
+      return;
+    }
+    const latestQuality = this.targetQuality();
+    if (latestQuality !== activeQuality) {
+      level.setQuality(latestQuality);
+      display.setQuality(latestQuality);
+    }
     if (car) {
-      this.drive = new DriveScene(display, track, car, level);
-      if (!this.forced) this.sampler = new AutoQuality(this.coarse);
+      this.demo = Boolean(selection?.demo);
+      this.drive = new DriveScene(display, track, car, level, selection?.demo);
+      if (!this.demo && !this.forced && settings.get().quality === 'auto') this.sampler = new AutoQuality(this.coarse);
     } else this.viewer = new TrackViewer(display, track, level);
     this.previous = performance.now();
     this.previousRender = undefined;
@@ -116,7 +200,7 @@ export class App {
 
   private cycleTrack() {
     const drive = this.drive;
-    if (!drive || !this.cycleLimit || this.reported || !drive.display.renderer.domElement.dataset.ready) return;
+    if (!drive || this.demo || !this.cycleLimit || this.reported || !drive.display.renderer.domElement.dataset.ready) return;
     this.reported = true;
     console.info('[cycle]', this.switches, drive.track.data.id, { ...drive.display.renderer.info.memory });
     if (this.switches >= this.cycleLimit) return;
@@ -127,15 +211,6 @@ export class App {
     }, 3000);
   }
 
-  go(id: string) {
-    const next = this.screens.get(id);
-    if (!next) throw new Error('Unknown screen: ' + id);
-    this.unloadTrack();
-    if (this.display) this.display.renderer.domElement.hidden = true;
-    this.current?.unmount();
-    this.current = next;
-    next.mount(this.ui);
-  }
   private frame = (now: number) => {
     const dt = Math.max(0, now - this.previous);
     this.previous = now;
@@ -144,6 +219,7 @@ export class App {
     const lastFrame = render?.frame;
     this.stepsSinceRender += this.drive?.draw(Math.min(dt / 1000, 0.1)) ?? 0;
     this.viewer?.draw(dt / 1000);
+    this.menu?.draw(dt / 1000);
 
     // CPU physics also runs between GPU frames. Report all steps for the last frame actually drawn.
     if (render && (this.drive || this.viewer) && render.frame !== lastFrame) {

@@ -6,6 +6,10 @@ import type { Track } from '@/track/track';
 
 const modes = ['chase', 'chaseFar', 'hood', 'bumper'] as const;
 export type CameraMode = typeof modes[number];
+export interface ChaseFraming {
+  distance: number; height: number; lookAhead: number; lookHeight: number;
+  fov: number; speedFov: number; left: number; lookLeft: number;
+}
 const chaseParameters = {
   chase: { distance: 5.6, height: 1.75, lookAhead: 2, lookHeight: 0.9, fov: 62, speedFov: 10 },
   chaseFar: { distance: 7.6, height: 2.40, lookAhead: 2.5, lookHeight: 1.0, fov: 58, speedFov: 8 },
@@ -18,11 +22,12 @@ export class CameraRig {
   mode: CameraMode = 'chase';
   private snap = true;
   private readonly forward = new Vector3();
+  private readonly left = new Vector3();
   private readonly smoothed = new Vector3();
   private readonly target = new Vector3();
 
   constructor(private readonly camera: PerspectiveCamera, private readonly track: Track,
-    private readonly heightAt: (x: number, z: number) => number) {}
+    private readonly heightAt: (x: number, z: number) => number, private readonly framing?: ChaseFraming) {}
 
   cycle() {
     this.mode = modes[(modes.indexOf(this.mode) + 1) % modes.length];
@@ -47,7 +52,7 @@ export class CameraRig {
       camera.quaternion.setFromAxisAngle(up, yaw).slerp(quaternion, 0.5).multiply(cameraFacing);
       fov = 72;
     } else {
-      const view = chaseParameters[this.mode];
+      const view = this.framing ?? chaseParameters[this.mode];
       const speed = vehicle.speedKmh();
       this.forward.set(Math.sin(yaw), 0, Math.cos(yaw));
       if (Math.hypot(...vehicle.vel) > 3 && speed / 3.6 < -1) this.forward.negate();
@@ -56,13 +61,16 @@ export class CameraRig {
         // 直线倒车时两个方向恰好相反，归一化线性插值会停在原方向。
         this.smoothed.applyAxisAngle(up, Math.PI * expDecay(6, dt));
       } else this.smoothed.lerp(this.forward, expDecay(6, dt)).normalize();
+      this.left.set(this.smoothed.z, 0, -this.smoothed.x);
       this.target.copy(position).addScaledVector(this.smoothed, -view.distance);
+      if (this.framing) this.target.addScaledVector(this.left, this.framing.left);
       this.target.y += view.height;
       camera.position.lerp(this.target, this.snap ? 1 : expDecay(12, dt));
       const { x, z } = camera.position;
       camera.position.y = Math.max(camera.position.y, this.heightAt(x, z) + 0.4,
         (this.track.height(x, z) ?? -Infinity) + 0.4);
       this.target.copy(position).addScaledVector(this.smoothed, view.lookAhead);
+      if (this.framing) this.target.addScaledVector(this.left, this.framing.lookLeft);
       this.target.y += view.lookHeight;
       camera.lookAt(this.target);
       fov = view.fov + view.speedFov * clamp(speed / 300, 0, 1);

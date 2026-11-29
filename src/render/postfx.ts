@@ -2,8 +2,9 @@ import { HalfFloatType, type Camera, type Scene, type WebGLRenderer } from 'thre
 import { BloomEffect, BrightnessContrastEffect, HueSaturationEffect, EffectComposer, EffectPass, FXAAEffect, RenderPass, SMAAEffect, SMAAPreset,
   ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import { QUALITY, type Quality } from './quality';
+import { RadialRushEffect } from './radialRush';
 
-export function createPostFX(renderer: WebGLRenderer, scene: Scene, camera: Camera, quality: Quality) {
+export function createPostFX(renderer: WebGLRenderer, scene: Scene, camera: Camera, quality: Quality, menu = false) {
   const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, multisampling: 0 });
   const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
   composer.addPass(new RenderPass(scene, camera));
@@ -18,5 +19,6 @@ export function createPostFX(renderer: WebGLRenderer, scene: Scene, camera: Came
   }
   const preset = quality === 'high' ? SMAAPreset.HIGH : SMAAPreset.MEDIUM;
   composer.addPass(new EffectPass(camera, low ? new FXAAEffect() : new SMAAEffect({ preset })));
+  if (menu) composer.addPass(new EffectPass(camera, new RadialRushEffect()));
   return composer;
 }

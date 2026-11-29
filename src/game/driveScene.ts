@@ -13,7 +13,8 @@ import type { CarView } from '@/render/carView';
 import { RaceRenderer } from '@/render/renderer';
 import type { TrackScene } from '@/render/trackScene';
 import type { Track } from '@/track/track';
-import { DEFAULT_SETTINGS } from './settings';
+import { get } from './settings';
+import { menuDriveInput, type DemoDrive } from './menuDriver';
 
 export type DriveOverride = Pick<DriveInput, 'steer' | 'throttle' | 'brake' | 'handbrake'>;
 
@@ -21,7 +22,7 @@ export class DriveScene {
   readonly vehicle: Vehicle;
   readonly world: PhysicsWorld;
   readonly camera: CameraRig;
-  private readonly input = new InputManager();
+  private readonly input?: InputManager;
   private readonly smoothing = new InputSmoothing();
   private readonly shifts: (-1 | 1)[] = [];
   override: DriveOverride | null = null;
@@ -36,15 +37,23 @@ export class DriveScene {
   private nextResetStep = 0;
 
   constructor(readonly display: RaceRenderer, readonly track: Track, readonly car: CarView,
-    private readonly level: TrackScene) {
+    private readonly level: TrackScene, private readonly demo?: DemoDrive) {
     const { heightAt } = level;
     this.vehicle = new Vehicle(car.cfg, track.query);
-    this.progressS = track.data.startS - track.data.spawnBehindStart;
+    this.progressS = demo?.spawnS ?? track.data.startS - track.data.spawnBehindStart;
     resetToTrack(this.vehicle, track, this.progressS);
     this.world = new PhysicsWorld(this.vehicle,
       vehicle => resolveBarriers(vehicle, track),
       vehicle => resolveBodyGround(vehicle, track.query));
-    this.camera = new CameraRig(this.display.camera, track, heightAt);
+    this.camera = new CameraRig(this.display.camera, track, heightAt, demo?.framing);
+    if (demo) {
+      // 规格未指定：先让演示车在取景路段起步，加载完成时已在行驶。
+      for (let elapsed = 0; elapsed < 2; elapsed += PHYSICS_DT) this.advance(PHYSICS_DT);
+      this.physicsTime = performance.now();
+    } else {
+      this.input = new InputManager();
+      this.camera.mode = get().camera;
+    }
     if (display.software) {
       // 规格未指定：软件 WebGL 等待整帧光栅化时，浏览器可以暂停 RAF；输入与固定物理步继续计时。
       this.physicsTimer = window.setInterval(() => { this.pendingSteps += this.advanceToNow(); }, 1000 / 60);
@@ -58,19 +67,25 @@ export class DriveScene {
 
   dispose() {
     window.clearInterval(this.physicsTimer);
-    this.input.dispose();
+    this.input?.dispose();
     this.level.dispose();
   }
 
   private physicsInput = (): DriveInput => {
-    const intent = this.input.intent();
+    if (this.demo) {
+      const controls = menuDriveInput(this.track, this.vehicle);
+      this.brake = controls.brake;
+      return controls;
+    }
+    const intent = this.input!.intent();
     const controls = this.override ?? this.smoothing.step(intent, PHYSICS_DT);
     this.brake = controls.brake;
+    const settings = get();
     return {
       ...controls,
-      steer: steeringAssist(controls.steer, this.vehicle, DEFAULT_SETTINGS.steeringAssist[intent.device]),
+      steer: steeringAssist(controls.steer, this.vehicle, settings.steeringAssist[intent.device]),
       shift: this.shifts.shift() ?? 0,
-      assists: DEFAULT_SETTINGS.assists,
+      assists: settings.assists,
     };
   };
 
@@ -102,12 +117,14 @@ export class DriveScene {
   }
 
   private advance(dt: number) {
-    this.input.poll();
-    for (const event of this.input.consumeEvents()) {
-      if (event === 'reset') this.recover();
-      if (event === 'camera') this.camera.cycle();
-      if (event === 'shiftUp') this.shifts.push(1);
-      if (event === 'shiftDown') this.shifts.push(-1);
+    if (this.input) {
+      this.input.poll();
+      for (const event of this.input.consumeEvents()) {
+        if (event === 'reset') this.recover();
+        if (event === 'camera') this.camera.cycle();
+        if (event === 'shiftUp') this.shifts.push(1);
+        if (event === 'shiftDown') this.shifts.push(-1);
+      }
     }
     return this.world.advance(dt, this.physicsInput, this.afterStep);
   }

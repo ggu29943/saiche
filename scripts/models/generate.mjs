@@ -30,7 +30,7 @@ for(const id of ids.length ? ids : models){
   try {
     const raw=path.join(staging,'source.glb'), packed=path.join(staging,id+'.glb');
     await writeCar(raw,body,pair(buildWheel),pair(buildCaliper),car);
-    execFileSync(process.execPath,[path.join(root,'scripts/optimize-assets.mjs'),raw,packed],{stdio:'inherit'});
+    execFileSync(process.execPath,[path.join(root,'scripts/optimize-assets.mjs'),raw,packed,'--precise-positions'],{stdio:'inherit'});
     await fs.rename(packed,glb);
   } finally {
     await fs.rm(staging,{recursive:true,force:true});

@@ -52,7 +52,7 @@ export function addAero(body, car, f, c, m) {
     // The scoop starts flush just ahead of the axle. Its roof descends more
     // slowly than the bonnet, making room for the forward-facing opening.
     const zBack = f.axle + .025, zMouth = f.noseZ - .22;
-    const onBonnet = (z,x) => f.top(z,x/(f.width(z)*.955));
+    const onBonnet = (z,x) => f.top(z,x/f.width(z));
     const base = (u,t) => onBonnet(mix(zBack,zMouth,t),u*mix(.285,.265,t));
     const scoop = (u,t) => {
       const p = base(u,t);
@@ -84,7 +84,7 @@ export function addAero(body, car, f, c, m) {
     }
     const wing=v3(0,1.22,-1.91);
     for(const sign of [-1,1]){
-      const z=-1.88, x=sign*.53, foot=f.top(z,x/(f.width(z)*.955));
+      const z=-1.88, x=sign*.53, foot=f.top(z,x/f.width(z));
       // Profiled uprights grow out of the deck, swept back below the wing.
       const post=(u,t)=>{
         const h=t*(wing.y-foot.y), halfChord=mix(.126,.070,t);

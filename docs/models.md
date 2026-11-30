@@ -2,11 +2,23 @@
 
 游戏从 [素材清单](../public/assets/manifest.json) 读取三个 GLB。下列车模图均由交付的 GLB 渲染，使用驾驶场景的材质替换和车型默认涂装。
 
-| 车型 | 前 3/4 | 后 3/4 | 正侧面 | 正上方 | 正后方 |
-| --- | --- | --- | --- | --- | --- |
-| 雨燕 GTi · hatch | [![雨燕车头](screenshots/car-hatch-front.png)](screenshots/car-hatch-front.png) | [![雨燕车尾](screenshots/car-hatch-rear.png)](screenshots/car-hatch-rear.png) | [![雨燕侧面](screenshots/car-hatch-side.png)](screenshots/car-hatch-side.png) | [![雨燕上方](screenshots/car-hatch-top.png)](screenshots/car-hatch-top.png) | [正后方](screenshots/car-hatch-back.png) |
-| 金雕 R · coupe | [![金雕车头](screenshots/car-coupe-front.png)](screenshots/car-coupe-front.png) | [![金雕车尾](screenshots/car-coupe-rear.png)](screenshots/car-coupe-rear.png) | [![金雕侧面](screenshots/car-coupe-side.png)](screenshots/car-coupe-side.png) | [![金雕上方](screenshots/car-coupe-top.png)](screenshots/car-coupe-top.png) | [正后方](screenshots/car-coupe-back.png) |
-| 雷隼 AWD · rally | [![雷隼车头](screenshots/car-rally-front.png)](screenshots/car-rally-front.png) | [![雷隼车尾](screenshots/car-rally-rear.png)](screenshots/car-rally-rear.png) | [![雷隼侧面](screenshots/car-rally-side.png)](screenshots/car-rally-side.png) | [![雷隼上方](screenshots/car-rally-top.png)](screenshots/car-rally-top.png) | [正后方](screenshots/car-rally-back.png) |
+| 车型 | 正前方 | 正后方 | 前 3/4 |
+| --- | --- | --- | --- |
+| 雨燕 GTi · hatch | [![雨燕 GTi 正前方](screenshots/car-hatch-head-on.png)](screenshots/car-hatch-head-on.png) | [![雨燕 GTi 正后方](screenshots/car-hatch-back.png)](screenshots/car-hatch-back.png) | [![雨燕 GTi 前 3/4](screenshots/car-hatch-front.png)](screenshots/car-hatch-front.png) |
+| 金雕 R · coupe | [![金雕 R 正前方](screenshots/car-coupe-head-on.png)](screenshots/car-coupe-head-on.png) | [![金雕 R 正后方](screenshots/car-coupe-back.png)](screenshots/car-coupe-back.png) | [![金雕 R 前 3/4](screenshots/car-coupe-front.png)](screenshots/car-coupe-front.png) |
+| 雷隼 AWD · rally | [![雷隼 AWD 正前方](screenshots/car-rally-head-on.png)](screenshots/car-rally-head-on.png) | [![雷隼 AWD 正后方](screenshots/car-rally-back.png)](screenshots/car-rally-back.png) | [![雷隼 AWD 前 3/4](screenshots/car-rally-front.png)](screenshots/car-rally-front.png) |
+
+## 横向尺寸
+
+以下数值来自解码后的 Meshopt GLB，单位为米。车身宽度包含轮拱翻边、不计后视镜。前后保险杠取对应灯具发光区域各高度处两侧外皮的最小横向跨度。窗下沿取两轴中点横截面，车顶取金属顶板最宽处。
+
+| 车型 | 车身最宽处，改前 → 改后 | 前保险杠，改前 → 改后 | 后保险杠，改前 → 改后 | 窗下沿，改前 → 改后 | 车顶宽度 |
+| --- | --- | --- | --- | --- | ---: |
+| 雨燕 GTi | 1.839 → 1.800 | 1.396 → 1.744 | 1.617 → 1.767 | 1.573 → 1.668 | 1.240 |
+| 金雕 R | 1.983 → 1.870 | 1.334 → 1.806 | 1.821 → 1.841 | 1.389 → 1.646 | 1.220 |
+| 雷隼 AWD | 1.838 → 1.840 | 1.411 → 1.743 | 1.637 → 1.767 | 1.592 → 1.709 | 1.260 |
+
+轮拱外缘沿整段胎宽放样，两端的圆角单独控制保险杠回包的深度。雷隼的车门和中段宽 1.800 m，仅前后轮拱每侧外扩 20 mm。四条轮胎均宽 255 mm，轮距为 1.560 m。按每像素 1 mm 从正上方检查，三个模型的十二条轮胎均被轮拱遮住，满足雷隼允许外露 3 mm 的验收标准。
 
 ## 离地高度对照
 
@@ -24,6 +36,14 @@
 | 车头最前端上沿 | 0.75 | 0.70 | 0.58 |
 | 前保险杠正面中心后倾角 | 7° | 8° | 18° |
 | 车顶至腰线的高度 ÷ 腰线高度 | 46.9% | 47.0% | 47.7% |
+
+上一版车尾与高度验收的其他机位保存在下表。
+
+| 车型 | 归档图片 |
+| --- | --- |
+| 雨燕 GTi | [后 3/4](screenshots/car-hatch-rear.png) · [正侧面](screenshots/car-hatch-side.png) · [正上方](screenshots/car-hatch-top.png) |
+| 金雕 R | [后 3/4](screenshots/car-coupe-rear.png) · [正侧面](screenshots/car-coupe-side.png) · [正上方](screenshots/car-coupe-top.png) |
+| 雷隼 AWD | [后 3/4](screenshots/car-rally-rear.png) · [正侧面](screenshots/car-rally-side.png) · [正上方](screenshots/car-rally-top.png) |
 
 ## 建模方法
 
@@ -43,11 +63,11 @@
 
 | 交付文件 | 车长 | 轴距 | 轮距 | 轮胎半径 | 整车三角面 | 压缩后大小 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [hatch.glb](../public/assets/cars/hatch/hatch.glb) | 4.263 m | 2.60 m | 1.54 m | 0.315 m | 72,299 | 343,504 B |
-| [rally.glb](../public/assets/cars/rally/rally.glb) | 4.659 m | 2.62 m | 1.56 m | 0.325 m | 72,839 | 350,484 B |
-| [coupe.glb](../public/assets/cars/coupe/coupe.glb) | 4.444 m | 2.65 m | 1.58 m | 0.335 m | 73,844 | 342,928 B |
+| [hatch.glb](../public/assets/cars/hatch/hatch.glb) | 4.263 m | 2.60 m | 1.54 m | 0.315 m | 71,622 | 342,064 B |
+| [rally.glb](../public/assets/cars/rally/rally.glb) | 4.659 m | 2.62 m | 1.56 m | 0.325 m | 72,213 | 349,908 B |
+| [coupe.glb](../public/assets/cars/coupe/coupe.glb) | 4.444 m | 2.65 m | 1.58 m | 0.335 m | 71,578 | 337,324 B |
 
-车身零件归在 `body` 下。前风挡、后窗和左右两侧的四块侧窗各自使用独立网格，材质均为 `glass`。游戏通过 `paint` 统一更换车漆，按 `light_head`、`light_tail` 和 `light_brake` 分别设置前灯、尾灯和刹车灯。截图脚本保持车轮着地的静置姿态，用同一套摄影棚灯光渲染四个角度和正后方视图。
+车身零件归在 `body` 下。前风挡、后窗和左右两侧的四块侧窗各自使用独立网格，材质均为 `glass`。游戏通过 `paint` 统一更换车漆，按 `light_head`、`light_tail` 和 `light_brake` 分别设置前灯、尾灯和刹车灯。截图脚本使用车轮着地的静置姿态和同一套摄影棚灯光，正前方和正后方均为沿车身纵轴的正交投影。
 
 ## 生成与验收
 
@@ -56,10 +76,10 @@
 ```sh
 node scripts/models/generate.mjs
 npm run assets:check
-node scripts/models/capture.mjs
+node scripts/models/capture.mjs --views=head-on,back,front
 ```
 
-生成器先在临时目录写出原始网格，再调用 `scripts/optimize-assets.mjs` 压缩。成功后将打包的 GLB 移入素材目录。压缩保留各车轮的独立节点、朝向、材质和已定型的三角面。引擎盖相机在加载时从风挡最前端向前量 0.20 m，并在此处的实际车漆表面上方取 0.25 m。
+生成器先在临时目录写出原始网格，再调用 `scripts/optimize-assets.mjs` 压缩。成功后将打包的 GLB 移入素材目录。车模的 Meshopt 压缩使用 16 位位置量化，保留各车轮的独立节点、朝向、材质和车身尺寸。引擎盖相机在加载时从风挡最前端向前量 0.20 m，并在此处的实际车漆表面上方取 0.25 m。
 
 在本地运行 `npm run dev` 后，打开 `/?view=drive&track=valley&car=hatch&paint=0`。把 `car` 改为 `coupe` 或 `rally` 可切换车型。涂装编号为 0–3，驾驶时可在浏览器控制台执行 `window.__apex.setPaint(2)` 原地换色。`window.__apex.state().carModel` 显示当前加载的模型来源，正常为 `glb`，文件缺失或无法解析时为 `placeholder`。
 

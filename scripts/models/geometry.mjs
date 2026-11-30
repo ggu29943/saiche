@@ -78,6 +78,7 @@ export function makeMaterials(car) {
     heater: coat('heated_glass_traces', '#594638', 0.22, 0.54),
     dark: coat('satin_graphite', '#23272c', 0.22, 0.36),
     rubber: coat('weatherstrip', '#11161b', 0.02, 0.53),
+    liner: coat('wheelhouse_liner', '#141719', 0.02, .86, { side: T.DoubleSide }),
     textile: coat('upholstery', '#303740', 0.02, 0.78),
     piping: coat('seat_piping', '#575e65', 0.07, 0.57),
     alloy: coat('satin_aluminium', '#9ba7b0', 0.62, 0.31),

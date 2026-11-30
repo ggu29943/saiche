@@ -4,17 +4,17 @@ import { v3, mix, clamp, smooth, steps, profile, patch, bead } from './geometry.
 // Each row specifies the design hardpoints in metres, from tail (-Z) to nose.
 const designs = {
   hatch: {
-    tailZ: -1.905, rearTipZ: -2.00263524, frontTipZ: 2.26055336, width: 1.80, height: 1.44, sill: .145,
+    tailZ: -1.905, rearTipZ: -2.00263524, frontTipZ: 2.26055336, bodyWidth: 1.80, height: 1.44, sill: .145,
     waistY: .98, axleY: .90, noseY: .75, bumperUpperY: .52, rakeDeg: 7,
     cabin: [-1.794,-1.68,.33,1.12], roofWidth:.62, roofCrown:.08, doorSplit:.46,
   },
   coupe: {
-    tailZ: -1.895, rearTipZ: -2.10021687, frontTipZ: 2.34371090, width: 1.87, height: 1.30, sill: .115,
+    tailZ: -1.895, rearTipZ: -2.10021687, frontTipZ: 2.34371090, bodyWidth: 1.87, height: 1.30, sill: .115,
     waistY: .88, axleY: .72, noseY: .58, bumperUpperY: .36, rakeDeg: 18,
     cabin: [-1.44,-.68,.22,.84], roofWidth:.61, roofCrown:.062, doorSplit:.33,
   },
   rally: {
-    tailZ: -2.20, rearTipZ: -2.32579708, frontTipZ: 2.33300185, width: 1.80, height: 1.47, sill: .185,
+    tailZ: -2.20, rearTipZ: -2.32579708, frontTipZ: 2.33300185, bodyWidth: 1.84, doorWidth: 1.80, height: 1.47, sill: .185,
     waistY: 1.00, axleY: .86, noseY: .70, bumperUpperY: .48, rakeDeg: 8,
     cabin: [-1.54,-.94,.18,.93], roofWidth:.63, roofCrown:.075, doorSplit:.48,
   },
@@ -45,31 +45,31 @@ export function buildShell(body, cfg, m) {
     // The small straight legs reach the sill; the crown is a circular sweep.
     return f.sill + (radius - f.sill) * smooth((1 - d) / .045) + opening * Math.sqrt(1 - d * d);
   };
-  const width = z => {
-    const waist = coupe ? .087 : hatch ? .043 : .033;
-    const tip = z > 0 ? (coupe ? .16 : .13) : (coupe ? .016 : hatch ? .079 : .062);
-    const flare = coupe ? (z < 0 ? .030 : .019) * axleLobe(z) : 0;
-    const aftWaist = coupe && z < 0 ? mix(waist, .022, smooth(endBlend(z))) : waist;
-    const taper = z < 0 ? smooth(endBlend(z)) : endBlend(z) ** 2.1;
-    return f.width / 2 - aftWaist * (1 - axleLobe(z)) + flare - tip * taper;
-  };
+  // The shoulder carries the full tyre footprint. Draw the waist in between
+  // the axles and roll each bumper corner in plan, independently of its width.
+  const half = f.bodyWidth / 2;
+  const bumperHalf = f.doorWidth ? f.doorWidth / 2 : half;
+  const waist = f.doorWidth ? [[-.65, f.doorWidth / 2], [.65, f.doorWidth / 2]] :
+    [[0, half - (coupe ? .035 : .021)]];
+  const breadth = [[tailZ, bumperHalf - .019], [-axle-radius, half], [-axle+radius, half],
+    ...waist, [axle-radius, half], [axle+radius, half], [noseZ, bumperHalf - (coupe ? .019 : .015)]];
+  const envelope = z => profile(breadth, z);
+  const shoulderInset = z => mix(.014, .004, axleLobe(z));
+  const width = z => envelope(z) - shoulderInset(z);
   const setback = (z, u) => {
-    // A rounded plan view. The tangent swings around to the flanks at either
-    // corner instead of ending the face and bonnets on a rectangular cut.
-    if (z < 0) {
-      const corner = clamp((Math.abs(u) - .66) / .34);
-      return -smooth(endBlend(z)) * (hatch ? .125 : .16) * (1-Math.sqrt(1-corner*corner));
-    }
-    const round = (1 - Math.sqrt(Math.max(.025, 1 - .975 * u * u))) / (1 - Math.sqrt(.025));
-    const corner = hatch ? .26 : .29;
-    return endBlend(z) ** 2 * corner * (.25 * u*u + .75 * round);
+    const corner = clamp((Math.abs(u) - .82) / .18);
+    const depth = .006*u*u + (coupe ? .095 : .080) * (1-Math.sqrt(1-corner*corner));
+    return z < 0 ? -smooth(endBlend(z))*depth : endBlend(z)**2*depth;
   };
-  const beltLimit = coupe ? .86 : .925 / .955;
+  const beltLimit = coupe ? .939 : .974;
+  // The transverse span changes, but the sill-to-cowl rise stays at its
+  // original height so the bonnet and its camera keep their centre profile.
+  const beltCrown = .018 * (coupe ? .86 : .925 / .955) ** 2;
   const [backFoot,,,frontFoot] = f.cabin;
   const crown = (z, u) => {
     const a = Math.abs(u);
     // The paint ends 18 mm below the side glass at the weatherstrip.
-    const atWaist = f.waistY - .018 + .018 * (beltLimit**2 - a*a)
+    const atWaist = f.waistY - .018 + beltCrown * (1 - (a/beltLimit)**2)
       - .018 * smooth((a - beltLimit) / (1 - beltLimit));
     const aft = smooth((backFoot + .38 - z) / .38);
     if (aft > 0) {
@@ -94,7 +94,7 @@ export function buildShell(body, cfg, m) {
     // Parameterize rear cross-sections at their actual Z. Sampling width at
     // the unrounded station folds the outer quarter back over itself.
     const station = z < 0 ? worldZ : z;
-    return v3(u * width(station) * .955, crown(station,u), worldZ);
+    return v3(u * width(station), crown(station,u), worldZ);
   };
   const backlightBow = hatch ? .071 : coupe ? .059 : .145;
   const beltZ = (u, t) => mix(f.cabin[0], f.cabin[3], t) + mix(-backlightBow,.145,t) * (1-u*u);
@@ -117,15 +117,16 @@ export function buildShell(body, cfg, m) {
     const h = roof - y;
     // Stamp highlights follow their physical height along the flank. They do
     // not rise and fall over the wheel cutouts when the panel gets narrower.
-    const swell = .047 * (1 - Math.exp(-h / .063));
+    const clearance = f.doorWidth ? .004*smooth((Math.abs(z)-.65)/(axle-radius-.65)) : .004;
+    const swell = (shoulderInset(z < 0 ? upper.z : z) - clearance) * smooth(h / .10);
     const rocker = .065 * (1 - smooth((y - f.sill) / .27));
     const scoop = (coupe ? .045 : .028) * (1-axleLobe(z))
       * Math.exp(-(((y - .42 - .035*z) / .13) ** 2)) * (1-Math.exp(-h/.065));
     // A stamped flare follows the tyre arc rather than running straight
     // along the entire flank. Fade it into both the shoulder and the rocker.
     const archDistance = Math.hypot(Math.abs(z) - axle, y - radius) - opening;
-    const archFlare = coupe ? .038 * Math.exp(-((archDistance - .07) ** 2) / .016)
-      * (1 - Math.exp(-h / .045)) * smooth((y - f.sill) / .16) : 0;
+    const archFlare = coupe ? .003 * Math.exp(-((archDistance - .07) ** 2) / .016)
+      * smooth(h / .06) * smooth((y - f.sill) / .16) : 0;
     const blend = z < 0 ? smooth(endBlend(z)) : endBlend(z)**2;
     const x = Math.abs(upper.x) + (swell + archFlare - rocker * (z < 0 ? 1 - .72*blend : 1) - scoop) * (z > 0 ? 1 - blend : 1);
     const wrap = blend * (z > 0 ? (crown(noseZ,1) - bumperFloor) * (1 - t) * rake : -rearDepth(t));
@@ -146,7 +147,7 @@ export function buildShell(body, cfg, m) {
     if (coupe && z > 0) {
       // The low bonnet falls inboard of the arch. Tuck the liner under
       // that surface with clearance for its thickness, including at the axle.
-      const panel = crown(z, Math.min(1, Math.abs(p.x) / (width(z)*.955)));
+      const panel = crown(z, Math.min(1, Math.abs(p.x) / width(z)));
       p.y = Math.min(p.y, panel - .018 * smooth(t / .16));
     }
     p.y -= .013 * Math.sin(Math.PI * t);
@@ -179,13 +180,13 @@ export function buildShell(body, cfg, m) {
       (u,z) => top(z,sign*u), v3(0,1,0));
     patch(body, 'pressed_flanks', m.paint, zs, rear.sideRows, (z, h) => side(z, h, sign), v3(sign,0,0));
     // Inner wheel tubs follow the actual arch opening and continue behind each tire.
-    patch(body, 'inner_sill_and_wheel_tubs', m.rubber, zs, steps(coupe ? 8 : 3),
+    patch(body, 'inner_sill_and_wheel_tubs', m.liner, zs, steps(coupe ? 8 : 3),
       (z, t) => wheelTub(z,t,sign), v3(0,-1,0));
     for (const a of [-axle, axle]) {
       const archZ = steps(48).map(t => a - opening * Math.cos(Math.PI * t));
       // Close the inboard wall between the arch liner and undertray, so the
       // background cannot show through the wheel from a side-on view.
-      patch(body, 'wheelhouse_inner_wall', m.rubber, archZ, [0,1], (z,h) => {
+      patch(body, 'wheelhouse_inner_wall', m.liner, archZ, [0,1], (z,h) => {
         const p = wheelTub(z,1,sign);
         p.y = mix(sill,p.y,h);
         return p;
@@ -194,19 +195,16 @@ export function buildShell(body, cfg, m) {
         const p = side(z, 0, sign);
         const angle = Math.acos(Math.max(-1, Math.min(1,(z-a)/opening)));
         const band = cfg.id === 'rally' ? .039 : coupe ? (a > 0 ? .019 : .048) : .024;
-        if (coupe) {
-          const newZ = z + h * band * Math.cos(angle);
-          const newY = p.y + h * band * Math.sin(angle);
-          const lower = arch(newZ);
-          const ratio = clamp((newY - lower) / (crown(newZ,1) - lower));
-          const lip = side(newZ, ratio, sign);
-          lip.x += sign * (.002 + .009 * Math.sin(Math.PI * h));
-          return lip;
-        }
-        p.z += h * band * Math.cos(angle);
-        p.y += h * band * Math.sin(angle);
-        p.x += sign * (.005 + .009 * Math.sin(Math.PI * h));
-        return p;
+        const newZ = z + h * band * Math.cos(angle);
+        const newY = p.y + h * band * Math.sin(angle);
+        const lower = arch(newZ);
+        const ratio = clamp((newY - lower) / (crown(newZ,1) - lower));
+        const lip = side(newZ, ratio, sign);
+        // The bead crests at the finished body width and blends back into
+        // the stamped panel. The lower ends return into the rocker.
+        const roll = Math.sin(Math.PI*h) * smooth((newY-sill)/.16);
+        lip.x = sign * mix(Math.abs(lip.x) + .0005, envelope(newZ), roll);
+        return lip;
       }, v3(sign, .1, 0));
     }
     const outer = z => { const p = side(z, .035, sign); p.x += sign*.006; return p; };
@@ -219,7 +217,7 @@ export function buildShell(body, cfg, m) {
     (u,v)=>end(true,u,mix(bumperSeam(u),1,v)), v3(0,0,1));
   patch(body, 'undertray', m.dark, [-1,1], [tailZ,noseZ], (u,z)=>v3(.47*u,f.sill,z),v3(0,-1,0));
   smoothQuarterSeams(body,backFoot+.2);
-  return { ...f, noseZ, axle, opening, side, top, end, width, belt, bumperSeam, bumperFloor, bumperBelt };
+  return { ...f, noseZ, axle, opening, side, top, end, width, envelope, belt, bumperSeam, bumperFloor, bumperBelt };
 }
 
 // Blend shading only across coincident body-panel vertices. Keep the optical

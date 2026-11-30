@@ -83,20 +83,21 @@ export function buildCabin(body, car, f, m) {
       for (const t of steps(16)) {
         const z = z0 + sweep*t;
         const p = f.side(z, mix(.99,.09,t), sign);
-        p.x += sign*.002;
+        if (f.doorWidth) p.x = sign*Math.min(Math.abs(p.x), f.envelope(z)-.0025);
         pts.push(p);
       }
-      bead(body, 'door_shut_line', m.dark, pts, .004, 5);
+      bead(body, 'door_shut_line', m.dark, pts, .002, 5);
     };
     doorLine(.978,.17);
     doorLine(car.id === 'coupe' ? f.doorSplit : .12,.13);
     if (car.id !== 'coupe') doorLine(f.doorSplit,-.075);
     const handle = t => {
       const z = rail(t,0,sign).z, mount = f.side(z,.83,sign);
-      mount.x += sign*.009;
-      oval(body,'door_handle_recess',m.rubber,mount,[.010,.023,.088]);
-      mount.x += sign*.011; mount.y += .005;
-      oval(body,'flush_door_handle',m.paint,mount,[.013,.013,.073]);
+      const outer = f.doorWidth ? f.envelope(z) : f.bodyWidth/2;
+      mount.x = sign*Math.min(Math.abs(mount.x)-.003, outer-.010);
+      oval(body,'door_handle_recess',m.rubber,mount,[.006,.023,.088]);
+      mount.y += .005;
+      oval(body,'flush_door_handle',m.paint,mount,[.009,.013,.073]);
     };
     handle(f.doorSplit+.075);
     if (car.id !== 'coupe') handle(.225);

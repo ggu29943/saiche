@@ -116,6 +116,8 @@ export async function writeCar(filename, body, wheels, calipers, config) {
       // Individual panes sort independently in-game and remain inspectable in the GLB.
       let key = material.name;
       if (key === 'glass' || separatePanels.has(child.name)) key = child.name;
+      if (child.name === 'front_upper_fascia') key = 'front_bumper';
+      if (child.name.startsWith('mirror_')) key = 'mirror_' + material.name;
       if (child.name === 'inlaid_rear_optic' && material.name === 'weatherstrip') key = 'tail_lamp_seal';
       if (!batches.has(key)) batches.set(key, { material, positions: [], normals: [], indices: [], locked: [] });
       appendGeometry(batches.get(key), child);

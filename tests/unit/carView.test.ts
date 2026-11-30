@@ -2,11 +2,12 @@ import { expect, test, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { Box3, Color, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
+import { Box3, Color, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Quaternion, Raycaster, Vector3 } from 'three';
 import { EMPTY_MANIFEST } from '@/assets/manifest';
 import { CARS } from '@/data';
 import { Vehicle } from '@/physics/vehicle';
 import { CarView } from '@/render/carView';
+import { GhostView } from '@/render/ghostView';
 import { buildPlaceholderCar } from '@/render/placeholderCar';
 
 const cfg = CARS.hatch;
@@ -14,6 +15,22 @@ const manifest = { ...EMPTY_MANIFEST, cars: { hatch: { model: 'custom/hatch.glb'
 const assets = (model: Group | null) => ({
   loadManifest: async () => manifest,
   loadGLB: vi.fn(async () => model),
+});
+
+test('hides the ghost inside 1.5 metres and fades it over the remaining gap to four metres', async () => {
+  const car = await CarView.load(cfg, 'valley', assets(null));
+  const ghost = new GhostView(car);
+  const body = ghost.root.getObjectByName('body') as Mesh;
+  const material = body.material as MeshStandardMaterial;
+  const player = new Vector3(2, 1, 3);
+  for (const [distance, opacity] of [[5, .35], [4, .35], [2.75, .235], [1.5, .12], [1.499, 0], [0, 0], [1.5, .12]]) {
+    ghost.update({ pos: [2, 1 + distance, 3], q: [1, 0, 0, 0] }, player);
+    expect(ghost.root.visible).toBe(opacity > 0);
+    if (opacity > 0) expect(material.opacity).toBeCloseTo(opacity);
+  }
+  ghost.update(null, player);
+  expect(ghost.root.visible).toBe(false);
+  ghost.dispose();
 });
 
 test('loads the manifest model, prepares all materials, and updates paint and lamps per car', async () => {
@@ -84,22 +101,72 @@ test('a missing or incomplete GLB uses the same animated placeholder hierarchy',
   }
 });
 
+function widthAtSection(mesh: Mesh, axis: 'y' | 'z', value: number) {
+  const positions = mesh.geometry.getAttribute('position');
+  const points = Array.from({ length: positions.count }, (_, i) =>
+    new Vector3().fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld));
+  const indices = mesh.geometry.getIndex()!;
+  let left = Infinity, right = -Infinity;
+  for (let i = 0; i < indices.count; i += 3) {
+    for (let edge = 0; edge < 3; edge++) {
+      const a = points[indices.getX(i + edge)], b = points[indices.getX(i + (edge + 1) % 3)];
+      if ((a[axis] > value) === (b[axis] > value)) continue;
+      const x = a.x + (b.x - a.x) * (value - a[axis]) / (b[axis] - a[axis]);
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+    }
+  }
+  return right - left;
+}
+
 test.each([
-  ['hatch', 4.263189, 1.121, 1.425],
-  ['rally', 4.658799, 1.134, 1.238],
-  ['coupe', 4.443928, 1.032, 1.150],
-] as const)('the packed %s keeps its glazing, length and measured hood mount', async (id, length, y, z) => {
+  { id: 'hatch', length: 4.263189, width: 1.80, roof: 1.24, height: 1.44, hood: [1.121, 1.425] },
+  { id: 'rally', length: 4.658799, width: 1.84, roof: 1.26, height: 1.47, hood: [1.134, 1.238] },
+  { id: 'coupe', length: 4.443928, width: 1.87, roof: 1.22, height: 1.30, hood: [1.032, 1.150] },
+] as const)('the packed $id meets its body dimensions and covers all four tyres', async ({ id, length, width, roof, height, hood }) => {
   const bytes = await readFile(`public/assets/cars/${id}/${id}.glb`);
   const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(new Uint8Array(bytes).buffer, '');
   expect(gltf.parser.json.extensionsRequired).toContain('EXT_meshopt_compression');
   const bounds = new Box3().setFromObject(gltf.scene, true);
   expect(bounds.max.z - bounds.min.z).toBeCloseTo(length, 4);
+  expect(bounds.max.y).toBeCloseTo(height, 3);
+  const body = gltf.scene.getObjectByName('body')!;
+  const shell = new Box3();
+  for (const part of body.children) if (!part.name.startsWith('body_mirror_')) shell.expandByObject(part, true);
+  expect(shell.max.x - shell.min.x).toBeCloseTo(width, 3);
+  if (id === 'rally') {
+    const paint = body.getObjectByName('body_paint') as Mesh;
+    for (const z of [-.45, 0, .45]) expect(widthAtSection(paint, 'z', z)).toBeCloseTo(1.8, 3);
+  }
+  const roofBox = new Box3().setFromObject(body.getObjectByName('body_crowned_roof_panel')!, true);
+  expect(roofBox.max.x - roofBox.min.x).toBeCloseTo(roof, 3);
+  for (const [end, lamp] of [['front', 'head'], ['rear', 'tail']]) {
+    const skin = body.getObjectByName('body_' + end + '_bumper') as Mesh;
+    const light = new Box3().setFromObject(body.getObjectByName('body_light_' + lamp)!, true);
+    for (const y of [light.min.y, (light.min.y + light.max.y) / 2, light.max.y]) {
+      expect(widthAtSection(skin, 'y', y)).toBeGreaterThanOrEqual(width - .10);
+    }
+  }
+  const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0));
+  for (const wheel of CARS[id].wheels) {
+    const hub = gltf.scene.getObjectByName('wheel_' + wheel.id)!;
+    const tyre = hub.children.find(part => part instanceof Mesh && part.material.name === 'tyre_rubber')!;
+    const box = new Box3().setFromObject(tyre, true);
+    expect(box.max.x - box.min.x).toBeCloseTo(id === 'rally' ? .255 : CARS[id].wheel.width, 3);
+    const edgeInset = id === 'rally' ? .003 : .001;
+    const x = wheel.mount[0] > 0 ? box.max.x - edgeInset : box.min.x + edgeInset;
+    for (const t of [.1, .2, .3, .4, .5, .6, .7, .8, .9]) {
+      ray.ray.origin.set(x, 2, box.min.z + (box.max.z - box.min.z)*t);
+      const rubber = ray.intersectObject(tyre)[0], arch = ray.intersectObject(body)[0];
+      expect(arch?.point.y).toBeGreaterThan(rubber.point.y);
+    }
+  }
   for (const pane of ['windscreen', 'rear_windscreen', 'door_glass_L', 'door_glass_R', 'quarter_glass_L', 'quarter_glass_R']) {
     const window = gltf.scene.getObjectByName('body_' + pane) as Mesh;
     expect(window.geometry.getAttribute('position').count).toBeGreaterThan(2);
     expect(window.material).toMatchObject({ name: 'glass' });
   }
   const view = new CarView(CARS[id], gltf.scene);
-  expect(view.hoodMount.y).toBeCloseTo(y, 3);
-  expect(view.hoodMount.z).toBeCloseTo(z, 3);
+  expect(view.hoodMount.y).toBeCloseTo(hood[0], 3);
+  expect(view.hoodMount.z).toBeCloseTo(hood[1], 3);
 });

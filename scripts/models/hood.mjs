@@ -1,10 +1,13 @@
 import { clamp, mix, smooth, v3 } from './geometry.mjs';
 
-// The original upper fascia is the mounting surface for the lamps and grilles.
-// Ease its last tangent into a short upright panel, then roll over into the hood.
+// The original upper fascia still fixes the bonnet: its top edge places the
+// 70 mm roll, and with it the bonnet's front edge and crown. The painted face is
+// a separate profile: the original raked bumper, a parabolic sweep tangent to
+// it, and the roll from the point where the sweep reaches it.
 const radius = .07;
 const runout = .012;
 const bulge = .020;
+export const joinRow = .5;
 
 function tangentZ(faceZ, slopeAt) {
   let z = faceZ - radius;
@@ -27,13 +30,13 @@ export function createHood(base, frame) {
     const low = mix(.595,.485,outer), high = mix(.627,.507,outer);
     return lampLift*smooth((y-low)/(high-low));
   }
-  function fascia(u,t) {
+  function mounting(u,t) {
     const p = base.end(true,u,t);
     p.y += liftAtHeight(u,p.y);
     return p;
   }
   function mountingEdge(u) {
-    const edge = fascia(u,1), below = fascia(u,.9999);
+    const edge = mounting(u,1), below = mounting(u,.9999);
     const slope = (edge.z - below.z) / (edge.y - below.y);
     return { edge, slope, faceZ: edge.z + slope * runout / 2 };
   }
@@ -48,32 +51,39 @@ export function createHood(base, frame) {
   const columns = new Map();
   function column(u) {
     if (columns.has(u)) return columns.get(u);
-    const { edge, slope, faceZ } = mountingEdge(u);
+    const { edge, faceZ } = mountingEdge(u);
     const z = tangentZ(faceZ,slopeAt), y = heightAt(edge.x,z);
     const angle = Math.atan(slopeAt(z));
     const circleY = y - radius*Math.cos(angle);
     if (circleY <= edge.y + runout) throw new Error('Hood roll intersects the fascia at u=' + u);
-    const faceAt = h => {
-      if (h <= edge.y) {
-        let sourceY = h;
-        if (h >= .627 + lampLift) sourceY -= lampLift;
-        else if (lampLift && h > .485) {
-          let lo = h-lampLift, hi = h;
-          for (let i=0; i<20; i++) {
-            const mid = (lo+hi)/2;
-            if (mid+liftAtHeight(u,mid) < h) lo = mid;
-            else hi = mid;
-          }
-          sourceY = (lo+hi)/2;
-        }
-        return base.end(true,u,(sourceY-bumperFloor)/(edge.y-lampLift-bumperFloor)).z;
-      }
-      if (h >= circleY) {
-        const dy = h - circleY;
-        return faceZ - radius + Math.sqrt(Math.max(0,radius*radius-dy*dy));
-      }
-      const d = Math.min(h-edge.y,runout);
-      return edge.z + slope*d*(1-d/(2*runout));
+    // 规格未指定：后掠从保险杠接缝高度开始，取与直面、圆弧都相切的抛物线。
+    // The painted face of this column, as Z at a physical height. Below the
+    // bumper shut line it is the original raked bumper. Above it, a parabolic
+    // setback leaves the rake line tangentially and meets the roll tangentially;
+    // the roll keeps its centre and radius and starts where the face meets it.
+    const cz = faceZ - radius, cy = circleY;
+    const topLean = Math.PI/2 - angle;
+    const foot = base.end(true,u,0);
+    const rakeZ = h => foot.z + (foot.y - h)*base.rake;
+    const startY = base.bumperUpperY;
+    const joinAt = lean => ({ z: cz + radius*Math.cos(lean), y: cy + radius*Math.sin(lean) });
+    // Z by which the parabola ending at this lean would miss the roll.
+    const miss = lean => {
+      const j = joinAt(lean);
+      return rakeZ(j.y) - j.z - (j.y - startY)*(Math.tan(lean) - base.rake)/2;
+    };
+    let lo = 0, hi = topLean;
+    if (!(miss(lo) > 0 && miss(hi) < 0)) throw new Error('Face sweep cannot reach the roll at u=' + u);
+    for (let i = 0; i < 60; i++) {
+      const mid = (lo + hi)/2;
+      if (miss(mid) > 0) lo = mid;
+      else hi = mid;
+    }
+    const lean = (lo + hi)/2, join = joinAt(lean);
+    const bend = (base.rake - Math.tan(lean)) / (2*(join.y - startY));
+    const profile = h => {
+      if (h >= join.y) return cz + Math.sqrt(Math.max(0, radius*radius - (h-cy)**2));
+      return rakeZ(h) + (h > startY ? bend*(h - startY)**2 : 0);
     };
     const q = Math.min(1,Math.abs(u)/beltLimit);
     const rearStation = base.beltZ(q,1);
@@ -82,8 +92,8 @@ export function createHood(base, frame) {
     // painted A-pillar foot at the sides. Only the bonnet perimeter moves.
     const rear = Math.abs(u) < beltLimit
       ? frame.panePoint(true,Math.sign(u)*q,.060*(1-smooth((q-.78)/.22))) : oldRear;
-    const data = { edge, z, y, angle, circleY, faceZ, faceAt, rearStation, oldRear, rear,
-      axleZ: base.top(axle,u).z };
+    const data = { edge, z, y, angle, circleY, faceZ, profile, lean, topLean, join,
+      rearStation, oldRear, rear, axleZ: base.top(axle,u).z };
     columns.set(u,data);
     return data;
   }
@@ -138,19 +148,34 @@ export function createHood(base, frame) {
       const oldEdgeY = c.edge.y-lampLift;
       const w = skinWeight(t,oldEdgeY-bumperFloor);
       const height = old.y + w*(c.y-oldEdgeY);
-      p.z += smooth((z-axle)/(noseZ-axle))*(c.faceAt(height)-old.z-w*(c.z-c.edge.z));
+      p.z += smooth((z-axle)/(noseZ-axle))*(c.profile(height)-old.z-w*(c.z-c.edge.z));
     }
     return p;
   }
-  function upperFascia(u,t) {
+  // The painted skin at the mounting surface's (u, t): its X and lifted Y,
+  // with Z on the face profile.
+  function fascia(u,t) {
+    const p = mounting(u,t);
+    p.z = column(u).profile(p.y);
+    return p;
+  }
+  // Grilles, ducts and the splitter keep their mounting X and Y. Only their
+  // Z moves onto the painted face.
+  function face(u,t) {
+    const p = base.end(true,u,t);
+    p.z = column(u).profile(p.y);
+    return p;
+  }
+  // Above the mounting surface: up the face to the join (s <= joinRow), then
+  // round the 70 mm roll into the bonnet.
+  function upperFascia(u,s) {
     const c = column(u);
-    if (t < .5) {
-      const h = t < .25 ? mix(c.edge.y,c.edge.y+runout,t*4)
-        : mix(c.edge.y+runout,c.circleY,(t-.25)*4);
-      return v3(c.edge.x,h,c.faceAt(h));
+    if (s <= joinRow) {
+      const h = mix(c.edge.y,c.join.y,s/joinRow);
+      return v3(c.edge.x,h,c.profile(h));
     }
-    const a = mix(Math.PI/2,c.angle,(t-.5)*2);
-    return v3(c.edge.x,c.circleY+radius*Math.cos(a),c.faceZ-radius+radius*Math.sin(a));
+    const lean = mix(c.lean,c.topLean,(s-joinRow)/(1-joinRow));
+    return v3(c.edge.x,c.circleY+radius*Math.sin(lean),c.faceZ-radius+radius*Math.cos(lean));
   }
   function setTopNormals(mesh) {
     const pos = mesh.geometry.getAttribute('position'), normals = mesh.geometry.getAttribute('normal');
@@ -159,5 +184,5 @@ export function createHood(base, frame) {
       normals.setXYZ(i,n.x,n.y,n.z);
     }
   }
-  return { top, side, fascia, cowlEnd, upperFascia, setTopNormals };
+  return { top, side, fascia, face, cowlEnd, upperFascia, setTopNormals, column };
 }

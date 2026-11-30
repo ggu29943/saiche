@@ -2,6 +2,7 @@ import { buildRearFascia } from './rear.mjs';
 import { hoodRoundover, noseOutline } from './nose.mjs';
 import { cabinFrame } from './cabin.mjs';
 import { createHood } from './hood.mjs';
+import { buildFrontFace } from './face.mjs';
 import { v3, mix, clamp, smooth, steps, profile, patch, bead } from './geometry.mjs';
 
 // Each row specifies the design hardpoints in metres, from tail (-Z) to nose.
@@ -180,7 +181,7 @@ export function buildShell(body, cfg, m) {
   // The original loft fixes the windscreen, optical assemblies and grille in
   // world space. The new upper stamping closes on those mounting surfaces.
   const frame = cabinFrame(cfg,{ ...f, belt });
-  const hood = createHood({ ...f, top, side, end, beltZ, beltLimit, noseZ, axle, bumperFloor },frame);
+  const hood = createHood({ ...f, top, side, end, beltZ, beltLimit, noseZ, axle, bumperFloor, rake },frame);
   const wheelTub = (z, t, sign) => {
     const p = side(z, 0, sign);
     p.x = mix(p.x, sign * .47, t);
@@ -267,25 +268,14 @@ export function buildShell(body, cfg, m) {
     bead(body, 'sill_blade', m.dark, steps(18).map(t=>sillPoint(mix(-axle+opening+.025,axle-opening-.025,t))), .019,8);
   }
   const bumperSeam = u => (f.bumperUpperY - bumperFloor) / (crown(noseZ,u) - bumperFloor);
-  patch(body, 'front_bumper', m.paint, faceUs, steps(12),
-    (u,v)=>end(true,u,v*bumperSeam(u)), v3(0,0,1));
-  patch(body, 'front_upper_fascia', m.paint, faceUs, steps(20),
-    (u,v)=>hood.fascia(u,mix(bumperSeam(u),1,v)), v3(0,0,1));
-  const rollRows = steps(32);
-  const roll = patch(body,'front_upper_fascia',m.paint,faceUs,rollRows,hood.upperFascia,v3(0,.4,1));
-  // Preserve the tangent normal even where optimisation spans the flat face.
-  const normals = roll.geometry.getAttribute('normal');
-  for (const [j,t] of rollRows.entries()) for (const [i,u] of faceUs.entries()) {
-    const across = hood.upperFascia(Math.min(1,u+.0001),t).sub(hood.upperFascia(Math.max(-1,u-.0001),t));
-    const along = hood.upperFascia(u,Math.min(1,t+.0001)).sub(hood.upperFascia(u,Math.max(0,t-.0001)));
-    const n = across.cross(along).normalize();
-    normals.setXYZ(j*faceUs.length+i,n.x,n.y,n.z);
-  }
+  const face = buildFrontFace(body, cfg, { end, width, noseZ, sill, bumperUpperY: f.bumperUpperY },
+    hood, m, faceUs, bumperSeam);
   patch(body, 'undertray', m.dark, [-1,1], [tailZ,noseZ], (u,z)=>v3(.47*u,f.sill,z),v3(0,-1,0));
   smoothPanelSeams(body, ['rear_bumper','lower_valance','rear_deck','outer_fender_shoulders','pressed_flanks'], -Infinity, backFoot+.2);
   smoothPanelSeams(body, ['bonnet','front_bumper','front_upper_fascia','outer_fender_shoulders','pressed_flanks'], noseStart, Infinity);
-  return { ...f, noseZ, nose, axle, opening, side: hood.side, top: hood.top, mountingTop: top, frame,
-    end, width, envelope, belt, bumperSeam, bumperFloor, bumperBelt };
+  return { ...f, noseZ, nose, axle, opening, side: hood.side, top: hood.top, mountingTop: top, frame, hood,
+    end, face: hood.face, headlampOpenings: face.openings, lampPoint: face.lampPoint, skinPoint: face.skinPoint,
+    width, envelope, belt, bumperSeam, bumperFloor, bumperBelt };
 }
 
 // Blend shading only across coincident body-panel vertices. Keep the optical

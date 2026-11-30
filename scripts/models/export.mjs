@@ -24,7 +24,8 @@ function compactSurface(batch, key) {
   const scale = MeshoptSimplifier.getScale(positions, 3);
   // Preserve both the shallow bonnet crown and the tangent normals as the
   // narrow rolled lip turns into the upright, reflective front face.
-  const tolerance = key === 'bonnet' || key === 'front_bumper' ? .000045 : .00065;
+  // The headlamp seal keeps its shallow groove below the paint.
+  const tolerance = key === 'bonnet' || key === 'front_bumper' || key === 'headlamp_seal' ? .000045 : .00065;
   let reduced;
   if (batch.locked.length) {
     const locks = new Uint8Array(positions.length / 3);
@@ -124,6 +125,7 @@ export async function writeCar(filename, body, wheels, calipers, config) {
       if (child.name === 'front_upper_fascia') key = 'front_bumper';
       if (child.name.startsWith('mirror_')) key = 'mirror_' + material.name;
       if (child.name === 'inlaid_rear_optic' && material.name === 'weatherstrip') key = 'tail_lamp_seal';
+      if (child.name === 'headlamp_gasket') key = 'headlamp_seal';
       if (!batches.has(key)) batches.set(key, { material, positions: [], normals: [], indices: [], locked: [] });
       appendGeometry(batches.get(key), child);
     });

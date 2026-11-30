@@ -86,7 +86,7 @@ function pipe(body, name, mat, points, project, radius) {
 
 function grilleInsert(body, shape, m, outline, id) {
   const normal = v3(0,0,1);
-  const on = depth => (u,v) => shape.end(true,u,v).addScaledVector(normal,depth);
+  const on = depth => (u,v) => shape.face(u,v).addScaledVector(normal,depth);
   const project = on(0);
   panel(body, 'radiator_back', m.rubber, outline, on(.006), normal);
   rim(body, 'intake_return', m.dark, outline, project, normal, [
@@ -130,53 +130,67 @@ function grilleInsert(body, shape, m, outline, id) {
   }
 }
 
+// Each headlamp sits in a real opening in the painted skin. A rubber seal dips
+// just below the paint and rises to the cover, which follows the skin and domes
+// 2 mm above it. The housing and optics sit in a cavity behind the cover.
+// 规格未指定：灯罩沿用原灯罩轮廓，中部凸起 2 mm；密封条最深 2.5 mm；灯腔深 3.5 cm；光学件后移 4.5 cm。
+const coverScale = [.97, .91];   // cover outline about the hardpoint centre
+const cavityDepth = .035;        // housing back, behind the skin
+const recess = .045;             // optics sit this much further back than when surface-mounted
+// [fraction from the paint edge to the cover edge, depth]. The first section
+// tucks under the paint, so the shut line never shows a gap.
+const seal = [[-.35, -.0008], [0, 0], [.12, -.0011], [.28, -.0021], [.42, -.0025], [.58, -.0022], [.76, -.0015], [1, -.0008]];
+
+export const headlampOutline = id => lamps[id].head;
+
 function addHeadlamp(body, car, shape, m, sign) {
   const p = lamps[car.id];
   const normal = v3(0,0,1);
-  const on = depth => (u,v) => {
-    if (car.id !== 'coupe') {
-      // Keep the whole lamp assembly between the horizontal bumper seam
-      // and the bonnet edge, including its gasket at the outer corner.
-      const upper = shape.end(true, sign*u, 1).y;
-      const y = mix(shape.bumperUpperY + .014, upper - .011, (v - .54) / .48);
-      v = (y - shape.sill) / (upper - shape.sill);
-    }
-    const point = shape.end(true,sign*u,v).addScaledVector(normal,depth);
-    point.y += shape.lampLift ?? 0;
-    return point;
+  const { mid, ring } = shape.headlampOpenings.get(sign);
+  const on = depth => (u,v) => shape.lampPoint(sign,u,v).addScaledVector(normal,depth);
+  const loop = steps(ring.length).map((_, k) => k);
+  const toward = (k, su, sv) => {
+    const [u,v] = ring[k % ring.length].lamp;
+    return [mix(mid[0],u,su), mix(mid[1],v,sv)];
   };
-  const outline = p.head;
-  panel(body, 'headlamp_gasket', m.rubber, outline, on(.010), normal);
-  const mid = [0,1].map(k=>outline.reduce((n,q)=>n+q[k],0)/outline.length);
-  const inset = outline.map(([u,v])=>[mix(mid[0],u,.97),mix(mid[1],v,.91)]);
-  panel(body, 'headlamp_housing', m.lens, inset, on(.015), normal);
-  rim(body, 'headlamp_chamfer', m.dark, outline, on(0), normal, [
-    [1.025, 1.07, .002], [1, 1, .023], [.975, .91, .027], [.945, .83, .014],
-  ]);
+  // The seal's outer edge is the paint's inner edge, vertex for vertex.
+  patch(body, 'headlamp_gasket', m.rubber, loop, seal.map((_, i) => i), (k, i) => {
+    const [w, depth] = seal[i];
+    if (w === 0) return shape.skinPoint(...ring[k % ring.length].skin);
+    return on(depth)(...toward(k, mix(1, coverScale[0], w), mix(1, coverScale[1], w)));
+  }, normal);
+  patch(body, 'protective_optic_cover', m.opticCover, loop, steps(6), (k, r) =>
+    on(-.0008 + .0028*(1 - r*r))(...toward(k, coverScale[0]*r, coverScale[1]*r)), normal);
+  // A skirt carries the cover's edge on under the seal, so no hairline opens
+  // between the two once each mesh is quantized on its own grid.
+  patch(body, 'protective_optic_cover', m.opticCover, loop, [0, 1], (k, i) => i
+    ? on(-.0024)(...toward(k, mix(coverScale[0], 1, .25), mix(coverScale[1], 1, .25)))
+    : on(-.0008)(...toward(k, coverScale[0], coverScale[1])), normal);
+  // The cavity flares behind the seal. Its double-sided liner reads from any angle.
+  patch(body, 'headlamp_cavity', m.liner, loop, steps(3), (k, d) =>
+    on(mix(-.0008, -cavityDepth, d))(...toward(k, mix(coverScale[0], 1, d), mix(coverScale[1], .98, d))), normal);
+  patch(body, 'headlamp_housing', m.lens, loop, steps(4), (k, r) =>
+    on(-cavityDepth)(...toward(k, r, .98*r)), normal);
   const [u,v,rx,ry] = p.projector;
   const project = (x, y, r) => {
     // Parabolic reflector sections curl forward around a luminous lens.
     const section = [[1.05,.016], [1.02,.036], [.91,.041], [.83,.039], [.59,.015]];
     patch(body, 'projector_reflector', m.chrome, steps(32), section.map((_, i) => i), (t,i) => {
       const [radius, depth] = section[i], a = t * Math.PI * 2;
-      return on(depth)(x + rx*r*radius*Math.cos(a), y + ry*r*radius*Math.sin(a));
+      return on(depth - recess)(x + rx*r*radius*Math.cos(a), y + ry*r*radius*Math.sin(a));
     }, normal);
-    ellipse(body, 'projector_socket', m.lens, [x,y],rx*r*.64,ry*r*.64,on(.021),normal);
-    ellipse(body, 'projector_lens', m.light_head, [x,y],rx*r*.48,ry*r*.48,on(.032),normal);
+    ellipse(body, 'projector_socket', m.lens, [x,y],rx*r*.64,ry*r*.64,on(.021 - recess),normal);
+    ellipse(body, 'projector_lens', m.light_head, [x,y],rx*r*.48,ry*r*.48,on(.032 - recess),normal);
   };
   project(u,v,1);
   if (car.id==='rally') project(.54,.746,.80);
   if (car.id==='coupe') project(.62,.794,.84);
-  panel(body, 'protective_optic_cover', m.opticCover, inset, (u,v) => {
-    const dome = 1 - Math.min(1, ((u-mid[0])/.34)**2 + ((v-mid[1])/.20)**2);
-    return on(.028 + .025*dome)(u,v);
-  }, normal);
-  pipe(body, 'front_running_light', m.light_head,p.brow,on(.029),car.id==='coupe'?.007:.009);
+  pipe(body, 'front_running_light', m.light_head,p.brow,on(.029 - recess),car.id==='coupe'?.007:.009);
 }
 
 function sideInlet(body,car,shape,m,sgn) {
   const normal = v3(0,0,1);
-  const on = depth => (u,v) => shape.end(true,sgn*u,v).addScaledVector(normal,depth);
+  const on = depth => (u,v) => shape.face(sgn*u,v).addScaledVector(normal,depth);
   const intake = car.id==='coupe'
     ? [[.71,.15],[.65,.29],[.72,.54],[.94,.60],[.91,.22]]
     : [[.70,.17],[.68,.30],[.76,.47],[.94,.48],[.91,.18]];
@@ -191,7 +205,7 @@ function sideInlet(body,car,shape,m,sgn) {
 function frontSplitter(body, shape, m) {
   const stations = [...steps(64).map(t => -Math.cos(Math.PI*t)), -shape.nose.joinU, shape.nose.joinU].sort((a,b)=>a-b);
   const section = (u, edge) => {
-    const p = shape.end(true, u, .053 + .052 * u**4);
+    const p = shape.face(u, .053 + .052 * u**4);
     const leadingZ = shape.frontTipZ - shape.nose.depth(u);
     // The upper and lower returns meet the bumper behind the rounded nose.
     p.z = edge === 0 || edge === 3 ? p.z - .006 : leadingZ - (edge === 2 ? .003 : 0);
@@ -213,16 +227,16 @@ export function addFascias(body, car, shape, m) {
     addHeadlamp(body,car,shape,m,sgn);
     sideInlet(body,car,shape,m,sgn);
   }
-  const endPoint = (front,d) => (u,v) => shape.end(front,u,v).add(v3(0,0,front?d:-d));
+  const facePoint = d => (u,v) => shape.face(u,v).add(v3(0,0,d));
   if (car.id !== 'coupe') {
     panel(body,'upper_grille',m.rubber,[[-.37,.72],[-.34,.85],[.34,.85],[.37,.72],[.23,.665],[-.23,.665]],
-      endPoint(true,.009),v3(0,0,1));
-    pipe(body,'grille_crossbar',m.dark,[[-.317,.766],[-.15,.765],[.15,.765],[.317,.766]],endPoint(true,.016),.008);
+      facePoint(.009),v3(0,0,1));
+    pipe(body,'grille_crossbar',m.dark,[[-.317,.766],[-.15,.765],[.15,.765],[.317,.766]],facePoint(.016),.008);
   }
   // The seam is an exterior reference for the bumper top and headlamp base.
   const seam = steps(48).map(t => {
     const u = mix(-.99,.99,t);
-    return endPoint(true,.002)(u,shape.bumperSeam(u));
+    return facePoint(.002)(u,shape.bumperSeam(u));
   });
   bead(body,'bumper_shut_line',m.dark,seam,.0025,6);
   frontSplitter(body,shape,m);

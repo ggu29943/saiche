@@ -237,10 +237,12 @@ test.each(dimensions)('the packed $id meets its body dimensions and covers all f
       expect(span).toBeGreaterThanOrEqual(width - .10);
       if (end === 'front') {
         expect(span).toBeCloseTo(bumper, 3);
+        // The headlamps sit in openings in the paint. Their flush cover and seal form the face there.
+        const face = [skin, ...['headlamp_cover', 'headlamp_seal'].map(name => body.getObjectByName('body_' + name)!)];
         const ray = new Raycaster(new Vector3(), new Vector3(0, 0, -1));
         const noseZ = (x: number) => {
           ray.ray.origin.set(x, y, 3);
-          return ray.intersectObject(skin)[0].point.z;
+          return ray.intersectObjects(face)[0].point.z;
         };
         for (const sign of [-1, 1]) {
           const lead = noseZ(0) - noseZ(sign * cornerX);

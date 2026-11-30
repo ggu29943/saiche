@@ -56,7 +56,10 @@ export function addAero(body, car, f, c, m) {
     const base = (u,t) => onBonnet(mix(zBack,zMouth,t),u*mix(.285,.265,t));
     const scoop = (u,t) => {
       const p = base(u,t);
-      p.y += (onBonnet(zBack,p.x).y - p.y) * .64 * (1 - .53*u**4);
+      const z = mix(zBack,zMouth,t);
+      const back = f.mountingTop(zBack,p.x/f.width(zBack));
+      const datum = f.mountingTop(z,p.x/f.width(z));
+      p.y += (back.y - datum.y) * .64 * (1 - .53*u**4);
       return p;
     };
     patch(body,'hood_scoop',m.paint,steps(22).map(t=>2*t-1),steps(21),scoop,v3(0,1,0));

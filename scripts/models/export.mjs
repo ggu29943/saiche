@@ -14,22 +14,27 @@ const dimensionedPanels = new Set(['bonnet', 'hood_scoop', 'scoop_lip', 'crowned
   'front_bumper', 'front_upper_fascia', 'front_splitter', 'rear_deck', 'rear_bumper', 'roof_spoiler_extension']);
 
 // Preserve the roof and bumper seams for inspection of the finished bodywork.
-const separatePanels = new Set(['crowned_roof_panel', 'roof_spoiler_extension', 'rear_deck', 'rear_bumper', 'front_bumper']);
+const separatePanels = new Set(['bonnet', 'crowned_roof_panel', 'roof_spoiler_extension', 'rear_deck', 'rear_bumper', 'front_bumper']);
 // The loft samples define the curves. Remove redundant triangles from flat or
 // nearly flat panels at export time while locking the seams to adjacent pieces.
-function compactSurface(batch) {
+function compactSurface(batch, key) {
   const positions = Float32Array.from(batch.positions);
   const indices = Uint32Array.from(batch.indices);
   const target = 3 * Math.max(1, Math.floor(indices.length * 0.36 / 3));
   const scale = MeshoptSimplifier.getScale(positions, 3);
+  // Preserve both the shallow bonnet crown and the tangent normals as the
+  // narrow rolled lip turns into the upright, reflective front face.
+  const tolerance = key === 'bonnet' || key === 'front_bumper' ? .000045 : .00065;
   let reduced;
   if (batch.locked.length) {
     const locks = new Uint8Array(positions.length / 3);
     for (const index of batch.locked) locks[index] = 1;
-    [reduced] = MeshoptSimplifier.simplifyWithAttributes(indices, positions, 3, positions, 3, [],
-      locks, target, 0.00065 / scale, ['LockBorder']);
+    const specular = key === 'front_bumper';
+    [reduced] = MeshoptSimplifier.simplifyWithAttributes(indices, positions, 3,
+      specular ? Float32Array.from(batch.normals) : positions, 3, specular ? [.5,.5,.5] : [],
+      locks, target, tolerance / scale, ['LockBorder']);
   } else {
-    [reduced] = MeshoptSimplifier.simplify(indices, positions, 3, target, 0.00065 / scale, ['LockBorder']);
+    [reduced] = MeshoptSimplifier.simplify(indices, positions, 3, target, tolerance / scale, ['LockBorder']);
   }
   const [remap, count] = MeshoptSimplifier.compactMesh(reduced);
   const outputPositions = new Float32Array(count * 3);
@@ -126,7 +131,7 @@ export async function writeCar(filename, body, wheels, calipers, config) {
       const label = name + '_' + key;
       const accessor = (suffix, type, data) => document.createAccessor(label + suffix)
         .setBuffer(buffer).setType(type).setArray(data);
-      const surface = compactSurface(batch);
+      const surface = compactSurface(batch,key);
       const primitive = document.createPrimitive().setMaterial(materialFor(batch.material))
         .setAttribute('POSITION', accessor('_p', 'VEC3', surface.positions))
         .setAttribute('NORMAL', accessor('_n', 'VEC3', surface.normals))

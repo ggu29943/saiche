@@ -1,22 +1,24 @@
 import { buildRearFascia } from './rear.mjs';
 import { hoodRoundover, noseOutline } from './nose.mjs';
+import { cabinFrame } from './cabin.mjs';
+import { createHood } from './hood.mjs';
 import { v3, mix, clamp, smooth, steps, profile, patch, bead } from './geometry.mjs';
 
 // Each row specifies the design hardpoints in metres, from tail (-Z) to nose.
 const designs = {
   hatch: {
     tailZ: -1.905, rearTipZ: -2.00263524, frontTipZ: 2.26055336, bodyWidth: 1.80, height: 1.44, sill: .145,
-    waistY: .98, axleY: .90, noseY: .75, bumperUpperY: .52, rakeDeg: 7,
+    waistY: .98, axleY: .90, noseY: .75, edgeHeight: .84, bumperUpperY: .52, rakeDeg: 7,
     cabin: [-1.794,-1.68,.33,1.12], roofWidth:.62, roofCrown:.08, doorSplit:.46,
   },
   coupe: {
     tailZ: -1.895, rearTipZ: -2.10021687, frontTipZ: 2.34371090, bodyWidth: 1.87, height: 1.30, sill: .115,
-    waistY: .88, axleY: .72, noseY: .58, bumperUpperY: .36, rakeDeg: 18,
+    waistY: .88, axleY: .72, noseY: .58, edgeHeight: .73, bumperUpperY: .36, rakeDeg: 18,
     cabin: [-1.44,-.68,.22,.84], roofWidth:.61, roofCrown:.062, doorSplit:.33,
   },
   rally: {
     tailZ: -2.20, rearTipZ: -2.32579708, frontTipZ: 2.33300185, bodyWidth: 1.84, doorWidth: 1.80, height: 1.47, sill: .185,
-    waistY: 1.00, axleY: .86, noseY: .70, bumperUpperY: .48, rakeDeg: 8,
+    waistY: 1.00, axleY: .86, noseY: .70, edgeHeight: .89, bumperUpperY: .48, rakeDeg: 8, lampLift: .04,
     cabin: [-1.54,-.94,.18,.93], roofWidth:.63, roofCrown:.075, doorSplit:.48,
   },
 };
@@ -175,6 +177,10 @@ export function buildShell(body, cfg, m) {
     const x = upper.x + u*(edge.x-upperEdge.x);
     return v3(x,y,front ? frontZ(u,y) : upper.z - rearDepth(t));
   };
+  // The original loft fixes the windscreen, optical assemblies and grille in
+  // world space. The new upper stamping closes on those mounting surfaces.
+  const frame = cabinFrame(cfg,{ ...f, belt });
+  const hood = createHood({ ...f, top, side, end, beltZ, beltLimit, noseZ, axle, bumperFloor },frame);
   const wheelTub = (z, t, sign) => {
     const p = side(z, 0, sign);
     p.x = mix(p.x, sign * .47, t);
@@ -189,6 +195,9 @@ export function buildShell(body, cfg, m) {
   };
   const rear = buildRearFascia(body,cfg.id,{ end, bumperBelt, bumperFloor, beltLimit },m);
   const raw = [backFoot,frontFoot, ...steps(82).map(t => mix(tailZ,noseZ,t))];
+  const cowlEdge = hood.cowlEnd(1);
+  for (const t of steps(8)) raw.push(mix(frontFoot,cowlEdge,t));
+  for (const t of steps(28)) raw.push(mix(cowlEdge,axle,t),mix(axle,noseZ,t));
   for (const t of steps(18)) raw.push(mix(tailZ,backFoot,t));
   for (const axis of [-axle, axle]) {
     for (const t of steps(48)) raw.push(axis + opening * Math.cos(Math.PI * t));
@@ -196,26 +205,36 @@ export function buildShell(body, cfg, m) {
   const zs = [...new Set(raw.map(n => Number(n.toFixed(9))))].sort((a, b) => a - b);
   const topUs = steps(40).map(t => -Math.cos(Math.PI*t));
   const bonnetUs = [...topUs, -nose.joinU/beltLimit, nose.joinU/beltLimit].sort((a,b)=>a-b);
-  const faceUs = [...new Set([...bonnetUs.map(u=>u*beltLimit),
+  const lampStations = f.lampLift ? [.336,.347,.358,.369,.38].flatMap(u=>[-u,u]) : [];
+  const faceUs = [...new Set([...bonnetUs.map(u=>u*beltLimit), ...lampStations,
     ...rear.deckUs.filter(u=>Math.abs(u)>=beltLimit)])].sort((a,b)=>a-b);
-  // Cut a full opening outlined by the bases of the windshield, backlight
-  // and side glazing. The cabin's inner trim uses this same belt function.
-  for (const front of [false,true]) {
-    const endZ = front ? noseZ : tailZ;
-    const columns = front ? bonnetUs : rear.deckUs.filter(u=>Math.abs(u)<=beltLimit).map(u=>u/beltLimit);
-    const rows = front ? steps(56) : zs.filter(z=>z >= tailZ && z <= backFoot)
-      .map(z=>(backFoot-z)/(backFoot-tailZ)).reverse();
-    patch(body, front ? 'bonnet' : 'rear_deck', m.paint, columns, rows, (u,t) => {
-      const cowl = beltZ(u, front ? 1 : 0);
-      const z = front ? (t < .5 ? mix(cowl, axle, 2*t) : mix(axle, endZ, 2*t-1)) : mix(cowl, endZ, t);
-      return top(z, u*beltLimit);
-    }, v3(0,1,0));
+  const deckUs = rear.deckUs.filter(u=>Math.abs(u)<=beltLimit).map(u=>u/beltLimit);
+  const deckRows = zs.filter(z=>z >= tailZ && z <= backFoot).map(z=>(backFoot-z)/(backFoot-tailZ)).reverse();
+  patch(body,'rear_deck',m.paint,deckUs,deckRows,(u,t)=>top(mix(beltZ(u,0),tailZ,t),u*beltLimit),v3(0,1,0));
+
+  function bonnet(columns) {
+    const panel = patch(body,'bonnet',m.paint,columns,steps(56),(u,t)=>{
+      const z = t < .5 ? mix(hood.cowlEnd(u),axle,2*t) : mix(axle,noseZ,2*t-1);
+      return hood.top(z,u);
+    },v3(0,1,0));
+    hood.setTopNormals(panel);
   }
+  function cowlReturn(columns) {
+    patch(body,'bonnet_cowl_return',m.paint,columns,steps(8),(u,t)=>{
+      const rearZ = beltZ(Math.min(1,Math.abs(u)/beltLimit),1);
+      return hood.top(mix(rearZ,hood.cowlEnd(u),t),u);
+    },v3(0,1,0));
+  }
+  bonnet(bonnetUs.map(u=>u*beltLimit));
   for (const sign of [-1, 1]) {
     const shoulder = rear.deckUs.filter(u=>u*sign>=beltLimit).map(Math.abs).sort((a,b)=>a-b);
-    patch(body, 'outer_fender_shoulders', m.paint, shoulder, zs,
-      (u,z) => top(z,sign*u), v3(0,1,0));
-    patch(body, 'pressed_flanks', m.paint, zs, rear.sideRows, (z, h) => side(z, h, sign), v3(sign,0,0));
+    const outer = shoulder.map(u=>u*sign);
+    patch(body,'outer_fender_shoulders',m.paint,outer,zs.filter(z=>z<=frontFoot),
+      (u,z)=>top(z,u),v3(0,1,0));
+    bonnet(outer);
+    cowlReturn([0,...bonnetUs.filter(u=>u>1e-7).map(u=>sign*u*beltLimit)]);
+    cowlReturn(outer);
+    patch(body, 'pressed_flanks', m.paint, zs, rear.sideRows, (z, h) => hood.side(z,h,sign), v3(sign,0,0));
     // Inner wheel tubs follow the actual arch opening and continue behind each tire.
     patch(body, 'inner_sill_and_wheel_tubs', m.liner, zs, steps(coupe ? 8 : 3),
       (z, t) => wheelTub(z,t,sign), v3(0,-1,0));
@@ -244,18 +263,29 @@ export function buildShell(body, cfg, m) {
         return lip;
       }, v3(sign, .1, 0));
     }
-    const outer = z => { const p = side(z, .035, sign); p.x += sign*.006; return p; };
-    bead(body, 'sill_blade', m.dark, steps(18).map(t=>outer(mix(-axle+opening+.025,axle-opening-.025,t))), .019,8);
+    const sillPoint = z => { const p = side(z, .035, sign); p.x += sign*.006; return p; };
+    bead(body, 'sill_blade', m.dark, steps(18).map(t=>sillPoint(mix(-axle+opening+.025,axle-opening-.025,t))), .019,8);
   }
   const bumperSeam = u => (f.bumperUpperY - bumperFloor) / (crown(noseZ,u) - bumperFloor);
   patch(body, 'front_bumper', m.paint, faceUs, steps(12),
     (u,v)=>end(true,u,v*bumperSeam(u)), v3(0,0,1));
   patch(body, 'front_upper_fascia', m.paint, faceUs, steps(20),
-    (u,v)=>end(true,u,mix(bumperSeam(u),1,v)), v3(0,0,1));
+    (u,v)=>hood.fascia(u,mix(bumperSeam(u),1,v)), v3(0,0,1));
+  const rollRows = steps(32);
+  const roll = patch(body,'front_upper_fascia',m.paint,faceUs,rollRows,hood.upperFascia,v3(0,.4,1));
+  // Preserve the tangent normal even where optimisation spans the flat face.
+  const normals = roll.geometry.getAttribute('normal');
+  for (const [j,t] of rollRows.entries()) for (const [i,u] of faceUs.entries()) {
+    const across = hood.upperFascia(Math.min(1,u+.0001),t).sub(hood.upperFascia(Math.max(-1,u-.0001),t));
+    const along = hood.upperFascia(u,Math.min(1,t+.0001)).sub(hood.upperFascia(u,Math.max(0,t-.0001)));
+    const n = across.cross(along).normalize();
+    normals.setXYZ(j*faceUs.length+i,n.x,n.y,n.z);
+  }
   patch(body, 'undertray', m.dark, [-1,1], [tailZ,noseZ], (u,z)=>v3(.47*u,f.sill,z),v3(0,-1,0));
   smoothPanelSeams(body, ['rear_bumper','lower_valance','rear_deck','outer_fender_shoulders','pressed_flanks'], -Infinity, backFoot+.2);
   smoothPanelSeams(body, ['bonnet','front_bumper','front_upper_fascia','outer_fender_shoulders','pressed_flanks'], noseStart, Infinity);
-  return { ...f, noseZ, nose, axle, opening, side, top, end, width, envelope, belt, bumperSeam, bumperFloor, bumperBelt };
+  return { ...f, noseZ, nose, axle, opening, side: hood.side, top: hood.top, mountingTop: top, frame,
+    end, width, envelope, belt, bumperSeam, bumperFloor, bumperBelt };
 }
 
 // Blend shading only across coincident body-panel vertices. Keep the optical

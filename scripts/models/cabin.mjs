@@ -1,13 +1,9 @@
 import * as T from 'three';
 import { v3, mix, profile, smooth, steps, patch, bead, oval, mesh } from './geometry.mjs';
 
-export function buildCabin(body, car, f, m) {
+export function cabinFrame(car, f) {
   const [, backRoof, frontRoof] = f.cabin;
   const hatch = car.id === 'hatch';
-  const pillarEnd = hatch ? .027 : .078;
-  const sideSeal = hatch ? .007 : .013;
-  const rearMetal = hatch ? .975 : .953;
-  const rearAperture = rearMetal - .015;
   const rearGlassSlope = Math.tan(Math.PI / 6); // 30° from vertical
   // t runs from the C pillar to the A pillar. The hatch roof starts to
   // taper behind the B pillar and meets the rear screen 9 cm below its peak.
@@ -53,6 +49,16 @@ export function buildCabin(body, car, f, m) {
       : mix(foot.z,front ? corner.z + .07*crown : rearRoofZ(u),s);
     return v3(mix(foot.x,corner.x*u,s) + u*bow, y, z);
   };
+  return { rail, panePoint, roofRailHeight, roofHalfWidth };
+}
+
+export function buildCabin(body, car, f, m) {
+  const hatch = car.id === 'hatch';
+  const pillarEnd = hatch ? .027 : .078;
+  const sideSeal = hatch ? .007 : .013;
+  const rearMetal = hatch ? .975 : .953;
+  const rearAperture = rearMetal - .015;
+  const { rail, panePoint, roofRailHeight, roofHalfWidth } = f.frame;
   const range = (a,b,n)=>steps(n).map(t=>mix(a,b,t));
   const tile = (name, material, at, outward, left, right, low, high, nx = 12, ny = 6) =>
     patch(body, name, material, range(left,right,nx), range(low,high,ny), at, outward);

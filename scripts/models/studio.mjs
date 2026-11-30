@@ -33,7 +33,18 @@ function lightStudio(scene, renderer) {
 
 // Render the shipped GLB with the same materials and paint as the driving scene.
 // The model stays in its authored, wheel-on-ground pose for every view.
-export async function createStudio(id) {
+export async function measureFleet(ids) {
+  const bounds = new THREE.Box3();
+  const assets = new AssetManager('/assets/'), scene = new THREE.Scene();
+  for (const id of ids) {
+    const model = await loadParkedModel(id,assets,scene);
+    model.removeFromParent();
+    bounds.expandByObject(model,true);
+  }
+  return { min: bounds.min.toArray(), max: bounds.max.toArray() };
+}
+
+export async function createStudio(id, fleet) {
   const width = window.innerWidth;
   const height = window.innerHeight;
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -72,9 +83,10 @@ export async function createStudio(id) {
   contact.rotation.x = -Math.PI / 2;
   contact.position.set(center.x, -0.003, center.z);
   scene.add(contact);
-  const corners = [];
-  for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) {
-    for (const z of [bounds.min.z, bounds.max.z]) corners.push(new THREE.Vector3(x, y, z));
+  const frame = fleet ? new THREE.Box3(new THREE.Vector3(...fleet.min), new THREE.Vector3(...fleet.max)) : bounds;
+  const target = frame.getCenter(new THREE.Vector3()), corners = [];
+  for (const x of [frame.min.x, frame.max.x]) for (const y of [frame.min.y, frame.max.y]) {
+    for (const z of [frame.min.z, frame.max.z]) corners.push(new THREE.Vector3(x, y, z));
   }
   const directions = {
     front: [0.94, 0.46, 1.12], 'head-on': [0, 0, 1], rear: [0.82, 0.32, -1.16],
@@ -82,9 +94,9 @@ export async function createStudio(id) {
   };
   return view => {
     const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
-    camera.position.fromArray(directions[view]).normalize().multiplyScalar(12).add(center);
+    camera.position.fromArray(directions[view]).normalize().multiplyScalar(12).add(target);
     if (view === 'top') camera.up.set(-1, 0, 0);
-    camera.lookAt(center);
+    camera.lookAt(target);
     camera.updateMatrixWorld();
     const projected = new THREE.Box3().setFromPoints(corners.map(p => p.clone().applyMatrix4(camera.matrixWorldInverse)));
     const size = projected.getSize(new THREE.Vector3());

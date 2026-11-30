@@ -141,7 +141,9 @@ function addHeadlamp(body, car, shape, m, sign) {
       const y = mix(shape.bumperUpperY + .014, upper - .011, (v - .54) / .48);
       v = (y - shape.sill) / (upper - shape.sill);
     }
-    return shape.end(true,sign*u,v).addScaledVector(normal,depth);
+    const point = shape.end(true,sign*u,v).addScaledVector(normal,depth);
+    point.y += shape.lampLift ?? 0;
+    return point;
   };
   const outline = p.head;
   panel(body, 'headlamp_gasket', m.rubber, outline, on(.010), normal);

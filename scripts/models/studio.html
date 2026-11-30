@@ -5,7 +5,8 @@
 <style>html, body { margin: 0; overflow: hidden; } canvas { display: block; }</style>
 <body>
 <script type="module">
-  import { createStudio, drawHeightComparison } from './studio.mjs';
+  import { createStudio, drawHeightComparison, measureFleet } from './studio.mjs';
+  window.measureFleet = measureFleet;
   window.createStudio = createStudio;
   window.drawHeightComparison = drawHeightComparison;
 </script>

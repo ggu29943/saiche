@@ -133,13 +133,72 @@ function expectRoundedOutline(splitter: Mesh, halfWidth: number, radius: number)
   return joinX;
 }
 
-test.each([
-  { id: 'hatch', length: 4.263189, width: 1.80, bumper: 1.743817, roof: 1.24, height: 1.44, hood: [1.121, 1.425] },
-  { id: 'rally', length: 4.658799, width: 1.84, bumper: 1.743239, roof: 1.26, height: 1.47, hood: [1.134, 1.238] },
-  { id: 'coupe', length: 4.443928, width: 1.87, bumper: 1.806020, roof: 1.22, height: 1.30, hood: [1.032, 1.150] },
-] as const)('the packed $id meets its body dimensions and covers all four tyres', async ({ id, length, width, bumper, roof, height, hood }) => {
+const dimensions = [
+  { id: 'hatch', length: 4.263189, width: 1.80, bumper: 1.743817, roof: 1.24, height: 1.44, hood: [1.178, 1.425], edge: .84, glass: .93790, exposure: .10 },
+  { id: 'rally', length: 4.658799, width: 1.84, bumper: 1.743239, roof: 1.26, height: 1.47, hood: [1.229, 1.238], edge: .89, glass: .98439, exposure: .10 },
+  { id: 'coupe', length: 4.443928, width: 1.87, bumper: 1.806020, roof: 1.22, height: 1.30, hood: [1.107, 1.150], edge: .73, glass: .87096, exposure: .15 },
+] as const;
+
+async function loadPackedCar(id: string) {
   const bytes = await readFile(`public/assets/cars/${id}/${id}.glb`);
   const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(new Uint8Array(bytes).buffer, '');
+  gltf.scene.updateMatrixWorld(true);
+  return gltf;
+}
+
+test.each(dimensions)('the $id bonnet and fenders crown outwards all the way to the fixed windscreen', async ({ id, edge, glass, exposure }) => {
+  const { scene } = await loadPackedCar(id);
+  const bonnet = scene.getObjectByName('body_bonnet') as Mesh;
+  const front = sectionBounds(bonnet, 'x', 0).max.z - .0001; // Ray just inside the rolled lip.
+  const screen = sectionBounds(scene.getObjectByName('body_windscreen') as Mesh, 'x', 0);
+  const rear = screen.max.z;
+  const axle = scene.getObjectByName('wheel_FL')!.getWorldPosition(new Vector3()).z;
+  const down = new Raycaster(new Vector3(), new Vector3(0, -1, 0));
+  function height(x: number, z: number) {
+    down.ray.origin.set(x, 2, z);
+    return down.intersectObject(bonnet)[0].point.y;
+  }
+  const nose = height(0, front), foot = screen.min.y, axleY = height(0, axle);
+  expect(nose).toBeCloseTo(edge, 3);
+  expect(foot).toBeCloseTo(glass, 4);
+  expect(height(0, rear + .0001)).toBeCloseTo(foot, 3);
+  expect(foot - nose).toBeLessThanOrEqual(exposure);
+  const crown = height(0, (front + rear) / 2) - (foot + nose) / 2;
+  expect(crown).toBeGreaterThanOrEqual(.015);
+  expect(crown).toBeLessThanOrEqual(.025);
+  expect((axleY - nose) / (front - axle)).toBeGreaterThan((foot - axleY) / (axle - rear));
+  for (const offset of [0, .05]) {
+    let lastRise = Infinity;
+    for (let z = front - offset; z - .1 > rear; z -= .1) {
+      const rise = height(0, z - .1) - height(0, z);
+      expect(rise).toBeGreaterThan(0);
+      expect(rise).toBeLessThan(lastRise);
+      lastRise = rise;
+    }
+  }
+  // Probe the painted metal alone so the rally intake cannot mask a low centre.
+  for (const z of [rear + .001, axle, axle + .20, front - .10]) {
+    const side = sectionBounds(bonnet, 'z', z).max.x;
+    for (const sign of [-1, 1]) {
+      let previous = height(0, z);
+      for (const fraction of [.10, .25, .50, .75, .90, .98, .997]) {
+        const y = height(sign * fraction * side, z);
+        expect(y).toBeLessThan(previous);
+        previous = y;
+      }
+    }
+  }
+  // The flank must close on the fender above the wheel opening on both sides.
+  const half = sectionBounds(bonnet, 'z', axle).max.x;
+  const flank = scene.getObjectByName('body_paint')!;
+  for (const sign of [-1, 1]) {
+    const ray = new Raycaster(new Vector3(sign * 1.5, height(sign * .995 * half, axle) - .008, axle), new Vector3(-sign, 0, 0));
+    expect(sign * ray.intersectObject(flank)[0].point.x).toBeGreaterThan(half - .01);
+  }
+});
+
+test.each(dimensions)('the packed $id meets its body dimensions and covers all four tyres', async ({ id, length, width, bumper, roof, height, hood }) => {
+  const gltf = await loadPackedCar(id);
   expect(gltf.parser.json.extensionsRequired).toContain('EXT_meshopt_compression');
   const bounds = new Box3().setFromObject(gltf.scene, true);
   expect(bounds.max.z - bounds.min.z).toBeCloseTo(length, 4);

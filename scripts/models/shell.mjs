@@ -1,4 +1,5 @@
 import { buildRearFascia } from './rear.mjs';
+import { hoodRoundover, noseOutline } from './nose.mjs';
 import { v3, mix, clamp, smooth, steps, profile, patch, bead } from './geometry.mjs';
 
 // Each row specifies the design hardpoints in metres, from tail (-Z) to nose.
@@ -24,7 +25,7 @@ export function buildShell(body, cfg, m) {
   const f = designs[cfg.id];
   const { tailZ, frontTipZ, sill, noseY } = f;
   // Freeze the original longitudinal envelope at the splitter leading edge.
-  // The upper bumper retreats from it along a constant-rake face.
+  // The raked lower face and the hood define the tangent lines of the roundover.
   const rake = Math.tan(f.rakeDeg * Math.PI / 180);
   const noseZ = frontTipZ - .05 - (noseY - sill) * rake;
   const axle = (cfg.wheels[0].mount[2] - cfg.wheels[2].mount[2]) / 2;
@@ -56,10 +57,20 @@ export function buildShell(body, cfg, m) {
   const envelope = z => profile(breadth, z);
   const shoulderInset = z => mix(.014, .004, axleLobe(z));
   const width = z => envelope(z) - shoulderInset(z);
+  const nose = noseOutline(width(noseZ), coupe ? .30 : .25);
+  const noseStart = axle + radius;
   const setback = (z, u) => {
     const corner = clamp((Math.abs(u) - .82) / .18);
     const depth = .006*u*u + (coupe ? .095 : .080) * (1-Math.sqrt(1-corner*corner));
-    return z < 0 ? -smooth(endBlend(z))*depth : endBlend(z)**2*depth;
+    if (z < 0) return -smooth(endBlend(z))*depth;
+    const original = endBlend(z)**2 * depth;
+    if (z <= noseStart) return original;
+    // Ease the new shoulder in ahead of the tyre; keep every station in order
+    // even at the wide coupe's outer corner, where little overhang remains.
+    const start = noseStart - endBlend(noseStart)**2 * depth;
+    const t = clamp((z - original - start) / (noseZ - depth - start));
+    const weight = (t < .16 ? t*t/.32 : t-.08) / .92;
+    return original + weight * (nose.depth(u) - depth);
   };
   const beltLimit = coupe ? .939 : .974;
   // The transverse span changes, but the sill-to-cowl rise stays at its
@@ -89,8 +100,23 @@ export function buildShell(body, cfg, m) {
     return profile([[frontFoot - .1, atWaist], [frontFoot, atWaist], [axle, f.axleY + fender],
       [noseZ, noseY - .012*a*a - .011*a**8]], z);
   };
+  // 规格未指定：从引擎盖原前缘后方 14 cm 开始倒圆。
+  const rollStart = noseZ - .14;
+  const roundovers = new Map();
+  function frontZ(u, y) {
+    const a = Math.abs(u);
+    if (!roundovers.has(a)) {
+      const h = .0001;
+      const station = z => z - setback(z, a);
+      const slope = (crown(rollStart+h,a) - crown(rollStart-h,a)) /
+        (station(rollStart+h) - station(rollStart-h));
+      roundovers.set(a, hoodRoundover(station(rollStart), crown(rollStart,a), slope,
+        noseZ - nose.depth(a), crown(noseZ,a), rake));
+    }
+    return roundovers.get(a)(y);
+  }
   const top = (z, u) => {
-    const worldZ = z - setback(z,u);
+    const worldZ = z > rollStart ? frontZ(u, crown(z,u)) : z - setback(z,u);
     // Parameterize rear cross-sections at their actual Z. Sampling width at
     // the unrounded station folds the outer quarter back over itself.
     const station = z < 0 ? worldZ : z;
@@ -129,7 +155,15 @@ export function buildShell(body, cfg, m) {
       * smooth(h / .06) * smooth((y - f.sill) / .16) : 0;
     const blend = z < 0 ? smooth(endBlend(z)) : endBlend(z)**2;
     const x = Math.abs(upper.x) + (swell + archFlare - rocker * (z < 0 ? 1 - .72*blend : 1) - scoop) * (z > 0 ? 1 - blend : 1);
-    const wrap = blend * (z > 0 ? (crown(noseZ,1) - bumperFloor) * (1 - t) * rake : -rearDepth(t));
+    let wrap = -blend * rearDepth(t);
+    if (z > 0) {
+      const rimY = crown(noseZ,1);
+      wrap = blend * (rimY - bumperFloor) * (1 - t) * rake;
+      if (z > noseStart) {
+        const rimZ = frontZ(1, mix(bumperFloor, rimY, t)) - frontZ(1, rimY);
+        wrap = mix(wrap, rimZ, smooth((z-noseStart)/(noseZ-noseStart)));
+      }
+    }
     return v3(sign*x, y, upper.z + wrap);
   };
   const end = (front, u, t) => {
@@ -139,7 +173,7 @@ export function buildShell(body, cfg, m) {
     const upperEdge = top(z,1);
     const y = mix(bumperFloor, upper.y, t);
     const x = upper.x + u*(edge.x-upperEdge.x);
-    return v3(x,y,upper.z + (front ? (upper.y-y)*rake : -rearDepth(t)));
+    return v3(x,y,front ? frontZ(u,y) : upper.z - rearDepth(t));
   };
   const wheelTub = (z, t, sign) => {
     const p = side(z, 0, sign);
@@ -161,11 +195,14 @@ export function buildShell(body, cfg, m) {
   }
   const zs = [...new Set(raw.map(n => Number(n.toFixed(9))))].sort((a, b) => a - b);
   const topUs = steps(40).map(t => -Math.cos(Math.PI*t));
+  const bonnetUs = [...topUs, -nose.joinU/beltLimit, nose.joinU/beltLimit].sort((a,b)=>a-b);
+  const faceUs = [...new Set([...bonnetUs.map(u=>u*beltLimit),
+    ...rear.deckUs.filter(u=>Math.abs(u)>=beltLimit)])].sort((a,b)=>a-b);
   // Cut a full opening outlined by the bases of the windshield, backlight
   // and side glazing. The cabin's inner trim uses this same belt function.
   for (const front of [false,true]) {
     const endZ = front ? noseZ : tailZ;
-    const columns = front ? topUs : rear.deckUs.filter(u=>Math.abs(u)<=beltLimit).map(u=>u/beltLimit);
+    const columns = front ? bonnetUs : rear.deckUs.filter(u=>Math.abs(u)<=beltLimit).map(u=>u/beltLimit);
     const rows = front ? steps(56) : zs.filter(z=>z >= tailZ && z <= backFoot)
       .map(z=>(backFoot-z)/(backFoot-tailZ)).reverse();
     patch(body, front ? 'bonnet' : 'rear_deck', m.paint, columns, rows, (u,t) => {
@@ -211,25 +248,26 @@ export function buildShell(body, cfg, m) {
     bead(body, 'sill_blade', m.dark, steps(18).map(t=>outer(mix(-axle+opening+.025,axle-opening-.025,t))), .019,8);
   }
   const bumperSeam = u => (f.bumperUpperY - bumperFloor) / (crown(noseZ,u) - bumperFloor);
-  patch(body, 'front_bumper', m.paint, topUs, steps(12),
+  patch(body, 'front_bumper', m.paint, faceUs, steps(12),
     (u,v)=>end(true,u,v*bumperSeam(u)), v3(0,0,1));
-  patch(body, 'front_upper_fascia', m.paint, topUs, steps(8),
+  patch(body, 'front_upper_fascia', m.paint, faceUs, steps(20),
     (u,v)=>end(true,u,mix(bumperSeam(u),1,v)), v3(0,0,1));
   patch(body, 'undertray', m.dark, [-1,1], [tailZ,noseZ], (u,z)=>v3(.47*u,f.sill,z),v3(0,-1,0));
-  smoothQuarterSeams(body,backFoot+.2);
-  return { ...f, noseZ, axle, opening, side, top, end, width, envelope, belt, bumperSeam, bumperFloor, bumperBelt };
+  smoothPanelSeams(body, ['rear_bumper','lower_valance','rear_deck','outer_fender_shoulders','pressed_flanks'], -Infinity, backFoot+.2);
+  smoothPanelSeams(body, ['bonnet','front_bumper','front_upper_fascia','outer_fender_shoulders','pressed_flanks'], noseStart, Infinity);
+  return { ...f, noseZ, nose, axle, opening, side, top, end, width, envelope, belt, bumperSeam, bumperFloor, bumperBelt };
 }
 
 // Blend shading only across coincident body-panel vertices. Keep the optical
 // apertures, wheel arches, glass and door seals as distinct material boundaries.
-function smoothQuarterSeams(body, frontLimit) {
-  const panels = new Set(['rear_bumper','lower_valance','rear_deck','outer_fender_shoulders','pressed_flanks']);
+function smoothPanelSeams(body, names, minZ, maxZ) {
+  const panels = new Set(names);
   const joins = new Map();
   for (const part of body.children) {
     if (!panels.has(part.name)) continue;
     const pos = part.geometry.getAttribute('position'), normals = part.geometry.getAttribute('normal');
     for (let i=0; i<pos.count; i++) {
-      if (pos.getZ(i)>frontLimit) continue;
+      if (pos.getZ(i)<minZ || pos.getZ(i)>maxZ) continue;
       const key = [pos.getX(i),pos.getY(i),pos.getZ(i)].map(v=>Math.round(v*1e6)).join(',');
       let group = joins.get(key);
       if (!group) joins.set(key,group=[]);

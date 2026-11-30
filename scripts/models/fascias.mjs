@@ -187,11 +187,10 @@ function sideInlet(body,car,shape,m,sgn) {
 }
 
 function frontSplitter(body, shape, m) {
-  const stations = steps(48).map(t => mix(-.99, .99, t));
-  const centerZ = shape.end(true, 0, .053).z;
+  const stations = [...steps(64).map(t => -Math.cos(Math.PI*t)), -shape.nose.joinU, shape.nose.joinU].sort((a,b)=>a-b);
   const section = (u, edge) => {
     const p = shape.end(true, u, .053 + .052 * u**4);
-    const leadingZ = shape.frontTipZ + (p.z - centerZ) - .018*u**4;
+    const leadingZ = shape.frontTipZ - shape.nose.depth(u);
     // The upper and lower returns meet the bumper behind the rounded nose.
     p.z = edge === 0 || edge === 3 ? p.z - .006 : leadingZ - (edge === 2 ? .003 : 0);
     p.y += [.008, .006, -.005, -.012][edge] * (1 - .35*u**4);

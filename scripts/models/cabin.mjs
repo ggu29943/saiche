@@ -151,10 +151,31 @@ export function buildCabin(body, car, f, m) {
     const aft = panePoint(false,u,1), fore = panePoint(true,u,1);
     const p = aft.clone().lerp(fore,t);
     p.y = roofRailHeight(t) + f.roofCrown * (1-u*u);
+    if (hatch) {
+      // Spread the crown into the shoulders. The correction vanishes at the
+      // centreline, rails and both screen seams, including the spoiler root.
+      const across = u*u;
+      const betweenScreens = smooth(t/.12) * smooth((1-t)/.12);
+      p.y += .46 * f.roofCrown * across * (1-across) * betweenScreens;
+    }
     p.x = roofHalfWidth(t)*u;
     return p;
   };
-  patch(body,'crowned_roof_panel',m.paint,range(-1,1,26),steps(26),roof,v3(0,1,0));
+  const sections = range(-1,1,26), stations = steps(26);
+  const panel = patch(body,'crowned_roof_panel',m.paint,sections,stations,roof,v3(0,1,0));
+  if (hatch) {
+    // Use the loft tangents for clearcoat reflections, including on the centre
+    // row. Shading then follows the panel independently of its triangulation.
+    const normals = panel.geometry.getAttribute('normal');
+    const h = .0001;
+    let i = 0;
+    for (const t of stations) for (const u of sections) {
+      const lateral = roof(Math.min(1,u+h),t).sub(roof(Math.max(-1,u-h),t));
+      const fore = roof(u,Math.min(1,t+h)).sub(roof(u,Math.max(0,t-h)));
+      const normal = fore.cross(lateral).normalize();
+      normals.setXYZ(i++,normal.x,normal.y,normal.z);
+    }
+  }
 
   patch(body, 'headliner', m.textile, range(-1,1,18), steps(16), (u,t) => {
     const p = roof(.995*u, t);

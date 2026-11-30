@@ -101,29 +101,43 @@ test('a missing or incomplete GLB uses the same animated placeholder hierarchy',
   }
 });
 
-function widthAtSection(mesh: Mesh, axis: 'y' | 'z', value: number) {
+function sectionBounds(mesh: Mesh, axis: 'x' | 'y' | 'z', value: number) {
   const positions = mesh.geometry.getAttribute('position');
   const points = Array.from({ length: positions.count }, (_, i) =>
     new Vector3().fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld));
   const indices = mesh.geometry.getIndex()!;
-  let left = Infinity, right = -Infinity;
+  const bounds = new Box3(), point = new Vector3();
   for (let i = 0; i < indices.count; i += 3) {
     for (let edge = 0; edge < 3; edge++) {
       const a = points[indices.getX(i + edge)], b = points[indices.getX(i + (edge + 1) % 3)];
       if ((a[axis] > value) === (b[axis] > value)) continue;
-      const x = a.x + (b.x - a.x) * (value - a[axis]) / (b[axis] - a[axis]);
-      left = Math.min(left, x);
-      right = Math.max(right, x);
+      point.lerpVectors(a, b, (value - a[axis]) / (b[axis] - a[axis]));
+      bounds.expandByPoint(point);
     }
   }
-  return right - left;
+  return bounds;
+}
+
+function expectRoundedOutline(splitter: Mesh, halfWidth: number, radius: number) {
+  // A vertical cut through the leading lip gives the silhouette seen from above.
+  const centerX = halfWidth - radius;
+  const joinX = centerX + radius * Math.sin(Math.PI / 12);
+  for (const sign of [-1, 1]) {
+    const centerZ = sectionBounds(splitter, 'x', sign * joinX).max.z - radius * Math.cos(Math.PI / 12);
+    for (const angle of [30, 50, 70, 85]) {
+      const x = centerX + radius * Math.sin(angle * Math.PI / 180);
+      const z = sectionBounds(splitter, 'x', sign * x).max.z;
+      expect(Math.abs(Math.hypot(x - centerX, z - centerZ) - radius)).toBeLessThan(.01);
+    }
+  }
+  return joinX;
 }
 
 test.each([
-  { id: 'hatch', length: 4.263189, width: 1.80, roof: 1.24, height: 1.44, hood: [1.121, 1.425] },
-  { id: 'rally', length: 4.658799, width: 1.84, roof: 1.26, height: 1.47, hood: [1.134, 1.238] },
-  { id: 'coupe', length: 4.443928, width: 1.87, roof: 1.22, height: 1.30, hood: [1.032, 1.150] },
-] as const)('the packed $id meets its body dimensions and covers all four tyres', async ({ id, length, width, roof, height, hood }) => {
+  { id: 'hatch', length: 4.263189, width: 1.80, bumper: 1.743817, roof: 1.24, height: 1.44, hood: [1.121, 1.425] },
+  { id: 'rally', length: 4.658799, width: 1.84, bumper: 1.743239, roof: 1.26, height: 1.47, hood: [1.134, 1.238] },
+  { id: 'coupe', length: 4.443928, width: 1.87, bumper: 1.806020, roof: 1.22, height: 1.30, hood: [1.032, 1.150] },
+] as const)('the packed $id meets its body dimensions and covers all four tyres', async ({ id, length, width, bumper, roof, height, hood }) => {
   const bytes = await readFile(`public/assets/cars/${id}/${id}.glb`);
   const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(new Uint8Array(bytes).buffer, '');
   expect(gltf.parser.json.extensionsRequired).toContain('EXT_meshopt_compression');
@@ -136,15 +150,45 @@ test.each([
   expect(shell.max.x - shell.min.x).toBeCloseTo(width, 3);
   if (id === 'rally') {
     const paint = body.getObjectByName('body_paint') as Mesh;
-    for (const z of [-.45, 0, .45]) expect(widthAtSection(paint, 'z', z)).toBeCloseTo(1.8, 3);
+    for (const z of [-.45, 0, .45]) expect(sectionBounds(paint, 'z', z).getSize(new Vector3()).x).toBeCloseTo(1.8, 3);
   }
   const roofBox = new Box3().setFromObject(body.getObjectByName('body_crowned_roof_panel')!, true);
   expect(roofBox.max.x - roofBox.min.x).toBeCloseTo(roof, 3);
+  if (id === 'hatch') {
+    const panel = body.getObjectByName('body_crowned_roof_panel')!;
+    const down = new Raycaster(new Vector3(), new Vector3(0, -1, 0));
+    const roofY = (x: number) => {
+      down.ray.origin.set(x, 2, -.62); // Across the same section near the B pillar.
+      return down.intersectObject(panel)[0].point.y;
+    };
+    const center = roofY(0);
+    for (const sign of [-1, 1]) {
+      expect(center - roofY(sign*.1)).toBeGreaterThan(0);
+      expect(center - roofY(sign*.2)).toBeLessThan(.01);
+      expect(center - roofY(sign*.4)).toBeGreaterThan(.02);
+      expect(center - roofY(sign*.4)).toBeLessThan(.03);
+    }
+  }
+  const cornerX = expectRoundedOutline(body.getObjectByName('body_satin_graphite') as Mesh, bumper / 2, id === 'coupe' ? .30 : .25);
   for (const [end, lamp] of [['front', 'head'], ['rear', 'tail']]) {
     const skin = body.getObjectByName('body_' + end + '_bumper') as Mesh;
     const light = new Box3().setFromObject(body.getObjectByName('body_light_' + lamp)!, true);
     for (const y of [light.min.y, (light.min.y + light.max.y) / 2, light.max.y]) {
-      expect(widthAtSection(skin, 'y', y)).toBeGreaterThanOrEqual(width - .10);
+      const span = sectionBounds(skin, 'y', y).getSize(new Vector3()).x;
+      expect(span).toBeGreaterThanOrEqual(width - .10);
+      if (end === 'front') {
+        expect(span).toBeCloseTo(bumper, 3);
+        const ray = new Raycaster(new Vector3(), new Vector3(0, 0, -1));
+        const noseZ = (x: number) => {
+          ray.ray.origin.set(x, y, 3);
+          return ray.intersectObject(skin)[0].point.z;
+        };
+        for (const sign of [-1, 1]) {
+          const lead = noseZ(0) - noseZ(sign * cornerX);
+          expect(lead).toBeGreaterThanOrEqual(.08);
+          expect(lead).toBeLessThanOrEqual(.10);
+        }
+      }
     }
   }
   const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0));

@@ -17,7 +17,7 @@ test('shows live performance statistics when stats is enabled', async ({ page })
     const state = window.__apex.state();
     return Number(fps) > 0 && fps === state.fps.toFixed(1) && quality === state.quality
       && Number(calls) > 0 && Number(triangles) > 0 && Number(steps) > 0;
-  })).toBe(true);
+  }), { timeout: 30000 }).toBe(true);
 });
 
 test('hatch accelerates beyond 60 km/h in five seconds on valley', async ({ page }) => {

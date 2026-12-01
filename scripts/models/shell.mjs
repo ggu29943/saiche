@@ -268,8 +268,7 @@ export function buildShell(body, cfg, m) {
     bead(body, 'sill_blade', m.dark, steps(18).map(t=>sillPoint(mix(-axle+opening+.025,axle-opening-.025,t))), .019,8);
   }
   const bumperSeam = u => (f.bumperUpperY - bumperFloor) / (crown(noseZ,u) - bumperFloor);
-  const face = buildFrontFace(body, cfg, { end, width, noseZ, sill, bumperUpperY: f.bumperUpperY },
-    hood, m, faceUs, bumperSeam);
+  const face = buildFrontFace(body, cfg, { end, sill, bumperFloor, bumperUpperY: f.bumperUpperY }, hood, m, faceUs);
   patch(body, 'undertray', m.dark, [-1,1], [tailZ,noseZ], (u,z)=>v3(.47*u,f.sill,z),v3(0,-1,0));
   smoothPanelSeams(body, ['rear_bumper','lower_valance','rear_deck','outer_fender_shoulders','pressed_flanks'], -Infinity, backFoot+.2);
   smoothPanelSeams(body, ['bonnet','front_bumper','front_upper_fascia','outer_fender_shoulders','pressed_flanks'], noseStart, Infinity);

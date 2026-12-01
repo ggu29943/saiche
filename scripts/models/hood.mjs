@@ -7,7 +7,6 @@ import { clamp, mix, smooth, v3 } from './geometry.mjs';
 const radius = .07;
 const runout = .012;
 const bulge = .020;
-export const joinRow = .5;
 
 function tangentZ(faceZ, slopeAt) {
   let z = faceZ - radius;
@@ -152,29 +151,19 @@ export function createHood(base, frame) {
     }
     return p;
   }
-  // The painted skin at the mounting surface's (u, t): its X and lifted Y,
-  // with Z on the face profile.
-  function fascia(u,t) {
-    const p = mounting(u,t);
-    p.z = column(u).profile(p.y);
-    return p;
+  function faceAtHeight(u,y) {
+    const c = column(u);
+    return v3(c.edge.x,y,c.profile(y));
   }
   // Grilles, ducts and the splitter keep their mounting X and Y. Only their
   // Z moves onto the painted face.
   function face(u,t) {
-    const p = base.end(true,u,t);
-    p.z = column(u).profile(p.y);
-    return p;
+    return faceAtHeight(u,base.end(true,u,t).y);
   }
-  // Above the mounting surface: up the face to the join (s <= joinRow), then
-  // round the 70 mm roll into the bonnet.
-  function upperFascia(u,s) {
+  // From the lower tangent of the 70 mm roll to the bonnet.
+  function roll(u,t) {
     const c = column(u);
-    if (s <= joinRow) {
-      const h = mix(c.edge.y,c.join.y,s/joinRow);
-      return v3(c.edge.x,h,c.profile(h));
-    }
-    const lean = mix(c.lean,c.topLean,(s-joinRow)/(1-joinRow));
+    const lean = mix(c.lean,c.topLean,t);
     return v3(c.edge.x,c.circleY+radius*Math.sin(lean),c.faceZ-radius+radius*Math.cos(lean));
   }
   function setTopNormals(mesh) {
@@ -184,5 +173,5 @@ export function createHood(base, frame) {
       normals.setXYZ(i,n.x,n.y,n.z);
     }
   }
-  return { top, side, fascia, face, cowlEnd, upperFascia, setTopNormals, column };
+  return { top, side, mounting, faceAtHeight, face, cowlEnd, roll, setTopNormals, column };
 }

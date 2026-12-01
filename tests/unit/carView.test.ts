@@ -146,6 +146,53 @@ async function loadPackedCar(id: string) {
   return gltf;
 }
 
+// Front-view columns through each lens' lower and upper extrema and through
+// the closest points of the flange/splitter and main/upper grille pairs.
+test.each([
+  { id: 'hatch', glassX: [.64323, .67873], base: .57145, height: .190, gaps: [[.50941, .18815, .010], [0, .51722, .030]] },
+  { id: 'coupe', glassX: [.51475, .80106], base: .44548, height: .150, gaps: [[.64365, .18539, .005]] },
+  { id: 'rally', glassX: [.55604, .63302], base: .56127, height: .190, gaps: [[.44486, .22172, .010], [0, .49745, .030]] },
+])('the packed $id exposes the taller lenses and leaves paint between the intake trims', async ({ id, glassX, base, height, gaps }) => {
+  const { scene } = await loadPackedCar(id);
+  const front = ['front_bumper', 'headlamp_cover', 'headlamp_seal', 'satin_graphite', 'lamp_housing', 'weatherstrip']
+    .map(name => scene.getObjectByName('body_' + name)!);
+  const [paint, glass] = front;
+  const ray = new Raycaster(new Vector3(), new Vector3(0, 0, -1));
+  function surface(x: number, y: number) {
+    ray.ray.origin.set(x, y, 3);
+    return ray.intersectObjects(front)[0]?.object;
+  }
+  function boundary(x: number, inside: number, outside: number, part: typeof glass) {
+    expect(surface(x, inside)).toBe(part);
+    expect(surface(x, outside)).not.toBe(part);
+    for (let i = 0; i < 10; i++) {
+      const y = (inside + outside) / 2;
+      if (surface(x, y) === part) inside = y;
+      else outside = y;
+    }
+    return (inside + outside) / 2;
+  }
+  const box = new Box3().setFromObject(glass, true);
+  for (const sign of [-1, 1]) {
+    // The packed cover includes a hidden skirt. Measure the exposed glass.
+    const bottom = boundary(sign*glassX[0], box.min.y+.018, box.min.y-.001, glass);
+    const top = boundary(sign*glassX[1], box.max.y-.018, box.max.y+.001, glass);
+    expect(bottom).toBeCloseTo(base, 3);
+    expect(top-bottom).toBeCloseTo(height, 3);
+    for (const [col, lower, gap] of gaps) {
+      const x = sign*col, upper = lower+gap;
+      const a = boundary(x, lower+.0002, lower-.002, paint);
+      const b = boundary(x, upper-.001, upper+.002, paint);
+      expect(b-a).toBeGreaterThanOrEqual(gap);
+      expect(b-a).toBeCloseTo(gap, 3);
+    }
+    if (id === 'coupe') {
+      // The pointed main surround passes beneath the inner lip of each duct.
+      expect(surface(sign*.605, .241)).toBe(paint);
+    }
+  }
+});
+
 test.each(dimensions)('the $id bonnet and fenders crown outwards all the way to the fixed windscreen', async ({ id, edge, glass, exposure }) => {
   const { scene } = await loadPackedCar(id);
   const bonnet = scene.getObjectByName('body_bonnet') as Mesh;

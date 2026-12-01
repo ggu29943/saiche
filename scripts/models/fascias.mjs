@@ -1,19 +1,23 @@
-import { bead, mix, patch, steps, v3 } from './geometry.mjs';
+import { bead, mix, patch, smooth, steps, v3 } from './geometry.mjs';
+import { fitIntake } from './intakeFit.mjs';
 
 // Fascia hardpoints live on the stamped bumper: u is signed half-width, v is
 // height from sill to deck. Each concentric layer stands clear of the last.
 const lamps = {
   hatch: {
+    coverHeight: .190,
     head: [[.37,.77],[.44,.88],[.78,.98],[.97,.94],[.96,.73],[.76,.61],[.49,.65]],
     brow: [[.43,.78],[.56,.86],[.76,.93],[.90,.91]],
     projector: [.76,.77,.081,.10],
   },
   coupe: {
+    coverHeight: .150,
     head: [[.30,.77],[.63,.92],[.92,.985],[.99,.93],[.90,.74],[.58,.68],[.40,.69]],
     brow: [[.35,.78],[.57,.85],[.78,.92],[.94,.94]],
     projector: [.77,.833,.046,.057],
   },
   rally: {
+    coverHeight: .190,
     head: [[.38,.64],[.40,.87],[.72,.97],[.94,.93],[.975,.83],[.92,.61],[.61,.59]],
     brow: [[.43,.86],[.67,.92],[.88,.89]],
     projector: [.75,.765,.086,.115],
@@ -25,6 +29,10 @@ const apertures = {
   coupe: [[-.68,.14],[-.51,.39],[-.32,.48],[.32,.48],[.51,.39],[.68,.14],[.58,.09],[-.58,.09]],
   rally: [[-.63,.17],[-.55,.51],[-.44,.54],[.45,.54],[.55,.51],[.63,.17],[.54,.13],[-.54,.13]],
 };
+
+const mainRim = [[1.02,1.02,.003], [1,1,.017], [.962,.88,.038], [.93,.79,.037], [.89,.70,.008]];
+const cornerRim = [[1.04,1.05,.002], [1,1,.019], [.90,.86,.029], [.79,.72,.008]];
+const upperGrille = [[-.37,.72],[-.34,.85],[.34,.85],[.37,.72],[.23,.665],[-.23,.665]];
 
 // Quadratic corner rounds preserve the flat optically active parts of a lens.
 // Subdividing towards the centre makes the patch follow the curved fascia.
@@ -84,14 +92,12 @@ function pipe(body, name, mat, points, project, radius) {
   bead(body, name, mat, points.map(([u,v]) => project(u,v)), radius);
 }
 
-function grilleInsert(body, shape, m, outline, id) {
+function grilleInsert(body, face, m, outline, id) {
   const normal = v3(0,0,1);
-  const on = depth => (u,v) => shape.face(u,v).addScaledVector(normal,depth);
+  const on = depth => (u,v) => face(u,v).addScaledVector(normal,depth);
   const project = on(0);
   panel(body, 'radiator_back', m.rubber, outline, on(.006), normal);
-  rim(body, 'intake_return', m.dark, outline, project, normal, [
-    [1.02, 1.02, .003], [1, 1, .017], [.962, .88, .038], [.93, .79, .037], [.89, .70, .008],
-  ]);
+  rim(body, 'intake_return', m.dark, outline, project, normal, mainRim);
   if (id !== 'coupe') {
     const honeycomb = id === 'hatch';
     const radiusU = honeycomb ? .037 : .049;
@@ -134,14 +140,14 @@ function grilleInsert(body, shape, m, outline, id) {
 // just below the paint and rises to the cover, which follows the skin and domes
 // 2 mm above it. The housing and optics sit in a cavity behind the cover.
 // 规格未指定：灯罩沿用原灯罩轮廓，中部凸起 2 mm；密封条最深 2.5 mm；灯腔深 3.5 cm；光学件后移 4.5 cm。
-const coverScale = [.97, .91];   // cover outline about the hardpoint centre
+export const coverScale = [.97, .91];   // exposed cover outline about the hardpoint centre
 const cavityDepth = .035;        // housing back, behind the skin
 const recess = .045;             // optics sit this much further back than when surface-mounted
 // [fraction from the paint edge to the cover edge, depth]. The first section
 // tucks under the paint, so the shut line never shows a gap.
 const seal = [[-.35, -.0008], [0, 0], [.12, -.0011], [.28, -.0021], [.42, -.0025], [.58, -.0022], [.76, -.0015], [1, -.0008]];
 
-export const headlampOutline = id => lamps[id].head;
+export const headlampDesign = id => lamps[id];
 
 function addHeadlamp(body, car, shape, m, sign) {
   const p = lamps[car.id];
@@ -188,30 +194,26 @@ function addHeadlamp(body, car, shape, m, sign) {
   pipe(body, 'front_running_light', m.light_head,p.brow,on(.029 - recess),car.id==='coupe'?.007:.009);
 }
 
-function sideInlet(body,car,shape,m,sgn) {
+function sideInlet(body,intake,face,m,sgn) {
   const normal = v3(0,0,1);
-  const on = depth => (u,v) => shape.face(sgn*u,v).addScaledVector(normal,depth);
-  const intake = car.id==='coupe'
-    ? [[.71,.15],[.65,.29],[.72,.54],[.94,.60],[.91,.22]]
-    : [[.70,.17],[.68,.30],[.76,.47],[.94,.48],[.91,.18]];
+  const on = depth => (u,v) => face(sgn*u,v).addScaledVector(normal,depth);
   panel(body, 'corner_duct_back', m.rubber, intake, on(.007), normal);
-  rim(body, 'corner_duct_bezel', m.dark, intake, on(0), normal, [
-    [1.04, 1.05, .002], [1, 1, .019], [.90, .86, .029], [.79, .72, .008],
-  ]);
+  rim(body, 'corner_duct_bezel', m.dark, intake, on(0), normal, cornerRim);
   for (const v of [.258,.323]) pipe(body,'intake_blade',m.lens,
     [[.72,v],[.795,v+.013],[.89,v+.032]],on(.016),.006);
 }
 
-function frontSplitter(body, shape, m) {
-  const stations = [...steps(64).map(t => -Math.cos(Math.PI*t)), -shape.nose.joinU, shape.nose.joinU].sort((a,b)=>a-b);
-  const section = (u, edge) => {
-    const p = shape.face(u, .053 + .052 * u**4);
-    const leadingZ = shape.frontTipZ - shape.nose.depth(u);
-    // The upper and lower returns meet the bumper behind the rounded nose.
-    p.z = edge === 0 || edge === 3 ? p.z - .006 : leadingZ - (edge === 2 ? .003 : 0);
-    p.y += [.008, .006, -.005, -.012][edge] * (1 - .35*u**4);
-    return p;
-  };
+function splitterPoint(shape,u,edge) {
+  const p = shape.face(u, .053 + .052 * u**4);
+  const leadingZ = shape.frontTipZ - shape.nose.depth(u);
+  // The upper and lower returns meet the bumper behind the rounded nose.
+  p.z = edge === 0 || edge === 3 ? p.z - .006 : leadingZ - (edge === 2 ? .003 : 0);
+  p.y += [.008, .006, -.005, -.012][edge] * (1 - .35*u**4);
+  return p;
+}
+
+function frontSplitter(body, shape, m, stations) {
+  const section = (u,edge) => splitterPoint(shape,u,edge);
   for (const [a,b,normal] of [[0,1,v3(0,1,0)],[1,2,v3(0,0,1)],[2,3,v3(0,-1,0)]]) {
     patch(body, 'front_splitter', m.dark, stations, [a,b], section, normal);
   }
@@ -222,16 +224,50 @@ function frontSplitter(body, shape, m) {
 }
 
 export function addFascias(body, car, shape, m) {
-  grilleInsert(body,shape,m,apertures[car.id],car.id);
+  const coupe = car.id === 'coupe';
+  const stations = [...steps(64).map(t => -Math.cos(Math.PI*t)), -shape.nose.joinU, shape.nose.joinU].sort((a,b)=>a-b);
+  const splitter = stations.map(u=>[u,splitterPoint(shape,u,0).y]);
+  // Use the full outer flange for clearance; inner cells, blades and liners
+  // then follow the same height mapping back onto the curved face.
+  function contour(outline, [width,height] = [1,1]) {
+    const center = middle(outline);
+    return roundedOutline(outline).map(([u,v])=>{
+      const col = mix(center[0],u,width), row = mix(center[1],v,height);
+      return [col,shape.face(col,row).y];
+    });
+  }
+  const resizedFace = height => (u,v) => shape.hood.faceAtHeight(u,height(shape.end(true,u,v).y,Math.abs(u)));
+  const grille = contour(upperGrille);
+  const grilleHeight = car.id === 'rally' ? fitIntake(grille,{scale:1.40}) : y=>y;
+  const main = apertures[car.id], corner = coupe
+    ? [[.71,.15],[.65,.29],[.72,.54],[.94,.60],[.91,.22]]
+    : [[.70,.17],[.68,.30],[.76,.47],[.94,.48],[.91,.18]];
+  const mainTrim = contour(main,mainRim[0]), cornerTrim = contour(corner,cornerRim[0]);
+  const mainHeight = fitIntake(mainTrim,coupe ? {scale:1.40} : {
+    splitter, bottomGap:.010, grille:grille.map(([x,y])=>[x,grilleHeight(y)]), topGap:.030,
+  });
+  const cornerHeight = fitIntake(cornerTrim,coupe
+    ? {scale:1.27,splitter,bottomGap:.005} : {scale:1.30});
+  const mainEnd = Math.max(...mainTrim.map(([u])=>u));
+  const [lowPoint] = cornerTrim.reduce((lowest,p)=>p[1]<lowest[1] ? p : lowest);
+  const cornerFace = resizedFace((y,u)=>{
+    const fitted = cornerHeight(y);
+    if (!coupe || fitted >= y) return fitted;
+    // Only the outer foot of the coupe duct drops towards the splitter. Keep
+    // the inner lip above the main grille where their horizontal spans overlap.
+    return mix(y,fitted,smooth((u-mainEnd)/(lowPoint-mainEnd)));
+  });
+  grilleInsert(body,resizedFace(mainHeight),m,main,car.id);
   for (const sgn of [-1,1]) {
     addHeadlamp(body,car,shape,m,sgn);
-    sideInlet(body,car,shape,m,sgn);
+    sideInlet(body,corner,cornerFace,m,sgn);
   }
   const facePoint = d => (u,v) => shape.face(u,v).add(v3(0,0,d));
-  if (car.id !== 'coupe') {
-    panel(body,'upper_grille',m.rubber,[[-.37,.72],[-.34,.85],[.34,.85],[.37,.72],[.23,.665],[-.23,.665]],
-      facePoint(.009),v3(0,0,1));
-    pipe(body,'grille_crossbar',m.dark,[[-.317,.766],[-.15,.765],[.15,.765],[.317,.766]],facePoint(.016),.008);
+  if (!coupe) {
+    const upperFace = resizedFace(grilleHeight);
+    const grillePoint = depth => (u,v)=>upperFace(u,v).add(v3(0,0,depth));
+    panel(body,'upper_grille',m.rubber,upperGrille,grillePoint(.009),v3(0,0,1));
+    pipe(body,'grille_crossbar',m.dark,[[-.317,.766],[-.15,.765],[.15,.765],[.317,.766]],grillePoint(.016),.008);
   }
   // The seam is an exterior reference for the bumper top and headlamp base.
   const seam = steps(48).map(t => {
@@ -239,5 +275,5 @@ export function addFascias(body, car, shape, m) {
     return facePoint(.002)(u,shape.bumperSeam(u));
   });
   bead(body,'bumper_shut_line',m.dark,seam,.0025,6);
-  frontSplitter(body,shape,m);
+  frontSplitter(body,shape,m,stations);
 }

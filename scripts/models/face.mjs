@@ -1,13 +1,12 @@
 import * as T from 'three';
-import { mesh, mix, steps } from './geometry.mjs';
-import { joinRow } from './hood.mjs';
-import { headlampOutline } from './fascias.mjs';
+import { clamp, mesh, mix, steps } from './geometry.mjs';
+import { coverScale, headlampDesign } from './fascias.mjs';
 
 // The painted front face: the bumper below the shut line, the upper fascia
 // with a real opening for each headlamp, and the sweep and roll into the
 // bonnet. Every vertex lies on the face profile and carries its exact normal.
-// The skin is parameterized by (u, t): u is the signed column, t the mounting
-// surface's height fraction, as for shell.end and the lamp hardpoints.
+// The skin is parameterized by signed column and physical height. The lamp
+// openings can extend past the old mounting surface into the upper sweep.
 
 const marginX = .03, marginY = .012;   // paint kept between each opening and its box
 const rowPitch = .006;                 // row spacing beside the openings (m)
@@ -80,9 +79,9 @@ function grid(body, name, material, us, vs, vertex) {
   return surface(body, name, material, vertices, triangles);
 }
 
-export function buildFrontFace(body, cfg, f, hood, m, faceUs, bumperSeam) {
+export function buildFrontFace(body, cfg, f, hood, m, faceUs) {
   const clamp1 = x => Math.max(-1, Math.min(1, x));
-  const skin = (u, t) => hood.fascia(u, t);
+  const skin = hood.faceAtHeight;
   // Exact surface normal from the parameterization; one-sided at the borders.
   function normalAt(at, u, v, lo = 0, hi = 1) {
     const e = 1e-4;
@@ -91,25 +90,41 @@ export function buildFrontFace(body, cfg, f, hood, m, faceUs, bumperSeam) {
     return du.cross(dv).normalize();
   }
   const skinVertex = (u, t) => ({ p: skin(u, t), n: normalAt(skin, u, t) });
-  const upper = (u, v) => mix(bumperSeam(u), 1, v);   // t of the upper fascia rows
+  const seam = f.bumperUpperY;
+  const sweepHeight = u => hood.column(u).join.y - seam;
+  const upper = (u, v) => seam + v * sweepHeight(u);
 
   // Lamp hardpoints (fascias.mjs) to skin coordinates, as the lamps have always been placed.
-  function lampToSkin(sign, u, v) {
-    if (cfg.id === 'coupe') return [sign * u, v];
-    const top = f.end(true, sign * u, 1).y;
-    const y = mix(f.bumperUpperY + .014, top - .011, (v - .54) / .48);
-    return [sign * u, (y - f.sill) / (top - f.sill)];
+  function mountingFraction(u,v) {
+    if (cfg.id === 'coupe') return v;
+    const top = f.end(true,u,1).y;
+    const y = mix(seam + .014, top - .011, (v - .54) / .48);
+    return (y - f.sill)/(top - f.sill);
   }
-  // 规格未指定：开口边缘取大灯 head 硬点轮廓，圆角按完整曲线采样。
-  const outline = headlampOutline(cfg.id);
+  const originalLampY = (u,v) => hood.mounting(u,mountingFraction(u,v)).y;
+  const { head: outline, coverHeight } = headlampDesign(cfg.id);
   const dense = denseOutline(outline);
   const mid = [0, 1].map(k => outline.reduce((s, p) => s + p[k], 0) / outline.length);
+  // Measure the exposed lens. Its skirt is tucked behind the seal. The glass
+  // grows upwards while the top and bottom sealing margins keep their depth.
+  const lens = dense.map(([u,v]) => originalLampY(mix(mid[0],u,coverScale[0]),mix(mid[1],v,coverScale[1])));
+  const lensBottom = Math.min(...lens), lensHeight = Math.max(...lens) - lensBottom;
+  function lampToSkin(sign,u,v) {
+    const y = originalLampY(sign*u,v);
+    return [sign*u, y + (coverHeight-lensHeight)*clamp((y-lensBottom)/lensHeight)];
+  }
   // A near-metric plane for angles and spacing around each opening. Across the
   // face it measures arc length along the lamps' mid-height, which keeps the
   // paint ring evenly spaced where the face wraps round the corner. Upper-fascia
   // rows scale by the fascia height at the centre.
-  const tRef = lampToSkin(1, ...mid)[1], lengths = [0], table = 2000;
-  for (let i = 1; i <= table; i++) lengths.push(lengths[i - 1] + skin(i / table, tRef).distanceTo(skin((i - 1) / table, tRef)));
+  const tRef = mountingFraction(...mid), lengths = [0], table = 2000;
+  const ref = u => skin(u,hood.mounting(u,tRef).y);
+  let previous = ref(0);
+  for (let i = 1; i <= table; i++) {
+    const point = ref(i/table);
+    lengths.push(lengths[i-1] + point.distanceTo(previous));
+    previous = point;
+  }
   const arc = u => {
     const x = Math.abs(u) * table, i = Math.min(table - 1, Math.floor(x));
     return Math.sign(u) * mix(lengths[i], lengths[i + 1], x - i);
@@ -120,9 +135,28 @@ export function buildFrontFace(body, cfg, f, hood, m, faceUs, bumperSeam) {
     while (j - i > 1) { const k = (i + j) >> 1; if (lengths[k] <= a) i = k; else j = k; }
     return Math.sign(s) * (i + (a - lengths[i]) / (lengths[j] - lengths[i])) / table;
   };
-  const scaleV = skin(0, 1).y - skin(0, bumperSeam(0)).y;
-  const plane = (u, t) => [arc(u), (t - bumperSeam(u)) / (1 - bumperSeam(u)) * scaleV];
+  const scaleV = sweepHeight(0);
+  const plane = (u, y) => [arc(u), (y-seam) / sweepHeight(u) * scaleV];
   const fromPlane = ([x, y]) => { const u = arcInverse(x); return [u, upper(u, y / scaleV)]; };
+  // Keep the original arc-length samples of the optical tooling. Growing only
+  // their Y leaves the width of even a narrow lamp tip exactly as authored.
+  const originalSpan = hood.mounting(0,1).y-seam;
+  const tooling = dense.map(([u,v]) => {
+    const y = f.end(true,u,mountingFraction(u,v)).y;
+    return [arc(u),(y-seam)*originalSpan/(f.end(true,u,1).y-seam)];
+  });
+  const along = [0];
+  tooling.forEach((p,j)=>{
+    const q = tooling[(j+1)%tooling.length];
+    along.push(along[j]+Math.hypot(q[0]-p[0],q[1]-p[1]));
+  });
+  const rim = [];
+  for (let k=0,j=0; k<samples; k++) {
+    const s = along.at(-1)*k/samples;
+    while (along[j+1]<s) j++;
+    const t = (s-along[j])/(along[j+1]-along[j]);
+    rim.push(dense[j].map((v,i)=>mix(v,dense[(j+1)%dense.length][i],t)));
+  }
   // The right-hand opening fixes the box; the left one mirrors it.
   const shape = dense.map(([u, v]) => plane(...lampToSkin(1, u, v)));
   const box = [Math.min(...shape.map(p => p[0])) - marginX, Math.max(...shape.map(p => p[0])) + marginX,
@@ -139,7 +173,7 @@ export function buildFrontFace(body, cfg, f, hood, m, faceUs, bumperSeam) {
   const inside = (u, a, b) => u >= a - 1e-12 && u <= b + 1e-12;
 
   // Bumper, from the splitter to the shut line.
-  grid(body, 'front_bumper', m.paint, columns, steps(12), (u, v) => skinVertex(u, v * bumperSeam(u)));
+  grid(body, 'front_bumper', m.paint, columns, steps(12), (u, v) => skinVertex(u, mix(f.bumperFloor,seam,v)));
   // Upper fascia: full-width strips below and above the openings, and the
   // panels between and outside them.
   const upperVertex = (u, v) => skinVertex(u, upper(u, v));
@@ -149,10 +183,8 @@ export function buildFrontFace(body, cfg, f, hood, m, faceUs, bumperSeam) {
     const us = columns.filter(u => inside(u, a, b));
     if (us.length > 1) grid(body, 'front_upper_fascia', m.paint, us, beside, upperVertex);
   }
-  // Sweep and roll above the mounting surface.
-  const roll = (u, s) => hood.upperFascia(u, s);
-  const rollRows = [...steps(12).map(t => t * joinRow), ...steps(16).slice(1).map(t => mix(joinRow, 1, t))];
-  grid(body, 'front_upper_fascia', m.paint, columns, rollRows, (u, s) => ({ p: roll(u, s), n: normalAt(roll, u, s) }));
+  const roll = hood.roll;
+  grid(body, 'front_upper_fascia', m.paint, columns, steps(16), (u, s) => ({ p: roll(u, s), n: normalAt(roll, u, s) }));
 
   // Paint ring between each box and its opening. Its outer edge reuses the
   // strips' vertices; its inner edge is the opening, shared with the seal.
@@ -160,7 +192,6 @@ export function buildFrontFace(body, cfg, f, hood, m, faceUs, bumperSeam) {
   for (const sign of [-1, 1]) {
     const lo = sign > 0 ? u0 : -u1, hi = sign > 0 ? u1 : -u0;
     const centre = plane(...lampToSkin(sign, ...mid));
-    const polygon = dense.map(([u, v]) => plane(...lampToSkin(sign, u, v)));
     const angle = p => Math.atan2(p[1] - centre[1], p[0] - centre[0]);
     // Box perimeter, as [u, v] pairs on the strips' grid.
     const across = columns.filter(u => inside(u, lo, hi));
@@ -169,21 +200,10 @@ export function buildFrontFace(body, cfg, f, hood, m, faceUs, bumperSeam) {
     const outer = perimeter.map(([u, v]) => ({ uv: [u, v], at: angle([arc(u), v * scaleV]) }))
       .sort((a, b) => a.at - b.at);
     const rect = [[arc(lo), v0 * scaleV], [arc(hi), v0 * scaleV], [arc(hi), v1 * scaleV], [arc(lo), v1 * scaleV]];
-    // Even spacing along the opening keeps the narrow lamp tips in shape.
-    const along = [0];
-    polygon.forEach((p, j) => {
-      const q = polygon[(j + 1) % polygon.length];
-      along.push(along[j] + Math.hypot(q[0] - p[0], q[1] - p[1]));
-    });
-    const ring = [];
-    for (let k = 0, j = 0; k < samples; k++) {
-      const s = along.at(-1) * k / samples;
-      while (along[j + 1] < s) j++;
-      const frac = (s - along[j]) / (along[j + 1] - along[j]);
-      const lamp = [0, 1].map(i => mix(dense[j][i], dense[(j + 1) % dense.length][i], frac));
+    const ring = rim.map(lamp=>{
       const edge = lampToSkin(sign, ...lamp), opening = plane(...edge), a = angle(opening);
-      ring.push({ lamp, skin: edge, at: a, opening, box: rayExit(rect, centre, a)[2] });
-    }
+      return { lamp, skin: edge, at: a, opening, box: rayExit(rect, centre, a)[2] };
+    });
     ring.sort((p, q) => p.at - q.at);
     const vertices = [], triangles = [];
     const rowStart = [];

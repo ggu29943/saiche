@@ -1,4 +1,8 @@
-import type { Settings } from '@/game/settings';
+import { DEFAULT_SETTINGS, type Settings } from '@/game/settings';
+import { expDecay } from '@/math/scalar';
+import type { CarConfig } from '@/physics/types';
+import type { Vehicle } from '@/physics/vehicle';
+import { SynthEngine, whiteNoise, type EngineSource } from './synthEngine';
 
 type UiSound = 'move' | 'confirm' | 'back' | 'beepLow' | 'beepHigh';
 const sounds = {
@@ -9,31 +13,55 @@ const sounds = {
   back: { notes: [990, 660], length: .04, gain: .2 },
 };
 
-export class AudioEngine {
-  private graph?: { context: AudioContext; master: GainNode; ui: GainNode; noise: AudioBuffer };
-  private paused = false;
+export function engineLoad(current: number, throttle: number, tcsScale: number, limiterCut: boolean, dt: number) {
+  const target = limiterCut ? 0 : throttle * tcsScale;
+  return current + (target - current) * expDecay(10, dt);
+}
 
-  unlock(volume: Settings['volume']) {
+export class AudioEngine {
+  private graph?: { context: AudioContext; master: GainNode; engine: GainNode; fx: GainNode; ui: GainNode; noise: AudioBuffer };
+  private volume = DEFAULT_SETTINGS.volume;
+  private paused = false;
+  private car?: CarConfig;
+  private voice?: EngineSource;
+  private load = 0;
+  private shiftGain = 1;
+
+  unlock() {
     if (!this.graph) {
       if (typeof AudioContext === 'undefined') return;
       const context = new AudioContext();
-      const master = context.createGain(), ui = context.createGain();
-      ui.connect(master).connect(context.destination);
-      const noise = context.createBuffer(1, Math.ceil(context.sampleRate * .18), context.sampleRate);
-      const samples = noise.getChannelData(0);
-      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
-      this.graph = { context, master, ui, noise };
-      master.gain.setValueAtTime(volume.master, context.currentTime);
-      ui.gain.setValueAtTime(volume.effects, context.currentTime);
+      const master = new GainNode(context, { gain: this.volume.master });
+      const engine = new GainNode(context, { gain: this.volume.engine });
+      const fx = new GainNode(context, { gain: this.volume.effects });
+      const ui = new GainNode(context, { gain: this.volume.effects });
+      const limiter = new DynamicsCompressorNode(context, { threshold: -14, knee: 10, ratio: 4, attack: .003, release: .25 });
+      engine.connect(master);
+      fx.connect(master);
+      ui.connect(master);
+      master.connect(limiter).connect(context.destination);
+      this.graph = { context, master, engine, fx, ui, noise: whiteNoise(context, .18) };
+      this.startVoice();
+      // Safari 需要在创建图谱的同一次用户手势中发出 resume。
+      if (!this.paused) void context.resume().catch(() => {});
+      return;
     }
-    // Keep the resume request in the original gesture for Safari.
-    void this.graph.context.resume().catch(() => {});
+    this.resumeFromGesture();
   }
 
+  // 会在标题页的手势中调用，也能在手柄先进入菜单后接受首次触摸或键盘手势。
+  resumeFromGesture = () => {
+    const context = this.graph?.context;
+    if (!this.paused && context && context.state !== 'running') void context.resume().catch(() => {});
+  };
+
   setVolume(volume: Settings['volume']) {
+    this.volume = volume;
     if (!this.graph) return;
-    const { context, ui, master } = this.graph;
+    const { context, ui, master, engine, fx } = this.graph;
     master.gain.setTargetAtTime(volume.master, context.currentTime, .03);
+    engine.gain.setTargetAtTime(volume.engine * this.shiftGain, context.currentTime, .03);
+    fx.gain.setTargetAtTime(volume.effects, context.currentTime, .03);
     ui.gain.setTargetAtTime(volume.effects, context.currentTime, .03);
   }
 
@@ -44,19 +72,47 @@ export class AudioEngine {
     if (context) void (paused ? context.suspend() : context.resume()).catch(() => {});
   }
 
+  startRace(car: CarConfig) {
+    this.endRace();
+    this.car = car;
+    this.startVoice();
+  }
+
+  endRace() {
+    this.voice?.stop();
+    this.voice = undefined;
+    this.car = undefined;
+    this.load = 0;
+    this.shiftGain = 1;
+    this.setVolume(this.volume);
+  }
+
+  private startVoice() {
+    if (!this.graph || !this.car) return;
+    const { context, engine } = this.graph;
+    this.voice = new SynthEngine(context, engine, this.car.id, this.car.engine.idleRpm);
+  }
+
+  update(dt: number, vehicle: Vehicle, throttle: number) {
+    if (!this.graph || !this.voice || this.paused) return;
+    this.load = engineLoad(this.load, throttle, vehicle.tcsScale, vehicle.limiterCut, dt);
+    this.voice.update(vehicle.rpm, this.load);
+    const shiftGain = vehicle.shiftTimer > 0 ? .7 : 1;
+    if (shiftGain !== this.shiftGain) {
+      this.shiftGain = shiftGain;
+      this.graph.engine.gain.setTargetAtTime(this.volume.engine * shiftGain, this.graph.context.currentTime, .03);
+    }
+  }
+
   swoosh() {
     if (!this.graph || this.paused) return;
     const { context, ui, noise } = this.graph, now = context.currentTime;
-    const source = context.createBufferSource(), filter = context.createBiquadFilter();
-    const envelope = context.createGain();
-    source.buffer = noise;
-    filter.type = 'bandpass';
-    filter.Q.setValueAtTime(.85, now);
-    filter.frequency.setValueAtTime(2000, now);
-    filter.frequency.linearRampToValueAtTime(400, now + .18);
-    envelope.gain.setValueAtTime(0, now);
-    envelope.gain.linearRampToValueAtTime(.48, now + .018);
-    envelope.gain.linearRampToValueAtTime(0, now + .18);
+    const source = new AudioBufferSourceNode(context, { buffer: noise });
+    const filter = new BiquadFilterNode(context, { type: 'bandpass', frequency: 2000, Q: .85 });
+    const envelope = new GainNode(context, { gain: 0 });
+    filter.frequency.setTargetAtTime(400, now, .03);
+    envelope.gain.setTargetAtTime(.48, now, .006);
+    envelope.gain.setTargetAtTime(0, now + .018, .035);
     source.connect(filter).connect(envelope).connect(ui);
     source.start(now);
     source.stop(now + .18);
@@ -67,13 +123,10 @@ export class AudioEngine {
     const { context, ui } = this.graph, { notes, length, gain } = sounds[sound];
     notes.forEach((note, i) => {
       const start = context.currentTime + i * length, end = start + length;
-      const tone = context.createOscillator(), envelope = context.createGain();
-      tone.frequency.setValueAtTime(note, start);
-      envelope.gain.setValueAtTime(0, start);
+      const tone = new OscillatorNode(context, { frequency: note }), envelope = new GainNode(context, { gain: 0 });
       const beep = sound === 'beepLow' || sound === 'beepHigh';
-      envelope.gain.linearRampToValueAtTime(gain, start + (beep ? .005 : .004));
-      if (beep) envelope.gain.setTargetAtTime(0,start+.005,.04);
-      else envelope.gain.linearRampToValueAtTime(0, end);
+      envelope.gain.setTargetAtTime(gain, start, (beep ? .005 : .004) / 3);
+      envelope.gain.setTargetAtTime(0, start + (beep ? .005 : length * .7), beep ? .04 : .004);
       tone.connect(envelope).connect(ui);
       tone.start(start);
       tone.stop(end);

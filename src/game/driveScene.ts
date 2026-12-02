@@ -36,6 +36,7 @@ export class DriveScene {
   ghostView?: GhostView;
   private readonly reduced = matchMedia('(prefers-reduced-motion: reduce)');
   private brake = 0;
+  throttleInput = 0;
   private elapsedSteps = 0;
   private physicsTime = performance.now();
   private physicsTimer?: number;
@@ -76,7 +77,7 @@ export class DriveScene {
     this.world.accumulator = this.world.lastImpact = 0;
     this.elapsedSteps = this.nextResetStep = this.upsideDownSteps = 0;
     this.lapInvalid = false;
-    this.brake = 0;
+    this.brake = this.throttleInput = 0;
     this.override = null;
     this.setPaused(false);
     this.camera.mode = 'chase';
@@ -129,12 +130,13 @@ export class DriveScene {
     const touch = this.input!.activeDevice === 'touch';
     const assists = touch && !settings.assists.autoGear ? { ...settings.assists, autoGear: true } : settings.assists;
     if (this.race?.phase === 'countdown') {
-      this.brake = 0;
+      this.brake = this.throttleInput = 0;
       return { ...startGridInput, assists };
     }
     const intent = this.input!.intent();
     const controls = this.override ?? this.smoothing.step(intent, PHYSICS_DT);
     this.brake = controls.brake;
+    this.throttleInput = controls.throttle;
     return {
       ...controls,
       steer: this.override ? controls.steer : steeringAssist(controls.steer, this.vehicle, settings.steeringAssist[intent.device]),

@@ -1,7 +1,6 @@
 import { Hud } from './hud';
 import type { DriveScene } from '@/game/driveScene';
-import { AudioEngine } from '@/audio/audioEngine';
-import * as settings from '@/game/settings';
+import type { AudioEngine } from '@/audio/audioEngine';
 import type { InputManager } from '@/input/inputManager';
 import { h, MenuNav } from './dom';
 import { HelpScreen } from './screens/help';
@@ -23,7 +22,6 @@ export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'carSelect' | 
   'countdown' | 'racing' | 'paused' | 'results';
 
 export class Menu {
-  private readonly audio = new AudioEngine();
   private readonly lines = new SpeedLines();
   private readonly shell = h('div', { class: 'menu-shell' }, [
     this.lines.canvas, h('div', { class: 'menu-scrim', 'aria-hidden': 'true' }),
@@ -42,14 +40,14 @@ export class Menu {
 
   constructor(private readonly root: HTMLElement, private readonly change: (id: MenuId) => void,
     selection: Selection, showroom: () => Showroom | undefined, drive: () => DriveScene | undefined,
-    private readonly input: InputManager) {
+    private readonly input: InputManager, private readonly audio: AudioEngine) {
     this.loading = new LoadingScreen(selection);
     this.carSelect = new CarSelect(selection, showroom, () => { void this.show('trackSelect'); }, () => { void this.show('mainMenu'); });
     const race = () => drive()?.race;
     this.help = new HelpScreen(() => { void this.show('mainMenu'); });
     this.screens = {
       title: new Title(() => {
-        this.audio.unlock(settings.get().volume);
+        this.audio.unlock();
         void this.show('mainMenu');
       }),
       mainMenu: new MainMenu(id => { void this.show(id === 'drive' ? 'carSelect' : id); }),
@@ -80,7 +78,8 @@ export class Menu {
       }
       screen.onAction(action);
     }, window, () => !this.shell.inert && !this.transitioning && Boolean(this.active?.screen.onAction));
-    settings.onChange(value => this.audio.setVolume(value.volume));
+    root.addEventListener('pointerup', this.audio.resumeFromGesture);
+    window.addEventListener('keydown', this.audio.resumeFromGesture);
     window.addEventListener('resize', this.resize);
     this.resize();
   }
@@ -110,8 +109,6 @@ export class Menu {
   }
 
   signal(count: number) { this.audio.play(count === 4 ? 'beepHigh' : 'beepLow'); }
-
-  setAudioPaused(paused: boolean) { this.audio.setPaused(paused); }
 
   show(id: MenuId) {
     this.changes = this.changes.then(() => this.switchScreen(id));

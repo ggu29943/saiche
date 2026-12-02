@@ -18,6 +18,7 @@ import { StatsPanel } from './ui/statsPanel';
 import { InputManager } from './input/inputManager';
 import { TouchOverlay } from './ui/touchOverlay';
 import { RotateScreen } from './ui/screens/rotate';
+import { AudioEngine } from './audio/audioEngine';
 
 type TrackId = Track['data']['id'];
 const menuDrives: Record<TrackId, { cfg: CarConfig; paintIndex: number; demo: DemoDrive }> = {
@@ -52,6 +53,7 @@ export class App {
   private readonly input = new InputManager();
   private readonly touch = new TouchOverlay(this.input.touch, this.input.activateTouch);
   private readonly rotate = new RotateScreen();
+  private readonly audio = new AudioEngine();
   private readonly stats?: StatsPanel;
   private readonly intervals: number[] = [];
   private previous = performance.now();
@@ -63,6 +65,7 @@ export class App {
     this.ui.append(this.touch.element, this.rotate.element);
     this.syncTouchUi();
     const saved = settings.load();
+    this.audio.setVolume(saved.volume);
     const params = new URLSearchParams(location.search);
     const track = params.get('track') === 'coast' ? TRACKS.coast : TRACKS.valley;
     const q = params.get('q');
@@ -82,6 +85,7 @@ export class App {
     }
     let defaultCamera = saved.camera;
     settings.onChange(next => {
+      this.audio.setVolume(next.volume);
       this.applyQuality(next);
       if (defaultCamera !== next.camera && this.drive?.race?.phase === 'racing') {
         this.drive.camera.mode = next.camera;
@@ -120,7 +124,9 @@ export class App {
     this.previous = performance.now();
     requestAnimationFrame(this.frame);
   }
-  private createMenu() { return new Menu(this.ui,this.changeMenu,this.selection,() => this.showroom,() => this.drive,this.input); }
+  private createMenu() {
+    return new Menu(this.ui, this.changeMenu, this.selection, () => this.showroom, () => this.drive, this.input, this.audio);
+  }
 
   private syncTouchUi = () => {
     const available = this.input.touchAvailable;
@@ -144,6 +150,7 @@ export class App {
   }
 
   private unloadTrack() {
+    this.audio.endRace();
     this.stepsSinceRender = 0;
     window.clearTimeout(this.cycleTimer);
     this.cycleTimer = undefined;
@@ -174,17 +181,19 @@ export class App {
   private pauseRace = () => {
     if (this.menu?.id !== 'racing' || !this.drive?.race || this.drive.frozen) return;
     this.drive.setPaused(true);
-    this.menu.setAudioPaused(true);
+    this.audio.setPaused(true);
     void this.menu.show('paused');
   };
 
   private changeMenu = (id: MenuId) => {
     if (id === 'paused' || id === 'results' || (id === 'settings' && this.drive?.race)) {
-      this.menu?.setAudioPaused(id !== 'results');
+      if (id === 'results') this.audio.endRace();
+      this.audio.setPaused(id !== 'results');
       return;
     }
-    this.menu?.setAudioPaused(false);
+    this.audio.setPaused(!this.rotate.element.hidden);
     if (id === 'countdown') {
+      if (this.drive) this.audio.startRace(this.drive.vehicle.cfg);
       this.drive?.startGrid(count => {
         this.menu?.signal(count);
         this.menu?.countdown.update(count,0);
@@ -321,6 +330,10 @@ export class App {
       this.menu?.draw(dt / 1000);
       if (!this.touch.element.hidden) this.touch.draw();
     }
+    const paused = portrait || this.menu?.id === 'paused' ||
+      (Boolean(this.drive?.race) && this.drive!.frozen && this.menu?.id !== 'results');
+    this.audio.setPaused(paused);
+    if (this.drive?.race) this.audio.update(Math.min(dt / 1000, .1), this.drive.vehicle, this.drive.throttleInput);
     if (this.drive?.race && (this.menu?.id==='racing' || this.menu?.id==='countdown')) {
       this.menu.countdown.update(this.drive.race.lights,this.drive.race.timer.raceTime);
     }

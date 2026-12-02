@@ -29,11 +29,8 @@
 .hud-speed { display:block; font:800 64px/1 var(--font); margin-top:7px; }
 .hud-kmh { display:block; font:600 12px/1 var(--font); color:var(--text-dim); margin:3px 0 13px; }
 .hud .tach-segments { height:10px; }
-.hud .at-limiter .lit { animation:rpm-limit .1s steps(2,end) infinite; }
-@keyframes rpm-limit { 50% { opacity:.35; } }
+.hud .tach-segments i:not(.lit) { background:rgba(255,255,255,.08); }
+.hud .at-limiter .lit { animation:rpm-limit .1s steps(1,end) infinite; }
+@keyframes rpm-limit { 0%,100% { opacity:1; } 50% { opacity:.35; } }
 .hud-notice { top:32%; left:50%; transform:translateX(-50%) skewX(var(--skew)); padding:9px 24px;
   font:700 24px/1.3 var(--font); white-space:nowrap; }
-@media(pointer:coarse) {
-  .hud-map { display:none; } .hud-instruments { right:16px; top:80px; bottom:auto; width:220px; padding:11px 15px; }
-  .hud-speed { font-size:44px; }
-}

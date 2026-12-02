@@ -1,4 +1,5 @@
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { valueNoise } from '@/math/noise';
 import { clamp, expDecay, lerp } from '@/math/scalar';
 import type { Vehicle } from '@/physics/vehicle';
 import type { CarView } from './carView';
@@ -25,6 +26,10 @@ export class CameraRig {
   private readonly left = new Vector3();
   private readonly smoothed = new Vector3();
   private readonly target = new Vector3();
+  private readonly chasePosition = new Vector3();
+  private readonly offsetAxis = new Vector3();
+  private elapsed = 0;
+  private impactAmplitude = 0;
 
   constructor(private readonly camera: PerspectiveCamera, private readonly track: Track,
     private readonly heightAt: (x: number, z: number) => number, private readonly framing?: ChaseFraming) {}
@@ -34,11 +39,15 @@ export class CameraRig {
     this.reset();
   }
 
-  reset() { this.snap = true; }
+  reset() {
+    this.snap = true;
+    this.impactAmplitude = 0;
+  }
 
-  update(dt: number, car: CarView, vehicle: Vehicle) {
+  update(dt: number, car: CarView, vehicle: Vehicle, lastImpact = 0, reducedMotion = false) {
     const { position, quaternion } = car.carRoot;
     const camera = this.camera;
+    this.elapsed += dt;
     this.forward.set(0, 0, 1).applyQuaternion(quaternion);
     const yaw = Math.atan2(this.forward.x, this.forward.z);
     let fov: number;
@@ -65,14 +74,26 @@ export class CameraRig {
       this.target.copy(position).addScaledVector(this.smoothed, -view.distance);
       if (this.framing) this.target.addScaledVector(this.left, this.framing.left);
       this.target.y += view.height;
-      camera.position.lerp(this.target, this.snap ? 1 : expDecay(12, dt));
-      const { x, z } = camera.position;
-      camera.position.y = Math.max(camera.position.y, this.heightAt(x, z) + 0.4,
+      this.chasePosition.lerp(this.target, this.snap ? 1 : expDecay(12, dt));
+      const { x, z } = this.chasePosition;
+      this.chasePosition.y = Math.max(this.chasePosition.y, this.heightAt(x, z) + 0.4,
         (this.track.height(x, z) ?? -Infinity) + 0.4);
+      camera.position.copy(this.chasePosition);
       this.target.copy(position).addScaledVector(this.smoothed, view.lookAhead);
       if (this.framing) this.target.addScaledVector(this.left, this.framing.lookLeft);
       this.target.y += view.lookHeight;
       camera.lookAt(this.target);
+      this.impactAmplitude = Math.max(
+        this.impactAmplitude * Math.exp(-8 * dt), .12 * clamp(lastImpact / 8000, 0, 1),
+      );
+      if (!reducedMotion) {
+        const amplitude = .015 * clamp((speed - 120) / 180, 0, 1) + this.impactAmplitude;
+        const time = this.elapsed * 9;
+        const localX = this.offsetAxis.set(1, 0, 0).applyQuaternion(camera.quaternion);
+        camera.position.addScaledVector(localX, amplitude * valueNoise(time, 0, 1));
+        const localY = this.offsetAxis.set(0, 1, 0).applyQuaternion(camera.quaternion);
+        camera.position.addScaledVector(localY, amplitude * valueNoise(time, 5, 1));
+      }
       fov = view.fov + view.speedFov * clamp(speed / 300, 0, 1);
       if (!this.snap) fov = lerp(camera.fov, fov, expDecay(4, dt));
     }

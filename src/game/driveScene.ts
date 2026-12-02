@@ -207,7 +207,7 @@ export class DriveScene {
       this.ghostView?.update(ghost ?? null,this.car.carRoot.position);
     }
     if (!this.frozen || !this.race) {
-      this.camera.update(dt, this.car, this.vehicle);
+      this.camera.update(dt, this.car, this.vehicle, this.world.lastImpact, this.reduced.matches);
       this.level.environment.update(this.car.carRoot.position, this.display.camera.position);
       this.level.water?.update(dt);
     }

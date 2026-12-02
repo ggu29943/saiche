@@ -19,8 +19,11 @@ import { InputManager } from './input/inputManager';
 import { TouchOverlay } from './ui/touchOverlay';
 import { RotateScreen } from './ui/screens/rotate';
 import { AudioEngine } from './audio/audioEngine';
+import { h } from './ui/dom';
+import { S } from './ui/strings';
 
 type TrackId = Track['data']['id'];
+type DriveSelection = { cfg: CarConfig; paintIndex: number; demo?: DemoDrive };
 const menuDrives: Record<TrackId, { cfg: CarConfig; paintIndex: number; demo: DemoDrive }> = {
   // 规格未指定：在能看到海湾和山坡的路段开始演示行驶。
   coast: { cfg: CARS.coupe, paintIndex: 0,
@@ -47,12 +50,15 @@ export class App {
   private menu?: Menu;
   private raceLoading?: Promise<void>;
   private requestedBackdrop?: TrackId;
+  private trackRequest?: { trackId: TrackId; selection?: DriveSelection };
   private demo = false;
   private showroom?: Showroom;
   private readonly selection: Selection = { carId: 'hatch', trackId: 'valley' };
   private readonly input = new InputManager();
   private readonly touch = new TouchOverlay(this.input.touch, this.input.activateTouch);
   private readonly rotate = new RotateScreen();
+  private readonly graphicsStatus = h('div', { class: 'graphics-status', role: 'status', hidden: true }, [S.graphics.restoring]);
+  private graphicsEpoch = 0;
   private readonly audio = new AudioEngine();
   private readonly stats?: StatsPanel;
   private readonly intervals: number[] = [];
@@ -62,8 +68,8 @@ export class App {
   private fps = 0;
   constructor(readonly game: HTMLElement, private readonly ui: HTMLElement) {
     this.input.setEnabled(false);
-    this.ui.append(this.touch.element, this.rotate.element);
-    this.syncTouchUi();
+    this.ui.append(this.touch.element, this.rotate.element, this.graphicsStatus);
+    this.syncPresentation();
     const saved = settings.load();
     this.audio.setVolume(saved.volume);
     const params = new URLSearchParams(location.search);
@@ -93,7 +99,7 @@ export class App {
       }
       defaultCamera = next.camera;
     });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) this.pauseRace(); });
+    document.addEventListener('visibilitychange', this.visibilityChanged);
     if (params.get('stats') === '1') this.stats = new StatsPanel(ui);
     const debug: DebugApi = {
       state: () => ({
@@ -119,8 +125,8 @@ export class App {
       skipCountdown: () => { if (this.menu?.id === 'countdown') this.drive?.race?.go(); },
     };
     window.__apex = debug;
-    window.addEventListener('resize', this.syncTouchUi);
-    window.addEventListener('touchstart', this.syncTouchUi, { passive: true });
+    window.addEventListener('resize', this.syncPresentation);
+    window.addEventListener('touchstart', this.syncPresentation, { passive: true });
     this.previous = performance.now();
     requestAnimationFrame(this.frame);
   }
@@ -128,18 +134,103 @@ export class App {
     return new Menu(this.ui, this.changeMenu, this.selection, () => this.showroom, () => this.drive, this.input, this.audio);
   }
 
-  private syncTouchUi = () => {
+  private syncPresentation = () => {
     const available = this.input.touchAvailable;
     const portrait = available && innerHeight > innerWidth;
+    const blocked = portrait || !this.graphicsStatus.hidden || document.visibilityState === 'hidden';
     const driving = this.menu?.id === 'racing' || (!this.menu && this.drive && !this.demo);
     this.ui.toggleAttribute('data-touch', available);
-    this.menu?.setBlocked(portrait);
+    this.menu?.setBlocked(blocked);
     this.rotate.setVisible(portrait);
     if (portrait) this.pauseRace();
-    this.drive?.setOrientationBlocked(portrait);
-    this.touch.setVisible(available && Boolean(driving) && !portrait);
-    return portrait;
+    this.drive?.setSuspended(blocked);
+    this.touch.setVisible(available && Boolean(driving) && !blocked);
+    return blocked;
   };
+
+  private syncAudioPause() {
+    const id = this.menu?.id, drive = this.drive;
+    const racePaused = id === 'paused' || (id !== 'results' && drive?.race && drive.frozen);
+    this.audio.setPaused(Boolean(racePaused) || !this.rotate.element.hidden ||
+      !this.graphicsStatus.hidden || document.visibilityState === 'hidden');
+  }
+
+  private visibilityChanged = () => {
+    this.previous = performance.now();
+    this.previousRender = undefined;
+    if (document.visibilityState === 'hidden') this.pauseRace();
+    this.syncPresentation();
+    this.syncAudioPause();
+  };
+
+  private getDisplay(quality: Quality, automatic: boolean) {
+    if (!this.display) {
+      const display = new RaceRenderer(this.game, quality, automatic);
+      const canvas = display.renderer.domElement;
+      canvas.addEventListener('webglcontextlost', this.contextLost);
+      canvas.addEventListener('webglcontextrestored', this.contextRestored);
+      this.display = display;
+    }
+    return this.display;
+  }
+
+  private contextLost = (event: Event) => {
+    event.preventDefault();
+    this.graphicsEpoch++;
+    this.display?.invalidateContext();
+    this.graphicsStatus.textContent = S.graphics.restoring;
+    this.graphicsStatus.hidden = false;
+    window.clearTimeout(this.cycleTimer);
+    this.reported = false;
+    if (this.drive?.race && this.menu?.id !== 'results') {
+      this.drive.setPaused(true);
+      void this.menu?.show('paused');
+    }
+    this.syncPresentation();
+    this.syncAudioPause();
+  };
+
+  private contextRestored = () => {
+    const epoch = this.graphicsEpoch;
+    this.sceneQueue = this.sceneQueue.then(() => this.rebuildGraphics(epoch)).catch(error => {
+      if (epoch !== this.graphicsEpoch) return;
+      this.graphicsStatus.textContent = S.graphics.failed;
+      console.warn('[graphics] Could not rebuild the scene', error);
+    });
+  };
+
+  private async rebuildGraphics(epoch: number) {
+    const display = this.display;
+    if (!display || epoch !== this.graphicsEpoch || this.graphicsStatus.hidden) return;
+    const generation = this.generation, drive = this.drive, request = this.trackRequest;
+    const retryLoad = this.menu?.id === 'loading' && (!drive || this.demo);
+    if (drive && !retryLoad) {
+      const { track, world, vehicle } = drive;
+      const trackId = track.data.id;
+      // GPU-only resources such as the environment maps must be regenerated.
+      // The current practice session keeps its vehicle, lap timer and ghost.
+      const level = await buildRaceScene(trackId, vehicle.cfg.id, {
+        display, manager: new AssetManager(import.meta.env.BASE_URL + 'assets/'),
+        paint: drive.car.selectedPaint, demo: this.demo ? menuDrives[trackId].demo : undefined,
+        restore: { track, world },
+      }, display.quality);
+      if (epoch !== this.graphicsEpoch || generation !== this.generation) {
+        display.setScene();
+        level.dispose();
+        return;
+      }
+      drive.replaceLevel(level);
+    } else if (this.menu?.id === 'carSelect') {
+      this.unloadTrack();
+      await this.loadShowroom(generation);
+    } else if (request && !retryLoad) {
+      await this.loadTrack(request.trackId, generation, request.selection);
+    }
+    if (epoch !== this.graphicsEpoch) return;
+    this.graphicsStatus.hidden = true;
+    this.visibilityChanged();
+    if (retryLoad && this.menu?.id === 'loading') this.changeMenu('loading');
+  }
 
   private async startRace(trackId: TrackId, carId: CarConfig['id']) {
     this.selection.trackId=trackId; this.selection.carId=carId;
@@ -188,13 +279,13 @@ export class App {
   private changeMenu = (id: MenuId) => {
     if (id === 'paused' || id === 'results' || (id === 'settings' && this.drive?.race)) {
       if (id === 'results') this.audio.endRace();
-      this.audio.setPaused(id !== 'results');
+      this.syncAudioPause();
       return;
     }
-    this.audio.setPaused(!this.rotate.element.hidden);
     if (id === 'countdown') {
       if (this.drive) this.audio.startRace(this.drive.vehicle.cfg);
       this.drive?.startGrid(count => {
+        this.syncAudioPause();
         this.menu?.signal(count);
         this.menu?.countdown.update(count,0);
         if (count === 4 && this.menu?.id === 'countdown') {
@@ -207,9 +298,11 @@ export class App {
     if (id === 'racing') {
       if (this.drive?.frozen) this.drive.setPaused(false);
       this.menu?.countdown.update(4, this.drive?.race?.timer.raceTime ?? 0);
-      if (document.hidden) this.pauseRace();
+      if (this.syncPresentation()) this.pauseRace();
+      this.syncAudioPause();
       return;
     }
+    this.syncAudioPause();
     if (id === 'loading') {
       this.requestedBackdrop=undefined;
       const { trackId, carId } = this.selection;
@@ -218,31 +311,21 @@ export class App {
       const generation=this.generation+1;
       this.raceLoading=this.openTrack(trackId, { cfg: CARS[carId], paintIndex: settings.get().paint[carId] },progress).then(async () => {
         // The grid lights start once the player can see the track, including on a cold GPU.
-        while (generation===this.generation && this.drive && !this.display?.renderer.domElement.dataset.ready) {
+        while (generation===this.generation && this.drive && !this.demo && !this.display?.renderer.domElement.dataset.ready) {
           await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
         }
-        if (generation===this.generation && this.menu?.id === 'loading' && this.drive) return this.menu.show('countdown');
+        if (generation===this.generation && this.menu?.id === 'loading' && this.drive && !this.demo) return this.menu.show('countdown');
       });
       return;
     }
     if (id === 'carSelect' || id === 'trackSelect') {
       this.requestedBackdrop = undefined;
+      this.trackRequest = undefined;
       const generation = ++this.generation;
       this.sceneQueue = this.sceneQueue.then(async () => {
         if (generation !== this.generation) return;
         this.unloadTrack();
-        if (id !== 'carSelect') return;
-        const display = this.display ??= new RaceRenderer(this.game, this.targetQuality(), false);
-        const room = new Showroom(display);
-        try {
-          await room.load(new AssetManager(import.meta.env.BASE_URL + 'assets/'));
-          if (generation !== this.generation) { room.dispose(); return; }
-          const car = this.selection.carId;
-          room.select(car, settings.get().paint[car]);
-          await display.prepareScene(room.scene);
-          if (generation !== this.generation) { room.dispose(); return; }
-          this.showroom = room;
-        } catch (error) { room.dispose(); throw error; }
+        if (id === 'carSelect') await this.loadShowroom(generation);
       }).catch(error => console.warn('[showroom]', error));
       return;
     }
@@ -252,7 +335,22 @@ export class App {
     void this.openTrack(trackId, menuDrives[trackId]);
   };
 
-  private openTrack(trackId: TrackId, selection?: { cfg: CarConfig; paintIndex: number; demo?: DemoDrive }, progress?: LoadProgress) {
+  private async loadShowroom(generation: number) {
+    const display = this.getDisplay(this.targetQuality(), false);
+    const room = new Showroom(display);
+    try {
+      await room.load(new AssetManager(import.meta.env.BASE_URL + 'assets/'));
+      if (generation !== this.generation) { room.dispose(); return; }
+      const car = this.selection.carId;
+      room.select(car, settings.get().paint[car]);
+      await display.prepareScene(room.scene);
+      if (generation !== this.generation) { room.dispose(); return; }
+      this.showroom = room;
+    } catch (error) { room.dispose(); throw error; }
+  }
+
+  private openTrack(trackId: TrackId, selection?: DriveSelection, progress?: LoadProgress) {
+    this.trackRequest = { trackId, selection };
     const generation = ++this.generation;
     this.sceneQueue = this.sceneQueue.then(async () => {
       if (this.generation === generation) await this.loadTrack(trackId, generation, selection, progress);
@@ -264,11 +362,11 @@ export class App {
     return this.sceneQueue;
   }
 
-  private async loadTrack(trackId: TrackId, generation: number, selection?: { cfg: CarConfig; paintIndex: number; demo?: DemoDrive },
+  private async loadTrack(trackId: TrackId, generation: number, selection?: DriveSelection,
     progress?: LoadProgress) {
     if (!selection?.demo || !this.demo) this.unloadTrack();
     const quality = this.targetQuality();
-    const display = this.display ??= new RaceRenderer(this.game, quality, !this.forced && settings.get().quality === 'auto');
+    const display = this.getDisplay(quality, !this.forced && settings.get().quality === 'auto');
     if (display.quality !== quality && !this.drive && !this.viewer) display.setQuality(quality);
     const assets = new AssetManager(import.meta.env.BASE_URL + 'assets/');
     if (selection) {
@@ -300,6 +398,7 @@ export class App {
     this.previousRender = undefined;
     this.intervals.length = 0;
     this.fps = 0;
+    this.syncPresentation();
   }
 
   private cycleTrack() {
@@ -319,21 +418,19 @@ export class App {
   private frame = (now: number) => {
     const dt = Math.max(0, now - this.previous);
     this.previous = now;
-    const portrait = this.syncTouchUi();
+    const blocked = this.syncPresentation();
     const display = this.display;
     const render = display?.renderer.info.render;
     const lastFrame = render?.frame;
-    if (portrait || !this.drive || this.drive.frozen || this.demo) this.input.poll();
-    if (!portrait) {
+    if (blocked || !this.drive || this.drive.frozen || this.demo) this.input.poll();
+    if (!blocked) {
       this.stepsSinceRender += this.drive?.draw(Math.min(dt / 1000, 0.1)) ?? 0;
       this.viewer?.draw(dt / 1000);
       this.showroom?.draw(Math.min(dt/1000,.1));
       this.menu?.draw(dt / 1000);
       if (!this.touch.element.hidden) this.touch.draw();
     }
-    const paused = portrait || this.menu?.id === 'paused' ||
-      (Boolean(this.drive?.race) && this.drive!.frozen && this.menu?.id !== 'results');
-    this.audio.setPaused(paused);
+    this.syncAudioPause();
     if (this.drive) {
       const { world, vehicle, race, throttleInput } = this.drive;
       if (race) this.audio.update(Math.min(dt / 1000, .1), vehicle, throttleInput, world.lastImpact);
@@ -351,7 +448,7 @@ export class App {
     } else if (!this.drive && !this.viewer) {
       this.stats?.update(0, display?.quality ?? 'medium', 0, 0, 0);
     }
-    this.cycleTrack();
+    if (!blocked) this.cycleTrack();
     requestAnimationFrame(this.frame);
   };
 

@@ -22,7 +22,6 @@ export type DriveOverride = Pick<DriveInput, 'steer' | 'throttle' | 'brake' | 'h
 export class DriveScene {
   readonly vehicle: Vehicle;
   readonly world: PhysicsWorld;
-  readonly camera: CameraRig;
   private readonly input?: InputManager;
   private smoothing = new InputSmoothing();
   private readonly shifts: (-1 | 1)[] = [];
@@ -30,7 +29,7 @@ export class DriveScene {
   progressS: number;
   lapInvalid = false;
   frozen = false;
-  private uprightScreen = false;
+  private suspended = false;
   onPause?: () => void;
   race?: RaceController;
   ghostView?: GhostView;
@@ -45,14 +44,13 @@ export class DriveScene {
   private nextResetStep = 0;
 
   readonly track: Track;
-  readonly car: CarView;
+  get car(): CarView { return this.level.carView; }
+  get camera(): CameraRig { return this.level.cameraRig; }
 
-  constructor(readonly display: RaceRenderer, readonly level: RaceScene, input: InputManager, private readonly demo?: DemoDrive) {
+  constructor(readonly display: RaceRenderer, private level: RaceScene, input: InputManager, private readonly demo?: DemoDrive) {
     this.track = level.track;
-    this.car = level.carView;
     this.vehicle = level.vehicle;
     this.world = level.world;
-    this.camera = level.cameraRig;
     this.progressS = demo?.spawnS ?? this.track.data.startS - this.track.data.spawnBehindStart;
     if (demo) {
       // 规格未指定：先让演示车在取景路段起步，加载完成时已在行驶。
@@ -94,14 +92,14 @@ export class DriveScene {
     this.clearInput();
   }
 
-  setOrientationBlocked(blocked: boolean) {
-    if (this.uprightScreen === blocked) return;
-    this.uprightScreen = blocked;
+  setSuspended(suspended: boolean) {
+    if (this.suspended === suspended) return;
+    this.suspended = suspended;
     this.clearInput();
   }
 
   private clearInput() {
-    this.input?.setEnabled(!this.frozen && !this.uprightScreen);
+    this.input?.setEnabled(!this.frozen && !this.suspended);
     this.smoothing = new InputSmoothing();
     this.shifts.length = 0;
     this.pendingSteps = 0;
@@ -111,6 +109,21 @@ export class DriveScene {
   setQuality(quality: RaceRenderer['quality']) {
     this.level.setQuality(quality);
     this.display.setQuality(quality);
+  }
+
+  replaceLevel(level: RaceScene) {
+    const camera = this.camera.mode;
+    this.ghostView?.dispose();
+    this.level.dispose();
+    this.level = level;
+    this.camera.mode = camera;
+    this.car.update(this.world.interpolated(), this.vehicle.wheels, this.world.accumulator / PHYSICS_DT, this.brake);
+    this.camera.update(0, this.car, this.vehicle, 0, this.reduced.matches);
+    this.level.environment.update(this.car.carRoot.position, this.display.camera.position);
+    if (this.race) {
+      this.ghostView = new GhostView(this.car);
+      this.level.scene.add(this.ghostView.root);
+    }
   }
 
   dispose() {
@@ -172,11 +185,11 @@ export class DriveScene {
     const now = performance.now();
     const dt = (now - this.physicsTime) / 1000;
     this.physicsTime = now;
-    return document.hidden ? 0 : this.advance(dt);
+    return document.visibilityState === 'hidden' ? 0 : this.advance(dt);
   }
 
   private advance(dt: number) {
-    if (this.frozen || this.uprightScreen) return 0;
+    if (this.frozen || this.suspended) return 0;
     if (this.input) {
       this.input.poll();
       for (const event of this.input.consumeEvents()) {

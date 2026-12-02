@@ -34,6 +34,7 @@ export const S = {
   },
   touch: { start: '轻触开始', throttle: '油门', brake: '刹车', handbrake: '手刹', pause: '暂停', camera: '切换视角', reset: '重置车辆' },
   rotate: '请将设备横过来',
+  graphics: { restoring: '图形已重置，正在恢复…', failed: '图形恢复失败，请重新加载页面。' },
   empty: '—',
 } as const;
 

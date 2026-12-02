@@ -165,13 +165,15 @@ test('pauses on visibility loss, returns from settings, and reuses the grid for 
   await page.keyboard.press('r');
   await page.waitForFunction(() => window.__apex.state().lapInvalid);
   await page.evaluate(() => {
-    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
-    document.dispatchEvent(new Event('visibilitychange'));
-    Reflect.deleteProperty(document, 'hidden');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
   });
   await screen(page, 'paused');
   const paused = await page.evaluate(() => window.__apex.state());
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, 'visibilityState');
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await screen(page, 'settings');
   await page.keyboard.press('Escape');
@@ -200,4 +202,93 @@ test('pauses on visibility loss, returns from settings, and reuses the grid for 
   }
   expect(assetRequests).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test('rebuilds the race after WebGL restoration and keeps the current session paused', async ({ page }) => {
+  const errors = browserErrors(page);
+  await page.addInitScript(() => {
+    const Context = AudioContext;
+    window.AudioContext = class extends Context {
+      constructor(options?: AudioContextOptions) {
+        super(options);
+        const reflect = () => { document.documentElement.dataset.testAudioState = this.state; };
+        reflect();
+        this.addEventListener('statechange', reflect);
+      }
+    };
+  });
+  await page.goto('/?q=low');
+  await screen(page, 'title');
+  await page.keyboard.press('Enter');
+  await screen(page, 'mainMenu');
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-test-audio-state', 'running');
+  await page.evaluate(async () => {
+    await window.__apex.startRace('coast', 'rally');
+    window.__apex.skipCountdown();
+  });
+  await screen(page, 'racing');
+  const canvas = page.locator('#game canvas');
+  await expect(canvas).toHaveAttribute('data-ready', 'true', { timeout: 30000 });
+  await page.evaluate(() => {
+    window.__apex.setPaint(1);
+    window.__apex.setInputOverride({ steer: 0, throttle: 1, brake: 0, handbrake: 0 });
+  });
+  await page.waitForFunction(() => window.__apex.state().speedKmh > 15);
+
+  const extension = await page.evaluateHandle(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#game canvas')!;
+    const ext = canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context');
+    if (!ext) throw new Error('WEBGL_lose_context is unavailable');
+    canvas.addEventListener('webglcontextlost', event => {
+      canvas.dataset.lossHandled = String(event.defaultPrevented);
+    }, { once: true });
+    ext.loseContext();
+    return ext;
+  });
+  const restoring = page.getByText('图形已重置，正在恢复…');
+  await expect(restoring).toBeVisible();
+  await expect(canvas).toHaveAttribute('data-loss-handled', 'true');
+  await screen(page, 'paused');
+  await expect(html).toHaveAttribute('data-test-audio-state', 'suspended');
+  const paused = await page.evaluate(() => window.__apex.state());
+  expect(paused).toMatchObject({ trackId: 'coast', carId: 'rally', carModel: 'glb', paint: 1 });
+
+  await extension.evaluate(ext => ext.restoreContext());
+  await expect(restoring).toBeHidden({ timeout: 30000 });
+  await expect(canvas).toHaveAttribute('data-ready', 'true', { timeout: 30000 });
+  expect(await page.evaluate(() => window.__apex.state())).toMatchObject({
+    screen: 'paused', trackId: paused.trackId, carId: paused.carId, paint: paused.paint,
+    pos: paused.pos, gear: paused.gear, lapTimeMs: paused.lapTimeMs, lap: paused.lap,
+  });
+  await expect(html).toHaveAttribute('data-test-audio-state', 'suspended');
+  await page.getByRole('button', { name: '继续', exact: true }).click();
+  await screen(page, 'racing');
+  await expect(html).toHaveAttribute('data-test-audio-state', 'running');
+  await page.waitForFunction(time => window.__apex.state().lapTimeMs > time, paused.lapTimeMs);
+  expect(errors).toEqual([]);
+});
+
+test('a failed transition releases the menu queue and the next action works', async ({ page }) => {
+  await page.goto('/?q=low');
+  await screen(page, 'title');
+  await page.keyboard.press('Enter');
+  await screen(page, 'mainMenu');
+  await page.locator('.menu-layer').evaluate(layer => {
+    const getAnimations = layer.getAnimations;
+    layer.getAnimations = () => {
+      layer.getAnimations = getAnimations;
+      throw new Error('Simulated transition failure');
+    };
+  });
+  const failure = page.waitForEvent('console', {
+    predicate: message => message.type() === 'error' && message.text().includes('Simulated transition failure'),
+  });
+  const settings = page.getByRole('button', { name: '设置', exact: true });
+  await settings.click();
+  await failure;
+  await expect(settings).toBeVisible();
+  await settings.click();
+  await screen(page, 'settings');
+  await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeVisible();
 });

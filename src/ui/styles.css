@@ -24,6 +24,12 @@ html, body { margin: 0; height: 100%; background: #07090C; color: var(--text); f
 #game { position: fixed; inset: 0; }
 #ui { position: fixed; inset: 0; pointer-events: none; }
 #ui > * { pointer-events: auto; }
+#ui > .graphics-status {
+  position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 24px;
+  background: var(--scrim); backdrop-filter: blur(6px);
+  text-align: center; font: 700 19px/1.4 var(--font);
+}
+#ui > .graphics-status[hidden] { display: none; }
 .ui-motion-defs { display: block; position: absolute; pointer-events: none; }
 .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
 .unskew { transform: skewX(10deg); }

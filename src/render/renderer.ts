@@ -64,6 +64,7 @@ export class RaceRenderer {
   }
 
   prepareScene(scene: THREE.Scene, menu: boolean | 'race' = false) {
+    if (this.renderer.getContext().isContextLost()) throw new Error('WebGL context is lost');
     this.setScene(scene, menu);
     const previous = this.renderer.getRenderTarget();
     // Compile the same linear HDR shaders used by RenderPass on the first frame.
@@ -77,9 +78,17 @@ export class RaceRenderer {
 
   setLaunchRush(strength: number) { this.composer?.setLaunchRush(strength); }
 
+  invalidateContext() {
+    // A fence from the lost context cannot be polled after restoration.
+    this.inFlight = null;
+    this.nextSoftwareFrame = 0;
+    delete this.renderer.domElement.dataset.ready;
+  }
+
   draw(dt: number) {
     if (!this.composer) return;
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (gl.isContextLost()) return;
     const canvas = this.renderer.domElement;
     if (this.inFlight) {
       const status = gl.clientWaitSync(this.inFlight, 0, 0);

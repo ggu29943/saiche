@@ -65,7 +65,9 @@ export class Menu {
         },
         unmount: () => { this.countdown.unmount(); this.hud?.element.remove(); this.hud=undefined; },
       },
-      paused: new PauseScreen(race, id => { void this.show(id); }),
+      paused: new PauseScreen(race, id => {
+        void this.show(id === 'racing' && race()?.phase === 'countdown' ? 'countdown' : id);
+      }),
       results: new ResultsScreen(race, id => { void this.show(id); }),
       settings: new SettingsScreen(() => { void this.show(this.settingsReturn); }),
       help: this.help,
@@ -120,7 +122,7 @@ export class Menu {
   signal(count: number) { this.audio.play(count === 4 ? 'beepHigh' : 'beepLow'); }
 
   show(id: MenuId) {
-    this.changes = this.changes.then(() => this.switchScreen(id));
+    this.changes = this.changes.then(() => this.switchScreen(id)).catch(err => console.error(err));
     return this.changes;
   }
 
@@ -128,30 +130,38 @@ export class Menu {
     if (this.id === id) return;
     this.transitioning = true;
     const previous = this.active;
-    if (id === 'settings') this.settingsReturn = previous?.screen.id === 'paused' ? 'paused' : 'mainMenu';
-    if (previous) {
-      previous.layer.inert = true;
-      if (!document.hidden && !(id === 'racing' && previous.screen.id === 'countdown')) {
-        previous.layer.classList.remove('screen-enter');
-        previous.layer.classList.add('screen-exit');
-        this.audio.swoosh();
-        await Promise.all(previous.layer.getAnimations().map(animation => animation.finished.catch(() => {})));
+    try {
+      if (id === 'settings') this.settingsReturn = previous?.screen.id === 'paused' ? 'paused' : 'mainMenu';
+      if (previous) {
+        previous.layer.inert = true;
+        if (document.visibilityState !== 'hidden' && !(id === 'racing' && previous.screen.id === 'countdown')) {
+          previous.layer.classList.remove('screen-enter');
+          previous.layer.classList.add('screen-exit');
+          this.audio.swoosh();
+          await Promise.all(previous.layer.getAnimations().map(animation => animation.finished.catch(() => {})));
+        }
+        previous.screen.unmount();
+        previous.layer.remove();
+        this.active = undefined;
       }
-      previous.screen.unmount();
-      previous.layer.remove();
-      this.active = undefined;
+      if (!this.shell.isConnected) this.root.prepend(this.shell);
+      this.shell.classList.toggle('is-selection', id === 'carSelect' || id === 'trackSelect' || id === 'loading');
+      this.shell.classList.toggle('is-live', id === 'countdown' || id === 'racing');
+      this.shell.classList.toggle('is-dialog', id === 'settings' || id === 'help');
+      this.shell.classList.toggle('is-race-dialog', id === 'paused' || id === 'results' || (id === 'settings' && this.settingsReturn === 'paused'));
+      const layer = h('div', { class: id === 'racing' ? 'menu-layer' : 'menu-layer screen-enter' });
+      const screen = this.screens[id];
+      this.shell.append(layer);
+      try { screen.mount(layer); }
+      catch (error) { layer.remove(); throw error; }
+      this.active = { screen, layer };
+      this.change(id);
+    } finally {
+      if (previous && this.active === previous) {
+        previous.layer.classList.remove('screen-exit');
+        previous.layer.inert = false;
+      }
+      this.transitioning = false;
     }
-    if (!this.shell.isConnected) this.root.prepend(this.shell);
-    this.shell.classList.toggle('is-selection', id === 'carSelect' || id === 'trackSelect' || id === 'loading');
-    this.shell.classList.toggle('is-live', id === 'countdown' || id==='racing');
-    this.shell.classList.toggle('is-dialog', id === 'settings' || id === 'help');
-    this.shell.classList.toggle('is-race-dialog', id === 'paused' || id === 'results' || (id === 'settings' && this.settingsReturn === 'paused'));
-    const layer = h('div', { class: id==='racing' ? 'menu-layer' : 'menu-layer screen-enter' });
-    const screen = this.screens[id];
-    this.shell.append(layer);
-    this.active = { screen, layer };
-    screen.mount(layer);
-    this.transitioning = false;
-    this.change(id);
   }
 }

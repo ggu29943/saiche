@@ -48,6 +48,7 @@ export class Menu {
     this.screens = {
       title: new Title(() => {
         this.audio.unlock();
+        this.audio.play('confirm');
         void this.show('mainMenu');
       }),
       mainMenu: new MainMenu(id => { void this.show(id === 'drive' ? 'carSelect' : id); }),
@@ -80,6 +81,14 @@ export class Menu {
     }, window, () => !this.shell.inert && !this.transitioning && Boolean(this.active?.screen.onAction));
     root.addEventListener('pointerup', this.audio.resumeFromGesture);
     window.addEventListener('keydown', this.audio.resumeFromGesture);
+    this.shell.addEventListener('click', event => {
+      if (!event.isTrusted || this.transitioning || !(event.target instanceof Element)) return;
+      const button = event.target.closest('button');
+      if (!button || button.classList.contains('title-start')) return;
+      if (button.matches('.dialog-back, .select-back')) this.audio.play('back');
+      else if (button.matches('.select-arrow, .swatch, .segment')) this.audio.play('move');
+      else this.audio.play('confirm');
+    });
     window.addEventListener('resize', this.resize);
     this.resize();
   }

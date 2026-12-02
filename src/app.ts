@@ -334,7 +334,11 @@ export class App {
     const paused = portrait || this.menu?.id === 'paused' ||
       (Boolean(this.drive?.race) && this.drive!.frozen && this.menu?.id !== 'results');
     this.audio.setPaused(paused);
-    if (this.drive?.race) this.audio.update(Math.min(dt / 1000, .1), this.drive.vehicle, this.drive.throttleInput);
+    if (this.drive) {
+      const { world, vehicle, race, throttleInput } = this.drive;
+      if (race) this.audio.update(Math.min(dt / 1000, .1), vehicle, throttleInput, world.lastImpact);
+      world.lastImpact = 0;
+    }
     if (this.drive?.race && (this.menu?.id==='racing' || this.menu?.id==='countdown')) {
       this.menu.countdown.update(this.drive.race.lights,this.drive.race.timer.raceTime);
     }

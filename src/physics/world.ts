@@ -10,7 +10,7 @@ interface Pose { pos: V3; q: Q }
 export class PhysicsWorld {
   prev: Pose;
   accumulator = 0;
-  lastImpact = 0;
+  lastImpact = 0; // Maximum since the last frame; cleared after audio and camera read it.
 
   constructor(readonly vehicle: Vehicle,
     readonly resolveCollisions?: (vehicle: Vehicle) => { impact: number },
@@ -20,7 +20,6 @@ export class PhysicsWorld {
   }
 
   advance(frameDt: number, getInput: () => DriveInput, afterStep: (dt: number) => void): number {
-    this.lastImpact = 0;
     this.accumulator += Math.min(frameDt, 0.1);
     let steps = 0;
     while (this.accumulator >= PHYSICS_DT && steps < MAX_STEPS_PER_FRAME) {

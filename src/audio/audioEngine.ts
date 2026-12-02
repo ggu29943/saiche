@@ -5,15 +5,7 @@ import type { CarConfig } from '@/physics/types';
 import type { Vehicle } from '@/physics/vehicle';
 import { SynthEngine, whiteNoise, type EngineSource } from './synthEngine';
 import { loadEngineRecordings, SampledEngine, type EngineRecording } from './engineSound';
-
-type UiSound = 'move' | 'confirm' | 'back' | 'beepLow' | 'beepHigh';
-const sounds = {
-  beepLow: { notes: [660], length: .18, gain: .25 },
-  beepHigh: { notes: [1320], length: .40, gain: .25 },
-  move: { notes: [880], length: .03, gain: .15 },
-  confirm: { notes: [660, 990], length: .04, gain: .2 },
-  back: { notes: [990, 660], length: .04, gain: .2 },
-};
+import { loadEffectRecordings, RaceEffects, playUiSound, type EffectRecordings, type UiSound } from './sfx';
 
 export function engineLoad(current: number, throttle: number, tcsScale: number, limiterCut: boolean, dt: number) {
   const target = limiterCut ? 0 : throttle * tcsScale;
@@ -31,6 +23,9 @@ export class AudioEngine {
   private paused = false;
   private car?: CarConfig;
   private voice?: EngineSource;
+  private effects?: RaceEffects;
+  private pendingEffects?: Promise<EffectRecordings>;
+  private effectRecordings?: EffectRecordings;
   private load = 0;
   private rpm = 0;
   private shiftGain = 1;
@@ -90,6 +85,8 @@ export class AudioEngine {
   endRace() {
     this.voice?.stop();
     this.voice = undefined;
+    this.effects?.stop();
+    this.effects = undefined;
     this.car = undefined;
     this.load = 0;
     this.shiftGain = 1;
@@ -98,6 +95,10 @@ export class AudioEngine {
 
   prepareRace(id: CarConfig['id']) {
     if (!this.graph) return;
+    this.pendingEffects ??= loadEffectRecordings(this.graph.context, this.assets).then(recordings => {
+      this.effectRecordings = recordings;
+      return recordings;
+    });
     const cached = this.recordings.get(id);
     if (cached) return cached;
     const entry = {
@@ -113,8 +114,12 @@ export class AudioEngine {
 
   private startVoice() {
     if (!this.graph || !this.car) return;
-    const { context, engine } = this.graph;
+    const { context, engine, fx } = this.graph;
     const id = this.car.id, prepared = this.prepareRace(id);
+    const effects = this.effects = new RaceEffects(context, fx, this.effectRecordings);
+    if (!this.effectRecordings) void this.pendingEffects?.then(recordings => {
+      if (this.effects === effects) effects.useRecordings(recordings);
+    });
     if (prepared?.ready) {
       this.voice = new SampledEngine(context, engine, prepared.ready, this.rpm, this.load);
       return;
@@ -128,11 +133,12 @@ export class AudioEngine {
     });
   }
 
-  update(dt: number, vehicle: Vehicle, throttle: number) {
+  update(dt: number, vehicle: Vehicle, throttle: number, lastImpact: number) {
     if (!this.graph || !this.voice || this.paused) return;
     this.load = engineLoad(this.load, throttle, vehicle.tcsScale, vehicle.limiterCut, dt);
     this.rpm = vehicle.rpm;
     this.voice.update(this.rpm, this.load);
+    this.effects?.update(vehicle, lastImpact);
     const shiftGain = vehicle.shiftTimer > 0 ? .7 : 1;
     if (shiftGain !== this.shiftGain) {
       this.shiftGain = shiftGain;
@@ -156,16 +162,6 @@ export class AudioEngine {
 
   play(sound: UiSound) {
     if (!this.graph || this.paused) return;
-    const { context, ui } = this.graph, { notes, length, gain } = sounds[sound];
-    notes.forEach((note, i) => {
-      const start = context.currentTime + i * length, end = start + length;
-      const tone = new OscillatorNode(context, { frequency: note }), envelope = new GainNode(context, { gain: 0 });
-      const beep = sound === 'beepLow' || sound === 'beepHigh';
-      envelope.gain.setTargetAtTime(gain, start, (beep ? .005 : .004) / 3);
-      envelope.gain.setTargetAtTime(0, start + (beep ? .005 : length * .7), beep ? .04 : .004);
-      tone.connect(envelope).connect(ui);
-      tone.start(start);
-      tone.stop(end);
-    });
+    playUiSound(this.graph.context, this.graph.ui, sound);
   }
 }

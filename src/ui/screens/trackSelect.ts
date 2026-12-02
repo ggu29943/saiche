@@ -40,7 +40,8 @@ export class TrackSelect implements Screen {
         h('h2',{},[S.track.bests]),h('dl',{class:'track-records'},records)]),
       ...arrows(d=>this.change(d)),h('footer',{class:'select-footer'},[
         h('div',{class:'select-pages'},TRACK_IDS.map(trackId=>h('i',{class:trackId===id?'selected':''}))),
-        keyHint('← →',text.track),keyHint('Esc',menuStrings.back)]),button(text.confirm,this.next,'select-confirm'));
+        keyHint('← →',text.track),keyHint('Esc',menuStrings.back)]),button(S.settings.back,this.back,'select-back'),
+      button(text.confirm,this.next,'select-confirm'));
   }
   private change(dir: -1 | 1) {
     this.selection.trackId=TRACK_IDS[pmod(TRACK_IDS.indexOf(this.selection.trackId)+dir,TRACK_IDS.length)]; this.refresh();

@@ -79,13 +79,19 @@ export class Menu {
         else if (screen.id !== 'help') this.audio.play('move');
       }
       screen.onAction(action);
-    }, window, () => !this.transitioning && Boolean(this.active?.screen.onAction));
+    }, window, () => !this.shell.inert && !this.transitioning && Boolean(this.active?.screen.onAction));
     settings.onChange(value => this.audio.setVolume(value.volume));
     window.addEventListener('resize', this.resize);
     this.resize();
   }
 
   get id() { return this.active?.screen.id; }
+
+  setBlocked(blocked: boolean) {
+    if (this.shell.inert === blocked) return;
+    this.shell.inert = blocked;
+    if (!blocked) this.active?.layer.querySelector<HTMLElement>('.is-focused')?.focus({ preventScroll: true });
+  }
 
   private resize = () => {
     const scale = Math.min(innerWidth / MENU_WIDTH, innerHeight / MENU_HEIGHT);

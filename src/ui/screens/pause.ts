@@ -35,7 +35,7 @@ export class PauseScreen implements Screen {
   }
 
   private resumeKey = (event: KeyboardEvent) => {
-    if (event.code === 'KeyP' && !this.root?.parentElement?.inert && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (event.code === 'KeyP' && !this.root?.closest('[inert]') && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       this.choose('racing');
     }

@@ -30,6 +30,7 @@ export class DriveScene {
   progressS: number;
   lapInvalid = false;
   frozen = false;
+  private uprightScreen = false;
   onPause?: () => void;
   race?: RaceController;
   ghostView?: GhostView;
@@ -89,7 +90,17 @@ export class DriveScene {
 
   setPaused(paused: boolean) {
     this.frozen = paused;
-    this.input?.setEnabled(!paused);
+    this.clearInput();
+  }
+
+  setOrientationBlocked(blocked: boolean) {
+    if (this.uprightScreen === blocked) return;
+    this.uprightScreen = blocked;
+    this.clearInput();
+  }
+
+  private clearInput() {
+    this.input?.setEnabled(!this.frozen && !this.uprightScreen);
     this.smoothing = new InputSmoothing();
     this.shifts.length = 0;
     this.pendingSteps = 0;
@@ -114,18 +125,21 @@ export class DriveScene {
       this.brake = controls.brake;
       return controls;
     }
+    const settings = get();
+    const touch = this.input!.activeDevice === 'touch';
+    const assists = touch && !settings.assists.autoGear ? { ...settings.assists, autoGear: true } : settings.assists;
     if (this.race?.phase === 'countdown') {
-      this.brake=0; return { ...startGridInput, assists:get().assists };
+      this.brake = 0;
+      return { ...startGridInput, assists };
     }
     const intent = this.input!.intent();
     const controls = this.override ?? this.smoothing.step(intent, PHYSICS_DT);
     this.brake = controls.brake;
-    const settings = get();
     return {
       ...controls,
       steer: this.override ? controls.steer : steeringAssist(controls.steer, this.vehicle, settings.steeringAssist[intent.device]),
-      shift: this.shifts.shift() ?? 0,
-      assists: settings.assists,
+      shift: touch ? 0 : this.shifts.shift() ?? 0,
+      assists,
     };
   };
 
@@ -160,7 +174,7 @@ export class DriveScene {
   }
 
   private advance(dt: number) {
-    if (this.frozen) return 0;
+    if (this.frozen || this.uprightScreen) return 0;
     if (this.input) {
       this.input.poll();
       for (const event of this.input.consumeEvents()) {

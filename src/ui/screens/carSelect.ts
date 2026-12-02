@@ -28,7 +28,8 @@ export class CarSelect implements Screen {
     drag.onlostpointercapture = () => this.showroom()?.drag(0,false);
     this.root = h('main',{class:'menu-stage car-select'},[stepBar(1),drag,this.info,...arrows(d => this.change(d)),
       h('footer',{class:'select-footer'},[this.pages,keyHint('← →',text.changeCar),keyHint('↑ ↓',text.changePaint),
-        keyHint('Esc',menuStrings.back)]),button(text.confirm,() => this.confirm(),'select-confirm')]);
+        keyHint('Esc',menuStrings.back)]),button(S.settings.back,this.back,'select-back'),
+      button(text.confirm,() => this.confirm(),'select-confirm')]);
     parent.append(this.root); this.refresh();
   }
 

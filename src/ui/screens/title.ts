@@ -20,7 +20,10 @@ export class Title implements Screen {
         h('p', { class: 'hero-name-en', lang: 'en' }, [S.titleEn]),
       ]),
       h('div', { class: 'hero-prompt' }, [
-        h('button', { class: 'tag title-start', type: 'button' }, [h('span', { class: 'unskew' }, [S.pressAnyKey])]),
+        h('button', { class: 'tag title-start', type: 'button' }, [
+          h('span', { class: 'unskew title-key-label' }, [S.pressAnyKey]),
+          h('span', { class: 'unskew title-touch-label' }, [S.touch.start]),
+        ]),
         h('span', { class: 'prompt-en', lang: 'en' }, [menuStrings.pressAnyKeyEn]),
       ]),
       h('span', { class: 'title-version num' }, ['v' + version]),
@@ -34,7 +37,7 @@ export class Title implements Screen {
   }
 
   private begin = () => {
-    if (this.leaving) return;
+    if (this.leaving || this.element?.closest('[inert]')) return;
     this.leaving = true;
     this.start();
   };
@@ -44,7 +47,7 @@ export class Title implements Screen {
   }
 
   private onKey = (event: KeyboardEvent) => {
-    if (event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+    if (this.element?.closest('[inert]') || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
         ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(event.key)) return;
     event.preventDefault();
     this.begin();

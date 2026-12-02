@@ -32,7 +32,7 @@ export const S = {
     touch: [['左半屏左右拖动', '转向'], ['右下「油门」', '油门'], ['右下「刹车」', '刹车 / 倒车'], ['「手刹」', '手刹'],
             ['右上按钮', '暂停 / 视角 / 重置']],
   },
-  touch: { throttle: '油门', brake: '刹车', handbrake: '手刹' },
+  touch: { start: '轻触开始', throttle: '油门', brake: '刹车', handbrake: '手刹', pause: '暂停', camera: '切换视角', reset: '重置车辆' },
   rotate: '请将设备横过来',
   empty: '—',
 } as const;

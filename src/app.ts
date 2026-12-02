@@ -16,6 +16,8 @@ import { Showroom } from './render/showroom';
 import type { Selection } from './ui/selection';
 import { StatsPanel } from './ui/statsPanel';
 import { InputManager } from './input/inputManager';
+import { TouchOverlay } from './ui/touchOverlay';
+import { RotateScreen } from './ui/screens/rotate';
 
 type TrackId = Track['data']['id'];
 const menuDrives: Record<TrackId, { cfg: CarConfig; paintIndex: number; demo: DemoDrive }> = {
@@ -48,6 +50,8 @@ export class App {
   private showroom?: Showroom;
   private readonly selection: Selection = { carId: 'hatch', trackId: 'valley' };
   private readonly input = new InputManager();
+  private readonly touch = new TouchOverlay(this.input.touch, this.input.activateTouch);
+  private readonly rotate = new RotateScreen();
   private readonly stats?: StatsPanel;
   private readonly intervals: number[] = [];
   private previous = performance.now();
@@ -56,6 +60,8 @@ export class App {
   private fps = 0;
   constructor(readonly game: HTMLElement, private readonly ui: HTMLElement) {
     this.input.setEnabled(false);
+    this.ui.append(this.touch.element, this.rotate.element);
+    this.syncTouchUi();
     const saved = settings.load();
     const params = new URLSearchParams(location.search);
     const track = params.get('track') === 'coast' ? TRACKS.coast : TRACKS.valley;
@@ -109,10 +115,25 @@ export class App {
       skipCountdown: () => { if (this.menu?.id === 'countdown') this.drive?.race?.go(); },
     };
     window.__apex = debug;
+    window.addEventListener('resize', this.syncTouchUi);
+    window.addEventListener('touchstart', this.syncTouchUi, { passive: true });
     this.previous = performance.now();
     requestAnimationFrame(this.frame);
   }
   private createMenu() { return new Menu(this.ui,this.changeMenu,this.selection,() => this.showroom,() => this.drive,this.input); }
+
+  private syncTouchUi = () => {
+    const available = this.input.touchAvailable;
+    const portrait = available && innerHeight > innerWidth;
+    const driving = this.menu?.id === 'racing' || (!this.menu && this.drive && !this.demo);
+    this.ui.toggleAttribute('data-touch', available);
+    this.menu?.setBlocked(portrait);
+    this.rotate.setVisible(portrait);
+    if (portrait) this.pauseRace();
+    this.drive?.setOrientationBlocked(portrait);
+    this.touch.setVisible(available && Boolean(driving) && !portrait);
+    return portrait;
+  };
 
   private async startRace(trackId: TrackId, carId: CarConfig['id']) {
     this.selection.trackId=trackId; this.selection.carId=carId;
@@ -288,14 +309,18 @@ export class App {
   private frame = (now: number) => {
     const dt = Math.max(0, now - this.previous);
     this.previous = now;
+    const portrait = this.syncTouchUi();
     const display = this.display;
     const render = display?.renderer.info.render;
     const lastFrame = render?.frame;
-    if (!this.drive || this.drive.frozen || this.demo) this.input.poll();
-    this.stepsSinceRender += this.drive?.draw(Math.min(dt / 1000, 0.1)) ?? 0;
-    this.viewer?.draw(dt / 1000);
-    this.showroom?.draw(Math.min(dt/1000,.1));
-    this.menu?.draw(dt / 1000);
+    if (portrait || !this.drive || this.drive.frozen || this.demo) this.input.poll();
+    if (!portrait) {
+      this.stepsSinceRender += this.drive?.draw(Math.min(dt / 1000, 0.1)) ?? 0;
+      this.viewer?.draw(dt / 1000);
+      this.showroom?.draw(Math.min(dt/1000,.1));
+      this.menu?.draw(dt / 1000);
+      if (!this.touch.element.hidden) this.touch.draw();
+    }
     if (this.drive?.race && (this.menu?.id==='racing' || this.menu?.id==='countdown')) {
       this.menu.countdown.update(this.drive.race.lights,this.drive.race.timer.raceTime);
     }

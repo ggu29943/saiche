@@ -1,9 +1,6 @@
 import { clamp, mix, smooth, v3 } from './geometry.mjs';
 
-// The original upper fascia still fixes the bonnet: its top edge places the
-// 70 mm roll, and with it the bonnet's front edge and crown. The painted face is
-// a separate profile: the original raked bumper, a parabolic sweep tangent to
-// it, and the roll from the point where the sweep reaches it.
+// The rolled lip is tangent to both the crowned bonnet and the stamped fascia.
 const radius = .07;
 const runout = .012;
 const bulge = .020;
@@ -15,13 +12,47 @@ function tangentZ(faceZ, slopeAt) {
   return z;
 }
 
+function bonnetLoft(height, front, glass, halfWidth) {
+  const length = front - glass.z, rise = glass.y - height;
+  const progress = z => (front-z)/length;
+  return {
+    slopeAt: z => (rise + 4*bulge*(1-2*progress(z)))/length,
+    heightAt(x,z) {
+      const t = progress(z);
+      return height + rise*t + 4*bulge*t*(1-t) - .038*(x/halfWidth)**2;
+    },
+  };
+}
+
+// Fit a new roll to an existing lamp mounting surface. At the contact point
+// the circle centre is one radius along the inward normal of the painted face.
+// Its other radius is normal to the bonnet. Iterate until the two centres agree.
+function rollOnFixedFace(datum, heightAt, slopeAt) {
+  let z = datum.z, h = datum.join.y;
+  for (let i = 0; i < 32; i++) {
+    const angle = Math.atan(slopeAt(z)), y = heightAt(z);
+    const circleY = y - radius*Math.cos(angle);
+    const lean = Math.atan(-datum.sweepSlope(h));
+    const joinY = circleY + radius*Math.sin(lean), joinZ = datum.sweep(joinY);
+    const centreZ = joinZ - radius*Math.cos(lean);
+    const nextZ = centreZ + radius*Math.sin(angle);
+    if (Math.max(Math.abs(h-joinY), Math.abs(z-nextZ)) < 1e-11) {
+      return { ...datum, z: nextZ, y, circleY, faceZ: centreZ + radius, lean,
+        topLean: Math.PI/2-angle, join: { y: joinY, z: joinZ } };
+    }
+    h = joinY;
+    z = nextZ;
+  }
+  throw new Error('Cannot fit the bonnet roll to the fixed lamp mounting surface');
+}
+
 export function createHood(base, frame) {
   const { noseZ, axle, beltLimit, bumperFloor, edgeHeight } = base;
   const halfWidth = base.bodyWidth / 2;
   const glass = frame.panePoint(true, 0, .060);
   const rise = glass.y - edgeHeight;
-  // The rally optics move rigidly. Lift their painted mounting surface with
-  // them, leaving the grille, its outer flange and the bumper shut line fixed.
+  // The rally lamp tooling includes the earlier 40 mm lift above the grille.
+  // Its hardpoints are defined on the original stamping.
   const lampLift = base.lampLift ?? 0;
   function liftAtHeight(u,y) {
     if (!lampLift) return 0;
@@ -39,20 +70,13 @@ export function createHood(base, frame) {
     const slope = (edge.z - below.z) / (edge.y - below.y);
     return { edge, slope, faceZ: edge.z + slope * runout / 2 };
   }
-  const front = tangentZ(mountingEdge(0).faceZ, z => (rise + 4*bulge)/(z-glass.z));
-  const length = front - glass.z;
-  const progress = z => (front-z)/length;
-  const slopeAt = z => (rise + 4*bulge*(1-2*progress(z)))/length;
-  const heightAt = (x,z) => {
-    const t = progress(z);
-    return edgeHeight + rise*t + 4*bulge*t*(1-t) - .038*(x/halfWidth)**2;
-  };
-  const columns = new Map();
-  function column(u) {
-    if (columns.has(u)) return columns.get(u);
+  const datumHeight = base.fasciaDatumHeight ?? edgeHeight;
+  const datumFront = tangentZ(mountingEdge(0).faceZ, z => (glass.y-datumHeight + 4*bulge)/(z-glass.z));
+  const datumLoft = bonnetLoft(datumHeight, datumFront, glass, halfWidth);
+  function stampedColumn(u) {
     const { edge, faceZ } = mountingEdge(u);
-    const z = tangentZ(faceZ,slopeAt), y = heightAt(edge.x,z);
-    const angle = Math.atan(slopeAt(z));
+    const z = tangentZ(faceZ,datumLoft.slopeAt), y = datumLoft.heightAt(edge.x,z);
+    const angle = Math.atan(datumLoft.slopeAt(z));
     const circleY = y - radius*Math.cos(angle);
     if (circleY <= edge.y + runout) throw new Error('Hood roll intersects the fascia at u=' + u);
     // 规格未指定：后掠从保险杠接缝高度开始，取与直面、圆弧都相切的抛物线。
@@ -80,10 +104,26 @@ export function createHood(base, frame) {
     }
     const lean = (lo + hi)/2, join = joinAt(lean);
     const bend = (base.rake - Math.tan(lean)) / (2*(join.y - startY));
-    const profile = h => {
-      if (h >= join.y) return cz + Math.sqrt(Math.max(0, radius*radius - (h-cy)**2));
-      return rakeZ(h) + (h > startY ? bend*(h - startY)**2 : 0);
-    };
+    const sweep = h => rakeZ(h) + (h > startY ? bend*(h-startY)**2 : 0);
+    const sweepSlope = h => -base.rake + 2*bend*Math.max(0,h-startY);
+    return { edge, z, y, circleY, faceZ, lean, topLean, join, sweep, sweepSlope };
+  }
+  const fixedFascia = datumHeight !== edgeHeight;
+  const front = fixedFascia ? rollOnFixedFace(stampedColumn(0), () => edgeHeight,
+    z => (rise + 4*bulge)/(z-glass.z)).z : datumFront;
+  const { heightAt, slopeAt } = bonnetLoft(edgeHeight,front,glass,halfWidth);
+  const columns = new Map();
+  function column(u) {
+    if (columns.has(u)) return columns.get(u);
+    const datum = stampedColumn(u);
+    const section = fixedFascia ? rollOnFixedFace(datum, z => heightAt(datum.edge.x,z), slopeAt) : datum;
+    const { join, faceZ, circleY } = section;
+    const crown = (base.faceCrown ?? 0) * (1-smooth(Math.abs(u)/.28));
+    function profile(h) {
+      if (h >= join.y) return faceZ-radius + Math.sqrt(Math.max(0, radius*radius - (h-circleY)**2));
+      // 规格未指定：金雕两灯之间的漆面向前鼓起 10 mm，在进气口上方和圆弧切点平滑收回。
+      return section.sweep(h) + crown*smooth((h-.485)/.105)*smooth((join.y-h)/.068);
+    }
     const q = Math.min(1,Math.abs(u)/beltLimit);
     const rearStation = base.beltZ(q,1);
     const oldRear = base.top(rearStation,u);
@@ -91,7 +131,7 @@ export function createHood(base, frame) {
     // painted A-pillar foot at the sides. Only the bonnet perimeter moves.
     const rear = Math.abs(u) < beltLimit
       ? frame.panePoint(true,Math.sign(u)*q,.060*(1-smooth((q-.78)/.22))) : oldRear;
-    const data = { edge, z, y, angle, circleY, faceZ, profile, lean, topLean, join,
+    const data = { ...section, profile, toolingJoinY: datum.join.y,
       rearStation, oldRear, rear, axleZ: base.top(axle,u).z };
     columns.set(u,data);
     return data;

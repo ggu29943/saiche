@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { clamp, mesh, mix, steps } from './geometry.mjs';
-import { coverScale, headlampDesign } from './fascias.mjs';
+import { coverScale, headlampDesign, skirtScale } from './fascias.mjs';
 
 // The painted front face: the bumper below the shut line, the upper fascia
 // with a real opening for each headlamp, and the sweep and roll into the
@@ -102,17 +102,9 @@ export function buildFrontFace(body, cfg, f, hood, m, faceUs) {
     return (y - f.sill)/(top - f.sill);
   }
   const originalLampY = (u,v) => hood.mounting(u,mountingFraction(u,v)).y;
-  const { head: outline, coverHeight } = headlampDesign(cfg.id);
+  const { head: outline, coverHeight, coverBounds, minRollGap } = headlampDesign(cfg.id);
   const dense = denseOutline(outline);
   const mid = [0, 1].map(k => outline.reduce((s, p) => s + p[k], 0) / outline.length);
-  // Measure the exposed lens. Its skirt is tucked behind the seal. The glass
-  // grows upwards while the top and bottom sealing margins keep their depth.
-  const lens = dense.map(([u,v]) => originalLampY(mix(mid[0],u,coverScale[0]),mix(mid[1],v,coverScale[1])));
-  const lensBottom = Math.min(...lens), lensHeight = Math.max(...lens) - lensBottom;
-  function lampToSkin(sign,u,v) {
-    const y = originalLampY(sign*u,v);
-    return [sign*u, y + (coverHeight-lensHeight)*clamp((y-lensBottom)/lensHeight)];
-  }
   // A near-metric plane for angles and spacing around each opening. Across the
   // face it measures arc length along the lamps' mid-height, which keeps the
   // paint ring evenly spaced where the face wraps round the corner. Upper-fascia
@@ -156,6 +148,25 @@ export function buildFrontFace(body, cfg, f, hood, m, faceUs) {
     while (along[j+1]<s) j++;
     const t = (s-along[j])/(along[j+1]-along[j]);
     rim.push(dense[j].map((v,i)=>mix(v,dense[(j+1)%dense.length][i],t)));
+  }
+  // Keep the sealing margins outside the exposed glass intact. Where the design
+  // specifies ground heights for the entire cover, measure its actual skirt.
+  function heights(points, [su, sv]) {
+    return points.map(([u,v]) => originalLampY(mix(mid[0],u,su),mix(mid[1],v,sv)));
+  }
+  const lens = heights(dense, coverScale);
+  const lensBottom = Math.min(...lens), lensHeight = Math.max(...lens) - lensBottom;
+  let lift = 0, growth;
+  if (coverBounds) {
+    const skirt = heights(rim, skirtScale);
+    lift = coverBounds[0] - Math.min(...skirt);
+    growth = coverBounds[1] - (Math.max(...skirt) + lift);
+  } else {
+    growth = coverHeight - lensHeight;
+  }
+  function lampToSkin(sign,u,v) {
+    const y = originalLampY(sign*u,v);
+    return [sign*u, y + lift + growth*clamp((y-lensBottom)/lensHeight)];
   }
   // The right-hand opening fixes the box; the left one mirrors it.
   const shape = dense.map(([u, v]) => plane(...lampToSkin(1, u, v)));
@@ -202,6 +213,9 @@ export function buildFrontFace(body, cfg, f, hood, m, faceUs) {
     const rect = [[arc(lo), v0 * scaleV], [arc(hi), v0 * scaleV], [arc(hi), v1 * scaleV], [arc(lo), v1 * scaleV]];
     const ring = rim.map(lamp=>{
       const edge = lampToSkin(sign, ...lamp), opening = plane(...edge), a = angle(opening);
+      if (minRollGap && hood.column(edge[0]).join.y - edge[1] < minRollGap) {
+        throw new Error(cfg.id + ' headlamp opening is too close to the bonnet roll');
+      }
       return { lamp, skin: edge, at: a, opening, box: rayExit(rect, centre, a)[2] };
     });
     ring.sort((p, q) => p.at - q.at);
@@ -236,7 +250,15 @@ export function buildFrontFace(body, cfg, f, hood, m, faceUs) {
       else { triangles.push([o, inner + (k + 1) % samples, n]); k++; }
     }
     surface(body, 'front_upper_fascia', m.paint, vertices, triangles);
-    openings.set(sign, { mid, ring: ring.map(({ lamp, skin: s }) => ({ lamp, skin: s })) });
+    // Start the optical meshes on the same tooling ray even when the bonnet
+    // moves. Changing the first vertex of a closed loop changes which lamp
+    // triangles survive compression.
+    const toolingV = ([u,y]) => (y-seam)/(hood.column(u).toolingJoinY-seam);
+    const centreV = toolingV(lampToSkin(sign,...mid));
+    const opticalRing = ring.map(({ lamp, skin }) => ({ lamp, skin,
+      angle: Math.atan2(toolingV(skin)-centreV, arc(skin[0])-centre[0]) }));
+    opticalRing.sort((a,b) => a.angle-b.angle);
+    openings.set(sign, { mid, ring: opticalRing });
   }
   return { openings, lampPoint: (sign, u, v) => skin(...lampToSkin(sign, u, v)), skinPoint: skin };
 }

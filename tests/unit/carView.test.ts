@@ -135,7 +135,7 @@ function expectRoundedOutline(splitter: Mesh, halfWidth: number, radius: number)
 
 const dimensions = [
   { id: 'hatch', length: 4.263189, width: 1.80, bumper: 1.743817, roof: 1.24, height: 1.44, hood: [1.178, 1.425], edge: .84, glass: .93790, exposure: .10 },
-  { id: 'rally', length: 4.658799, width: 1.84, bumper: 1.743239, roof: 1.26, height: 1.47, hood: [1.229, 1.238], edge: .89, glass: .98439, exposure: .10 },
+  { id: 'rally', length: 4.658799, width: 1.84, bumper: 1.743239, roof: 1.26, height: 1.47, hood: [1.219, 1.238], edge: .84, glass: .98439, exposure: .15 },
   { id: 'coupe', length: 4.443928, width: 1.87, bumper: 1.806020, roof: 1.22, height: 1.30, hood: [1.107, 1.150], edge: .73, glass: .87096, exposure: .15 },
 ] as const;
 
@@ -150,7 +150,7 @@ async function loadPackedCar(id: string) {
 // the closest points of the flange/splitter and main/upper grille pairs.
 test.each([
   { id: 'hatch', glassX: [.64323, .67873], base: .57145, height: .190, gaps: [[.50941, .18815, .010], [0, .51722, .030]] },
-  { id: 'coupe', glassX: [.51475, .80106], base: .44548, height: .150, gaps: [[.64365, .18539, .005]] },
+  { id: 'coupe', glassX: [.51475, .80106], base: .47129, height: .1773, gaps: [[.64365, .18539, .005]] },
   { id: 'rally', glassX: [.55604, .63302], base: .56127, height: .190, gaps: [[.44486, .22172, .010], [0, .49745, .030]] },
 ])('the packed $id exposes the taller lenses and leaves paint between the intake trims', async ({ id, glassX, base, height, gaps }) => {
   const { scene } = await loadPackedCar(id);
@@ -173,6 +173,22 @@ test.each([
     return (inside + outside) / 2;
   }
   const box = new Box3().setFromObject(glass, true);
+  if (id === 'coupe') {
+    expect(box.min.y).toBeCloseTo(.470, 4);
+    expect(box.max.y).toBeCloseTo(.650, 4);
+    const positions = (glass as Mesh).geometry.getAttribute('position');
+    const right = new Box3(), point = new Vector3();
+    for (let i = 0; i < positions.count; i++) {
+      point.fromBufferAttribute(positions, i).applyMatrix4(glass.matrixWorld);
+      if (point.x > 0) right.expandByPoint(point);
+    }
+    expect(right.max.x - right.min.x).toBeCloseTo(.5916, 4);
+  }
+  if (id === 'rally') {
+    // The lower bonnet rolls onto the existing lamps at their original depth.
+    expect(box.min.z).toBeCloseTo(1.98910, 4);
+    expect(box.max.z).toBeCloseTo(2.19626, 4);
+  }
   for (const sign of [-1, 1]) {
     // The packed cover includes a hidden skirt. Measure the exposed glass.
     const bottom = boundary(sign*glassX[0], box.min.y+.018, box.min.y-.001, glass);
@@ -187,6 +203,11 @@ test.each([
       expect(b-a).toBeCloseTo(gap, 3);
     }
     if (id === 'coupe') {
+      // Closest vertical clearance between the corner duct and the lamp aperture.
+      const x = sign*.77379;
+      const duct = boundary(x, .426, .419, paint);
+      const aperture = boundary(x, .486, .495, paint);
+      expect(aperture-duct).toBeGreaterThanOrEqual(.030);
       // The pointed main surround passes beneath the inner lip of each duct.
       expect(surface(sign*.605, .241)).toBe(paint);
     }

@@ -14,12 +14,12 @@ const designs = {
   },
   coupe: {
     tailZ: -1.895, rearTipZ: -2.10021687, frontTipZ: 2.34371090, bodyWidth: 1.87, height: 1.30, sill: .115,
-    waistY: .88, axleY: .72, noseY: .58, edgeHeight: .73, bumperUpperY: .36, rakeDeg: 18,
+    waistY: .88, axleY: .72, noseY: .58, edgeHeight: .73, bumperUpperY: .36, rakeDeg: 18, faceCrown: .010,
     cabin: [-1.44,-.68,.22,.84], roofWidth:.61, roofCrown:.062, doorSplit:.33,
   },
   rally: {
     tailZ: -2.20, rearTipZ: -2.32579708, frontTipZ: 2.33300185, bodyWidth: 1.84, doorWidth: 1.80, height: 1.47, sill: .185,
-    waistY: 1.00, axleY: .86, noseY: .70, edgeHeight: .89, bumperUpperY: .48, rakeDeg: 8, lampLift: .04,
+    waistY: 1.00, axleY: .86, noseY: .70, edgeHeight: .84, fasciaDatumHeight: .89, bumperUpperY: .48, rakeDeg: 8, lampLift: .04,
     cabin: [-1.54,-.94,.18,.93], roofWidth:.63, roofCrown:.075, doorSplit:.48,
   },
 };

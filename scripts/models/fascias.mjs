@@ -11,7 +11,8 @@ const lamps = {
     projector: [.76,.77,.081,.10],
   },
   coupe: {
-    coverHeight: .150,
+    coverBounds: [.470, .650], // complete cover, including the skirt under the seal
+    minRollGap: .025,
     head: [[.30,.77],[.63,.92],[.92,.985],[.99,.93],[.90,.74],[.58,.68],[.40,.69]],
     brow: [[.35,.78],[.57,.85],[.78,.92],[.94,.94]],
     projector: [.77,.833,.046,.057],
@@ -141,6 +142,7 @@ function grilleInsert(body, face, m, outline, id) {
 // 2 mm above it. The housing and optics sit in a cavity behind the cover.
 // 规格未指定：灯罩沿用原灯罩轮廓，中部凸起 2 mm；密封条最深 2.5 mm；灯腔深 3.5 cm；光学件后移 4.5 cm。
 export const coverScale = [.97, .91];   // exposed cover outline about the hardpoint centre
+export const skirtScale = coverScale.map(s => mix(s, 1, .25));
 const cavityDepth = .035;        // housing back, behind the skin
 const recess = .045;             // optics sit this much further back than when surface-mounted
 // [fraction from the paint edge to the cover edge, depth]. The first section
@@ -170,7 +172,7 @@ function addHeadlamp(body, car, shape, m, sign) {
   // A skirt carries the cover's edge on under the seal, so no hairline opens
   // between the two once each mesh is quantized on its own grid.
   patch(body, 'protective_optic_cover', m.opticCover, loop, [0, 1], (k, i) => i
-    ? on(-.0024)(...toward(k, mix(coverScale[0], 1, .25), mix(coverScale[1], 1, .25)))
+    ? on(-.0024)(...toward(k, ...skirtScale))
     : on(-.0008)(...toward(k, coverScale[0], coverScale[1])), normal);
   // The cavity flares behind the seal. Its double-sided liner reads from any angle.
   patch(body, 'headlamp_cavity', m.liner, loop, steps(3), (k, d) =>

@@ -213,6 +213,7 @@ export class App {
     if (id === 'loading') {
       this.requestedBackdrop=undefined;
       const { trackId, carId } = this.selection;
+      this.audio.prepareRace(carId);
       const progress: LoadProgress = (value, step) => this.menu?.loading.update(value, step);
       const generation=this.generation+1;
       this.raceLoading=this.openTrack(trackId, { cfg: CARS[carId], paintIndex: settings.get().paint[carId] },progress).then(async () => {

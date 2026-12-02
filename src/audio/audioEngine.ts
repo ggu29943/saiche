@@ -1,8 +1,10 @@
+import { AssetManager } from '@/assets/assetManager';
 import { DEFAULT_SETTINGS, type Settings } from '@/game/settings';
 import { expDecay } from '@/math/scalar';
 import type { CarConfig } from '@/physics/types';
 import type { Vehicle } from '@/physics/vehicle';
 import { SynthEngine, whiteNoise, type EngineSource } from './synthEngine';
+import { loadEngineRecordings, SampledEngine, type EngineRecording } from './engineSound';
 
 type UiSound = 'move' | 'confirm' | 'back' | 'beepLow' | 'beepHigh';
 const sounds = {
@@ -19,12 +21,18 @@ export function engineLoad(current: number, throttle: number, tcsScale: number, 
 }
 
 export class AudioEngine {
+  private readonly assets = new AssetManager(import.meta.env.BASE_URL + 'assets/');
+  private readonly recordings = new Map<CarConfig['id'], {
+    pending: Promise<EngineRecording[] | null>;
+    ready?: EngineRecording[];
+  }>();
   private graph?: { context: AudioContext; master: GainNode; engine: GainNode; fx: GainNode; ui: GainNode; noise: AudioBuffer };
   private volume = DEFAULT_SETTINGS.volume;
   private paused = false;
   private car?: CarConfig;
   private voice?: EngineSource;
   private load = 0;
+  private rpm = 0;
   private shiftGain = 1;
 
   unlock() {
@@ -75,6 +83,7 @@ export class AudioEngine {
   startRace(car: CarConfig) {
     this.endRace();
     this.car = car;
+    this.rpm = car.engine.idleRpm;
     this.startVoice();
   }
 
@@ -87,16 +96,43 @@ export class AudioEngine {
     this.setVolume(this.volume);
   }
 
+  prepareRace(id: CarConfig['id']) {
+    if (!this.graph) return;
+    const cached = this.recordings.get(id);
+    if (cached) return cached;
+    const entry = {
+      ready: undefined as EngineRecording[] | undefined,
+      pending: loadEngineRecordings(this.graph.context, this.assets, id).then(recordings => {
+        entry.ready = recordings ?? undefined;
+        return recordings;
+      }),
+    };
+    this.recordings.set(id, entry);
+    return entry;
+  }
+
   private startVoice() {
     if (!this.graph || !this.car) return;
     const { context, engine } = this.graph;
-    this.voice = new SynthEngine(context, engine, this.car.id, this.car.engine.idleRpm);
+    const id = this.car.id, prepared = this.prepareRace(id);
+    if (prepared?.ready) {
+      this.voice = new SampledEngine(context, engine, prepared.ready, this.rpm, this.load);
+      return;
+    }
+    const fallback = this.voice = new SynthEngine(context, engine, id, this.rpm);
+    void prepared?.pending.then(recordings => {
+      if (!recordings || this.voice !== fallback) return;
+      const replacement = new SampledEngine(context, engine, recordings, this.rpm, this.load);
+      fallback.stop();
+      this.voice = replacement;
+    });
   }
 
   update(dt: number, vehicle: Vehicle, throttle: number) {
     if (!this.graph || !this.voice || this.paused) return;
     this.load = engineLoad(this.load, throttle, vehicle.tcsScale, vehicle.limiterCut, dt);
-    this.voice.update(vehicle.rpm, this.load);
+    this.rpm = vehicle.rpm;
+    this.voice.update(this.rpm, this.load);
     const shiftGain = vehicle.shiftTimer > 0 ? .7 : 1;
     if (shiftGain !== this.shiftGain) {
       this.shiftGain = shiftGain;

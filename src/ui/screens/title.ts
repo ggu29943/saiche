@@ -1,6 +1,6 @@
 import { version } from '../../../package.json';
 import { stripes } from '../components';
-import { h } from '../dom';
+import { h, type MenuAction } from '../dom';
 import { menuStrings, S } from '../strings';
 import type { Screen } from './screen';
 
@@ -38,6 +38,10 @@ export class Title implements Screen {
     this.leaving = true;
     this.start();
   };
+
+  onAction(action: MenuAction) {
+    if (action === 'confirm') this.begin();
+  }
 
   private onKey = (event: KeyboardEvent) => {
     if (event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||

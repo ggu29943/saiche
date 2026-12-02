@@ -1,3 +1,4 @@
+import type { DeviceKind } from '@/input/types';
 import { button, keyHint, panel, stripes } from '../components';
 import { FocusList, h, type MenuAction } from '../dom';
 import { menuStrings, S } from '../strings';
@@ -7,12 +8,13 @@ export class HelpScreen implements Screen {
   readonly id = 'help';
   private root?: HTMLElement;
   private focus?: FocusList;
+  private device?: DeviceKind;
 
   constructor(private readonly back: () => void) {}
 
   mount(parent: HTMLElement) {
     const columns = (['keyboard', 'gamepad', 'touch'] as const).map(device =>
-      h('section', { class: 'help-group' }, [
+      h('section', { class: 'help-group', 'data-device': device }, [
         h('h2', {}, [S.settings[device]]),
         h('dl', {}, S.help[device].map(([input, action]) =>
           h('div', { class: 'help-command' }, [
@@ -40,9 +42,18 @@ export class HelpScreen implements Screen {
     if (action === 'back') this.back();
   }
 
+  setDevice(device: DeviceKind) {
+    if (this.device === device) return;
+    this.device = device;
+    this.root?.querySelectorAll<HTMLElement>('.help-group').forEach(group => {
+      group.classList.toggle('current-device', group.dataset.device === device);
+    });
+  }
+
   unmount() {
     this.focus?.dispose();
     this.focus = undefined;
+    this.device = undefined;
     this.root?.remove();
     this.root = undefined;
   }

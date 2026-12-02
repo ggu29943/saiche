@@ -23,7 +23,7 @@ export class KeyboardInput {
   private events: ActionEvent[] = [];
   private enabled = true;
 
-  constructor(private readonly target: Window = window) {
+  constructor(private readonly target: Window = window, private readonly activate = () => {}) {
     target.addEventListener('keydown', this.onKeyDown);
     target.addEventListener('keyup', this.onKeyUp);
     target.addEventListener('blur', this.clear);
@@ -62,10 +62,11 @@ export class KeyboardInput {
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
-    if (!this.enabled) return;
     const action = actions.get(event.code);
     const driving = drivingKeys.has(event.code);
     if (!action && !driving) return;
+    this.activate();
+    if (!this.enabled) return;
 
     event.preventDefault();
     if (driving) this.pressed.add(event.code);

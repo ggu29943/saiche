@@ -1,6 +1,6 @@
 import { qRot } from '@/math/quat';
 import { AUTO_RESET_UPSIDE_DOWN_S, PHYSICS_DT, RESET_COOLDOWN_S } from '@/config/constants';
-import { InputManager } from '@/input/inputManager';
+import type { InputManager } from '@/input/inputManager';
 import { InputSmoothing } from '@/input/smoothing';
 import { steeringAssist } from '@/input/steeringAssist';
 import { resetToTrack } from '@/physics/reset';
@@ -45,7 +45,7 @@ export class DriveScene {
   readonly track: Track;
   readonly car: CarView;
 
-  constructor(readonly display: RaceRenderer, readonly level: RaceScene, private readonly demo?: DemoDrive) {
+  constructor(readonly display: RaceRenderer, readonly level: RaceScene, input: InputManager, private readonly demo?: DemoDrive) {
     this.track = level.track;
     this.car = level.carView;
     this.vehicle = level.vehicle;
@@ -57,7 +57,8 @@ export class DriveScene {
       for (let elapsed = 0; elapsed < 2; elapsed += PHYSICS_DT) this.advance(PHYSICS_DT);
       this.physicsTime = performance.now();
     } else {
-      this.input = new InputManager();
+      this.input = input;
+      this.input.setEnabled(true);
       this.camera.mode = get().camera;
     }
     if (display.software) {
@@ -102,7 +103,7 @@ export class DriveScene {
 
   dispose() {
     window.clearInterval(this.physicsTimer);
-    this.input?.dispose();
+    this.input?.setEnabled(false);
     this.ghostView?.dispose();
     this.level.dispose();
   }

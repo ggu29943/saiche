@@ -24,6 +24,7 @@
 }
 .menu-stage :is(h1, h2, h3, p, dl) { margin: 0; }
 .menu-stage h1 { transform: skewX(var(--skew)); }
+.help-group.current-device h2 { color: var(--accent); }
 
 .title-screen { cursor: pointer; }
 .hero-lockup { position: absolute; left: 110px; top: 250px; }

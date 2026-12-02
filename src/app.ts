@@ -15,6 +15,7 @@ import { Menu, type MenuId } from './ui/menu';
 import { Showroom } from './render/showroom';
 import type { Selection } from './ui/selection';
 import { StatsPanel } from './ui/statsPanel';
+import { InputManager } from './input/inputManager';
 
 type TrackId = Track['data']['id'];
 const menuDrives: Record<TrackId, { cfg: CarConfig; paintIndex: number; demo: DemoDrive }> = {
@@ -46,6 +47,7 @@ export class App {
   private demo = false;
   private showroom?: Showroom;
   private readonly selection: Selection = { carId: 'hatch', trackId: 'valley' };
+  private readonly input = new InputManager();
   private readonly stats?: StatsPanel;
   private readonly intervals: number[] = [];
   private previous = performance.now();
@@ -53,6 +55,7 @@ export class App {
   private stepsSinceRender = 0;
   private fps = 0;
   constructor(readonly game: HTMLElement, private readonly ui: HTMLElement) {
+    this.input.setEnabled(false);
     const saved = settings.load();
     const params = new URLSearchParams(location.search);
     const track = params.get('track') === 'coast' ? TRACKS.coast : TRACKS.valley;
@@ -109,7 +112,7 @@ export class App {
     this.previous = performance.now();
     requestAnimationFrame(this.frame);
   }
-  private createMenu() { return new Menu(this.ui,this.changeMenu,this.selection,() => this.showroom,() => this.drive); }
+  private createMenu() { return new Menu(this.ui,this.changeMenu,this.selection,() => this.showroom,() => this.drive,this.input); }
 
   private async startRace(trackId: TrackId, carId: CarConfig['id']) {
     this.selection.trackId=trackId; this.selection.carId=carId;
@@ -246,7 +249,7 @@ export class App {
       if (quality !== latest) level.setQuality(latest);
       if (display.quality !== latest) display.setQuality(latest);
       this.demo = Boolean(selection.demo);
-      this.drive = new DriveScene(display, level, selection.demo);
+      this.drive = new DriveScene(display, level, this.input, selection.demo);
       if (progress) {
         this.drive.onPause = this.pauseRace;
         this.drive.setPaused(true);
@@ -288,6 +291,7 @@ export class App {
     const display = this.display;
     const render = display?.renderer.info.render;
     const lastFrame = render?.frame;
+    if (!this.drive || this.drive.frozen || this.demo) this.input.poll();
     this.stepsSinceRender += this.drive?.draw(Math.min(dt / 1000, 0.1)) ?? 0;
     this.viewer?.draw(dt / 1000);
     this.showroom?.draw(Math.min(dt/1000,.1));

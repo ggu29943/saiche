@@ -1,3 +1,4 @@
+import type { DeviceKind } from '@/input/types';
 import { keyHint } from '../components';
 import { h } from '../dom';
 import { S } from '../strings';
@@ -9,9 +10,15 @@ export class Countdown {
   readonly element=h('div',{class:'grid-overlay'},[h('div',{class:'grid-display'},[
     h('div',{class:'panel grid-lamp-panel'},[h('div',{class:'unskew grid-lamps'},this.lights)]),this.go]),this.hints]);
 
+  private device?: DeviceKind;
+
+  setDevice(device: DeviceKind) {
+    if (device === this.device) return;
+    this.device = device;
+    this.hints.replaceChildren(...S.help[device].map(([key, label]) => keyHint(key, label)));
+  }
+
   mount(parent: HTMLElement) {
-    const entries=matchMedia('(pointer: coarse)').matches ? S.help.touch : S.help.keyboard;
-    this.hints.replaceChildren(...entries.map(([key,label])=>keyHint(key,label)));
     this.update(1,0); parent.append(this.element);
   }
   update(count: number, raceTime: number) {

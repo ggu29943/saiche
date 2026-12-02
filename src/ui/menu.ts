@@ -2,6 +2,7 @@ import { Hud } from './hud';
 import type { DriveScene } from '@/game/driveScene';
 import { AudioEngine } from '@/audio/audioEngine';
 import * as settings from '@/game/settings';
+import type { InputManager } from '@/input/inputManager';
 import { h, MenuNav } from './dom';
 import { HelpScreen } from './screens/help';
 import { MainMenu } from './screens/mainMenu';
@@ -30,19 +31,22 @@ export class Menu {
   readonly countdown = new Countdown();
   readonly loading: LoadingScreen;
   readonly carSelect: CarSelect;
+  private readonly help: HelpScreen;
   private readonly screens: Record<MenuId, Screen>;
   private settingsReturn: 'mainMenu' | 'paused' = 'mainMenu';
   private hud?: Hud;
   private active?: { screen: Screen; layer: HTMLElement };
-  private nav?: MenuNav;
+  private readonly nav: MenuNav;
   private transitioning = false;
   private changes = Promise.resolve();
 
   constructor(private readonly root: HTMLElement, private readonly change: (id: MenuId) => void,
-    selection: Selection, showroom: () => Showroom | undefined, drive: () => DriveScene | undefined) {
+    selection: Selection, showroom: () => Showroom | undefined, drive: () => DriveScene | undefined,
+    private readonly input: InputManager) {
     this.loading = new LoadingScreen(selection);
     this.carSelect = new CarSelect(selection, showroom, () => { void this.show('trackSelect'); }, () => { void this.show('mainMenu'); });
     const race = () => drive()?.race;
+    this.help = new HelpScreen(() => { void this.show('mainMenu'); });
     this.screens = {
       title: new Title(() => {
         this.audio.unlock(settings.get().volume);
@@ -65,8 +69,17 @@ export class Menu {
       paused: new PauseScreen(race, id => { void this.show(id); }),
       results: new ResultsScreen(race, id => { void this.show(id); }),
       settings: new SettingsScreen(() => { void this.show(this.settingsReturn); }),
-      help: new HelpScreen(() => { void this.show('mainMenu'); }),
+      help: this.help,
     };
+    this.nav = new MenuNav(action => {
+      const screen = this.active?.screen;
+      if (!screen?.onAction) return;
+      if (screen.id !== 'title') {
+        if (action === 'confirm' || action === 'back') this.audio.play(action);
+        else if (screen.id !== 'help') this.audio.play('move');
+      }
+      screen.onAction(action);
+    }, window, () => !this.transitioning && Boolean(this.active?.screen.onAction));
     settings.onChange(value => this.audio.setVolume(value.volume));
     window.addEventListener('resize', this.resize);
     this.resize();
@@ -82,6 +95,10 @@ export class Menu {
   };
 
   draw(dt: number) {
+    this.nav.poll(this.input.controller, this.id === 'title');
+    const device = this.input.activeDevice;
+    if (this.id === 'countdown') this.countdown.setDevice(device);
+    if (this.id === 'help') this.help.setDevice(device);
     this.hud?.update();
     if (this.id === 'title' || this.id === 'mainMenu') this.lines.draw(dt);
   }
@@ -113,14 +130,6 @@ export class Menu {
       this.active = undefined;
     }
     if (!this.shell.isConnected) this.root.prepend(this.shell);
-    if (id==='racing' || id==='countdown') { this.nav?.dispose(); this.nav=undefined; }
-    else this.nav ??= new MenuNav(action => {
-      const screen = this.active?.screen;
-      if (this.transitioning || !screen?.onAction) return;
-      if (action === 'confirm' || action === 'back') this.audio.play(action);
-      else if (screen.id !== 'help') this.audio.play('move');
-      screen.onAction(action);
-    });
     this.shell.classList.toggle('is-selection', id === 'carSelect' || id === 'trackSelect' || id === 'loading');
     this.shell.classList.toggle('is-live', id === 'countdown' || id==='racing');
     this.shell.classList.toggle('is-dialog', id === 'settings' || id === 'help');

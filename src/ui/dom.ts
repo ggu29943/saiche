@@ -61,14 +61,51 @@ const keyActions: ReadonlyMap<string, MenuAction> = new Map([
   ['arrowleft', 'left'], ['a', 'left'], ['arrowright', 'right'], ['d', 'right'],
   ['enter', 'confirm'], [' ', 'confirm'], ['escape', 'back'], ['backspace', 'back'],
 ]);
+const padActions: ReadonlyArray<readonly [number, MenuAction]> = [
+  [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right'], [0, 'confirm'], [1, 'back'],
+];
+const stickDirections = [['left', 'right'], ['up', 'down']] as const;
 
 export class MenuNav {
-  constructor(private readonly dispatch: (action: MenuAction) => void, private readonly target: Window = window) {
+  private buttons: boolean[] = [];
+  private padIndex?: number;
+  private padId?: string;
+  private readonly stickReady = [true, true];
+
+  constructor(private readonly dispatch: (action: MenuAction) => void, private readonly target: Window = window,
+    private readonly enabled = () => true) {
     target.addEventListener('keydown', this.keydown);
   }
 
+  poll(pad: Gamepad | undefined, title = false) {
+    if (pad?.index !== this.padIndex || pad?.id !== this.padId) {
+      this.padIndex = pad?.index;
+      this.padId = pad?.id;
+      this.buttons = [];
+      this.stickReady.fill(true);
+    }
+    const buttons = pad?.buttons.map(button => button.pressed) ?? [];
+    const pressed = (index: number) => buttons[index] && !this.buttons[index];
+    const buttonAction = title
+      ? (buttons.some((_, index) => pressed(index)) ? 'confirm' : undefined)
+      : padActions.find(([index]) => pressed(index))?.[1];
+    this.buttons = buttons;
+
+    let stickAction: MenuAction | undefined;
+    for (const [index, directions] of stickDirections.entries()) {
+      const axis = pad?.axes[index] ?? 0;
+      if (Math.abs(axis) < .3) this.stickReady[index] = true;
+      if (Math.abs(axis) > .6 && this.stickReady[index]) {
+        this.stickReady[index] = false;
+        stickAction ??= directions[axis < 0 ? 0 : 1];
+      }
+    }
+    const action = buttonAction ?? (title ? undefined : stickAction);
+    if (action && this.enabled()) this.dispatch(action);
+  }
+
   private keydown = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    if (!this.enabled() || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
     const action = keyActions.get(event.key.toLowerCase());
     if (!action) return;
     event.preventDefault();

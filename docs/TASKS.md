@@ -472,7 +472,7 @@
 ### T59 截图审查
 - **依赖**：T58
 - **文件**：`tests/e2e/screenshots.spec.ts`，按 11 §11.4 生成截图到 `docs/screenshots/`
-- **验收**：11 张截图全部生成。
+- **验收**：`npm run test:e2e -- tests/e2e/screenshots.spec.ts --update-snapshots` 生成 11 张截图，逐张检查画面完整、无错误覆盖层。
 - **提交**：`T59: 截图`
 
 ### T60 交付

@@ -6,6 +6,7 @@ import { h } from './dom';
 import { Minimap } from './minimap';
 import { tachSegments } from './selection';
 import { S, touchEditorStrings } from './strings';
+import { HUD_PANELS, type HudPanel, type TouchLayout } from './touchLayout';
 
 function text(element: HTMLElement, next: string) {
   if (element.textContent !== next) element.textContent=next;
@@ -36,7 +37,13 @@ export function touchHudPlaceholder() {
   const speed=panel('hud-instruments',[]);
   lap.append(h('span',{class:'unskew touch-hud-label'},[touchEditorStrings.lap]));
   speed.append(h('span',{class:'unskew touch-hud-label'},[touchEditorStrings.speed]));
-  return { element:h('div',{class:'hud touch-hud-placeholder','aria-hidden':'true'},[lap,speed]), boxes:[lap,speed] };
+  return { element:h('div',{class:'hud touch-hud-placeholder','aria-hidden':'true'},[lap,speed]), boxes:[lap,speed],
+    panels:{ lap, speed } satisfies Record<HudPanel,HTMLElement> };
+}
+
+/** 把布局里的 HUD 大小写成 touch.css 使用的 CSS 变量（--hud-lap-k、--hud-speed-k）。 */
+export function applyHudLayout(target: HTMLElement, hud: TouchLayout['hud']) {
+  for (const id of HUD_PANELS) target.style.setProperty(`--hud-${id}-k`,String(hud[id].scale));
 }
 
 export class Hud {

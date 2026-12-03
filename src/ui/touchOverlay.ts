@@ -1,5 +1,6 @@
 import type { TouchInput, TouchTarget } from '@/input/touch';
 import { h } from './dom';
+import { applyHudLayout } from './hud';
 import { STEER_KNOB_WIDTH, TOUCH_IDS, readTouchLayout, touchBox, type TouchLayout } from './touchLayout';
 import { TouchPads } from './touchPads';
 
@@ -9,6 +10,7 @@ export class TouchOverlay {
   readonly element = h('div', { class: 'touch-overlay', hidden: true }, [this.pads.element]);
 
   constructor(private readonly input: TouchInput, private readonly activate: () => void) {
+    applyHudLayout(document.documentElement, this.layout.hud);
     for (const id of TOUCH_IDS) this.bind(this.pads.controls[id], id);
     this.bind(this.pads.leftKey, 'steerLeft');
     this.bind(this.pads.rightKey, 'steerRight');
@@ -22,6 +24,7 @@ export class TouchOverlay {
 
   setLayout(layout: TouchLayout) {
     this.layout = layout;
+    applyHudLayout(document.documentElement, layout.hud);
     if (!this.element.hidden) this.pads.layout(layout);
   }
 

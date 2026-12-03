@@ -317,3 +317,96 @@ test('edits, persists and resets the touch layout and switches steering modes in
   await expectDefaults(overlay, ipad);
   await expectLeftSteering();
 });
+
+test('uses a compact touch HUD and resizes the lap and speed panels in the layout editor', async ({ page }) => {
+  const { width } = page.viewportSize()!;
+  const hud = page.locator('.menu-layer .hud');
+  const editor = page.getByRole('dialog', { name: '触屏布局' });
+  const placeholder = editor.locator('.touch-hud-placeholder');
+  const lap = placeholder.locator('.hud-lap'), speed = placeholder.locator('.hud-instruments');
+  const scale = editor.getByRole('slider', { name: '大小', exact: true });
+  const opacity = editor.getByRole('slider', { name: '不透明度', exact: true });
+  const storedHud = () => page.evaluate(() => JSON.parse(localStorage.getItem('apex.touchLayout.v1') ?? 'null')?.hud);
+  const startRace = async () => {
+    await waitForScreen(page, 'title');
+    await page.evaluate(async () => {
+      await window.__apex.startRace('valley', 'hatch');
+      window.__apex.skipCountdown();
+    });
+    await waitForScreen(page, 'racing');
+    await expect(page.locator('#game canvas')).toHaveAttribute('data-ready', 'true', { timeout: 30000 });
+  };
+  const openEditor = async () => {
+    await page.getByRole('button', { name: '暂停', exact: true }).tap();
+    await waitForScreen(page, 'paused');
+    await page.getByRole('button', { name: '设置', exact: true }).tap();
+    await waitForScreen(page, 'settings');
+    await page.getByRole('region', { name: '触屏布局', exact: true }).getByRole('button', { name: '编辑布局', exact: true }).tap();
+    await expect(editor).toBeVisible();
+  };
+  const closeEditorAndResume = async () => {
+    await editor.getByRole('button', { name: '完成 ✓', exact: true }).tap();
+    await waitForScreen(page, 'settings');
+    await page.keyboard.press('Escape');
+    await waitForScreen(page, 'paused');
+    await page.getByRole('button', { name: '继续', exact: true }).tap();
+    await waitForScreen(page, 'racing');
+  };
+
+  await page.goto('/?q=low');
+  await startRace();
+  expect(await box(hud.locator('.hud-lap'))).toEqual({ left: 24, top: 14, width: 228, height: 52 });
+  expect(await box(hud.locator('.hud-instruments'))).toEqual({ left: width - 220, top: 80, width: 204, height: 40 });
+
+  await openEditor();
+  // 圈速框上半截在顶栏下面，点顶栏这一条也要能选中它。
+  const lapBox = await box(lap);
+  await page.mouse.click(lapBox.left + 40, lapBox.top + 12);
+  await expect(editor.getByText('圈速 · 100 %', { exact: true })).toBeVisible();
+  await expect(lap).toHaveClass(/\bselected\b/);
+  await expect(opacity).toBeHidden();
+  await expect(editor.locator('.touch-editor-grip')).toHaveCount(0);
+  await scale.fill('80');
+  await expect(scale).toHaveValue('80');
+  expect(await box(lap)).toEqual({ left: 24, top: 14, width: 182, height: 42 });
+  expect(await storedHud()).toEqual({ lap: { scale: .8 }, speed: { scale: 1 } });
+
+  // 手刹放到速度表正下方贴边处，再放大速度表就会压到它，应当回退。
+  const handbrake = control(editor, 'handbrake');
+  const from = await box(handbrake);
+  const target = { left: Math.ceil((width - 220 + 10) / 24) * 24, top: 120 };
+  await page.mouse.move(from.left + from.width / 2, from.top + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.left + from.width / 2, target.top + from.height / 2);
+  await page.mouse.up();
+  expect(await box(handbrake)).toEqual({ ...target, width: 82, height: 40 });
+  const speedBox = await box(speed);
+  await page.mouse.click(speedBox.left + 20, speedBox.top + 20);
+  await expect(editor.getByText('速度表 · 100 %', { exact: true })).toBeVisible();
+  await scale.fill('130');
+  await expect(scale).toHaveValue('100');
+  expect(await box(speed)).toEqual(speedBox);
+  expect(await storedHud()).toEqual({ lap: { scale: .8 }, speed: { scale: 1 } });
+  await scale.fill('90');
+  await expect(scale).toHaveValue('90');
+  const smaller = await box(speed);
+  expect(smaller.width).toBeCloseTo(183.6, -0.5);
+  expect(smaller.left + smaller.width).toBeCloseTo(width - 16, -0.5);
+  expect(await storedHud()).toEqual({ lap: { scale: .8 }, speed: { scale: .9 } });
+
+  await closeEditorAndResume();
+  expect(await box(hud.locator('.hud-lap'))).toEqual({ left: 24, top: 14, width: 182, height: 42 });
+  expect(await box(hud.locator('.hud-instruments'))).toEqual(smaller);
+
+  await page.reload();
+  await startRace();
+  expect(await box(hud.locator('.hud-lap'))).toEqual({ left: 24, top: 14, width: 182, height: 42 });
+  expect(await box(hud.locator('.hud-instruments'))).toEqual(smaller);
+  await openEditor();
+  await editor.getByRole('button', { name: '重置默认', exact: true }).tap();
+  expect(await box(lap)).toEqual({ left: 24, top: 14, width: 228, height: 52 });
+  expect(await box(speed)).toEqual({ left: width - 220, top: 80, width: 204, height: 40 });
+  expect(await storedHud()).toEqual({ lap: { scale: 1 }, speed: { scale: 1 } });
+  await closeEditorAndResume();
+  expect(await box(hud.locator('.hud-lap'))).toEqual({ left: 24, top: 14, width: 228, height: 52 });
+});

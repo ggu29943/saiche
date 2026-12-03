@@ -2,17 +2,19 @@ import type { TouchControl } from '@/input/touch';
 import { clamp } from '@/math/scalar';
 import { button } from './components';
 import { h } from './dom';
-import { touchHudPlaceholder } from './hud';
+import { applyHudLayout, touchHudPlaceholder } from './hud';
 import { S, touchEditorStrings as copy } from './strings';
 import {
-  TOUCH_GRID, TOUCH_IDS, TOUCH_OPACITY, TOUCH_SCALE, anchorTouchBox, defaultTouchLayout, mirrorTouchLayout,
-  resizeTouchBox, saveTouchLayout, snapTouchBox, touchBox, touchBoxesOverlap,
-  type ResizeCorner, type TouchBox, type TouchLayout, type TouchViewport,
+  HUD_PANELS, TOUCH_GRID, TOUCH_IDS, TOUCH_OPACITY, TOUCH_SCALE, anchorTouchBox, defaultTouchLayout, isHudPanel,
+  mirrorTouchLayout, resizeTouchBox, saveTouchLayout, snapTouchBox, touchBox, touchBoxesOverlap,
+  type HudPanel, type HudPlacement, type ResizeCorner, type TouchBox, type TouchLayout, type TouchViewport,
 } from './touchLayout';
 import { TouchPads, placeTouchBox } from './touchPads';
 
 type RangeField = 'scale' | 'opacity';
 type Preview = { box: TouchBox; scale: number };
+/** 编辑器里可选中的对象：触屏按键，或者只能调大小的圈速框、速度表。 */
+type Selection = TouchControl | HudPanel;
 interface PointerEdit {
   id: TouchControl;
   pointer: number;
@@ -51,9 +53,9 @@ export class TouchEditor {
     class: 'touch-editor', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'touch-editor-title', hidden: true,
   });
   private layout = defaultTouchLayout();
-  private selected?: TouchControl;
+  private selected?: Selection;
   private drag?: PointerEdit;
-  private sizeEdit?: { id: TouchControl; scale: number; overlap: boolean };
+  private sizeEdit?: { id: Selection; scale: number; overlap: boolean };
 
   constructor(private readonly apply: (layout: TouchLayout) => void, private readonly dismiss: () => void) {
     const toolbar = h('header', { class: 'touch-editor-toolbar' }, [
@@ -73,9 +75,18 @@ export class TouchEditor {
         class: `touch-editor-grip ${x < 0 ? 'left' : 'right'} ${y < 0 ? 'top' : 'bottom'}`, 'aria-hidden': 'true',
       });
       corner.onpointerdown = event => {
-        if (this.selected) this.beginDrag(event, this.selected, corner, { x, y });
+        if (this.selected && !isHudPanel(this.selected)) this.beginDrag(event, this.selected, corner, { x, y });
       };
       this.corners.push(corner);
+    }
+    for (const id of HUD_PANELS) {
+      // 规格未指定：圈速框和速度表固定在左上、右上角，点一下只选中，不能拖动。
+      this.hud.panels[id].onpointerdown = event => {
+        if (this.drag || this.sizeEdit || event.button !== 0) return;
+        this.select(id);
+        this.draw();
+        event.preventDefault();
+      };
     }
     this.element.style.setProperty('--touch-grid', TOUCH_GRID + 'px');
     this.element.append(toolbar, this.hud.element, this.pads.element, this.ghost, ...this.outlines.values(), this.label, this.panel);
@@ -142,16 +153,12 @@ export class TouchEditor {
       if (!this.selected || this.drag) return;
       const next = input.valueAsNumber / 100;
       if (field === 'scale') {
-        const id = this.selected, viewport = this.pads.viewport();
-        const box = touchBox(id, { ...this.layout.controls[id], scale: next }, viewport);
-        this.sizeEdit = { id, scale: next, overlap: this.showPreview(id, { box, scale: next }, viewport) };
-      } else {
+        const id = this.selected;
+        this.sizeEdit = { id, scale: next, overlap: this.previewScale(id, next) };
+      } else if (!isHudPanel(this.selected)) {
         this.setPlacement(this.selected, { opacity: next });
-        if (this.sizeEdit) {
-          const { id, scale } = this.sizeEdit, viewport = this.pads.viewport();
-          const box = touchBox(id, { ...this.layout.controls[id], scale }, viewport);
-          this.showPreview(id, { box, scale }, viewport);
-        } else this.draw();
+        if (this.sizeEdit) this.previewScale(this.sizeEdit.id, this.sizeEdit.scale);
+        else this.draw();
       }
     });
     input.addEventListener('change', () => {
@@ -171,22 +178,46 @@ export class TouchEditor {
     };
   }
 
-  private select(id: TouchControl | undefined) {
+  /** 选中项的描边元素：按键用独立的描边层，圈速框和速度表直接用占位框本身。 */
+  private frame(id: Selection) {
+    return isHudPanel(id) ? this.hud.panels[id] : this.outlines.get(id);
+  }
+
+  private select(id: Selection | undefined) {
     if (this.selected === id) return;
-    if (this.selected) this.outlines.get(this.selected)?.classList.remove('selected');
+    if (this.selected) this.frame(this.selected)?.classList.remove('selected', 'overlap');
     this.selected = id;
-    const outline = id ? this.outlines.get(id) : undefined;
-    if (outline) {
-      outline.classList.add('selected');
-      outline.append(...this.corners);
-    } else {
-      for (const corner of this.corners) corner.remove();
-    }
+    if (id) this.frame(id)?.classList.add('selected');
+    // 四角缩放把手只给按键；圈速框和速度表用「大小」滑条调整。
+    if (id && !isHudPanel(id)) this.outlines.get(id)?.append(...this.corners);
+    else for (const corner of this.corners) corner.remove();
+    this.opacity.row.hidden = Boolean(id && isHudPanel(id));
   }
 
   private setPlacement(id: TouchControl, update: Partial<TouchLayout['controls'][TouchControl]>) {
     const controls = { ...this.layout.controls, [id]: { ...this.layout.controls[id], ...update } };
     this.layout = { ...this.layout, controls };
+  }
+
+  private setHud(id: HudPanel, update: Partial<HudPlacement>) {
+    this.layout = { ...this.layout, hud: { ...this.layout.hud, [id]: { ...this.layout.hud[id], ...update } } };
+  }
+
+  private previewScale(id: Selection, scale: number) {
+    const viewport = this.pads.viewport();
+    if (isHudPanel(id)) return this.showHudPreview(id, scale, viewport);
+    const box = touchBox(id, { ...this.layout.controls[id], scale }, viewport);
+    return this.showPreview(id, { box, scale }, viewport);
+  }
+
+  private showHudPreview(id: HudPanel, scale: number, viewport: TouchViewport) {
+    const panel = this.hud.panels[id];
+    this.hud.element.style.setProperty(`--hud-${id}-k`, String(scale));
+    const box = layoutBox(panel);
+    const overlap = TOUCH_IDS.some(control => touchBoxesOverlap(box, layoutBox(this.pads.controls[control]))) ||
+      HUD_PANELS.some(other => other !== id && touchBoxesOverlap(box, layoutBox(this.hud.panels[other])));
+    this.drawSelection(id, box, viewport, scale, overlap);
+    return overlap;
   }
 
   private beginDrag(event: PointerEvent, id: TouchControl, target: HTMLElement, corner?: ResizeCorner) {
@@ -233,7 +264,8 @@ export class TouchEditor {
     if (!edit) return;
     this.sizeEdit = undefined;
     if (commit && !edit.overlap) {
-      this.setPlacement(edit.id, { scale: edit.scale });
+      if (isHudPanel(edit.id)) this.setHud(edit.id, { scale: edit.scale });
+      else this.setPlacement(edit.id, { scale: edit.scale });
       this.save();
     }
     this.draw();
@@ -256,26 +288,33 @@ export class TouchEditor {
   private draw() {
     const viewport = this.pads.viewport();
     this.pads.layout(this.layout, viewport);
+    // 占位框按布局里的 HUD 大小排版，按键的重叠检测才和比赛中一致；也会撤销未提交的预览。
+    applyHudLayout(this.hud.element, this.layout.hud);
     for (const id of TOUCH_IDS) {
       const placement = this.layout.controls[id];
       const box = touchBox(id, placement, viewport);
       placeTouchBox(this.outlines.get(id)!, box);
       if (id === this.selected) this.drawSelection(id, box, viewport, placement.scale);
     }
+    if (this.selected && isHudPanel(this.selected)) {
+      this.drawSelection(this.selected, layoutBox(this.hud.panels[this.selected]), viewport, this.layout.hud[this.selected].scale);
+    }
     this.panel.hidden = this.label.hidden = !this.selected;
   }
 
-  private drawSelection(id: TouchControl, box: TouchBox, viewport: TouchViewport, scale: number, overlap = false) {
+  private drawSelection(id: Selection, box: TouchBox, viewport: TouchViewport, scale: number, overlap = false) {
     this.panel.hidden = this.label.hidden = false;
-    const name = id === 'steer' && this.layout.steerMode === 'buttons' ? S.touch.steerKeys : S.touch[id];
+    const name = isHudPanel(id) ? copy[id] : id === 'steer' && this.layout.steerMode === 'buttons' ? S.touch.steerKeys : S.touch[id];
     this.name.textContent = name;
-    this.outlines.get(id)?.classList.toggle('overlap', overlap);
+    this.frame(id)?.classList.toggle('overlap', overlap);
     this.label.classList.toggle('overlap', overlap);
     this.labelText.textContent = overlap ? copy.overlap : copy.label(name, Math.round(scale * 100));
     this.label.style.left = box.left + 6 + 'px';
-    this.label.style.top = box.top - 7 - this.label.offsetHeight + 'px';
+    // 规格未指定：上方放不下（如贴着屏幕顶边的圈速框、工具钮）时，标签改放到下方。
+    const above = box.top - 7 - this.label.offsetHeight;
+    this.label.style.top = (above >= (viewport.insets?.top ?? 0) ? above : box.top + box.height + 7) + 'px';
     this.scale.set(scale);
-    this.opacity.set(this.layout.controls[id].opacity);
+    if (!isHudPanel(id)) this.opacity.set(this.layout.controls[id].opacity);
 
     const { offsetWidth: width, offsetHeight: height } = this.panel;
     let left = (viewport.width - width) / 2;

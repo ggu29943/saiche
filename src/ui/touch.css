@@ -108,9 +108,16 @@
   outline: 1px dashed rgba(255,255,255,.35); outline-offset: -1px;
 }
 .touch-hud-placeholder .panel-content { visibility: hidden; }
+/* 规格未指定：名称放在左下角，贴着屏幕顶边的圈速框被顶栏遮住上半截时也能看到。 */
 .touch-hud-label {
-  position: absolute; top: 4px; left: 5px; color: #A3ABB6; font: 700 9px/1 var(--font);
+  position: absolute; bottom: 4px; left: 5px; color: #A3ABB6; font: 700 9px/1 var(--font);
 }
+.touch-editor .touch-hud-placeholder > .panel { pointer-events: auto; cursor: pointer; }
+/* 规格未指定：顶栏只让按钮接收点击，盖在顶栏下面的圈速框上半截也能点中，顶栏文字不被描边压住。 */
+.touch-editor-toolbar { pointer-events: none; }
+.touch-editor-toolbar .touch-editor-actions { pointer-events: auto; }
+.touch-editor .touch-hud-placeholder > .panel.selected { outline: 2px solid var(--accent); outline-offset: 3px; }
+.touch-editor .touch-hud-placeholder > .panel.selected.overlap { outline-color: var(--amber); }
 .touch-editor .touch-control { cursor: grab; }
 .touch-editor .touch-control:active { cursor: grabbing; }
 .touch-editor-outline, .touch-editor-ghost {
@@ -187,18 +194,52 @@
 #ui[data-touch] .select-arrow.next { left: 790px; }
 #ui[data-touch] .hud-map { display: none; }
 #ui[data-touch] .hud-centre { top: calc(env(safe-area-inset-top) + 50px); }
+/* 触屏紧凑 HUD：尺寸都乘以布局编辑器里设置的大小（--hud-lap-k、--hud-speed-k）。 */
 #ui[data-touch] .hud-instruments {
+  --k: var(--hud-speed-k, 1);
   right: calc(env(safe-area-inset-right) + 16px); top: calc(env(safe-area-inset-top) + 80px); bottom: auto;
-  width: 220px; height: 48px; padding: 0;
+  width: calc(204px * var(--k)); height: calc(40px * var(--k)); padding: 0;
+  border-bottom-width: calc(3px * var(--k));
 }
 #ui[data-touch] .hud-instruments .panel-content { position: relative; height: 100%; }
-#ui[data-touch] .hud-speed { position: absolute; left: 9px; top: 0; margin: 0; font-size: 44px; }
-#ui[data-touch] .hud-kmh { position: absolute; left: 82px; top: 5px; margin: 0; font-size: 10px; }
-#ui[data-touch] .hud-assists { position: absolute; right: 40px; top: 3px; gap: 2px; }
-#ui[data-touch] .hud-assists .tag { padding: 2px 4px; }
-#ui[data-touch] .hud-gear { right: 5px; top: 3px; width: 32px; height: 24px; font-size: 18px; }
-#ui[data-touch] .hud-instruments .tach-segments { position: absolute; left: 84px; right: 9px; bottom: 5px; gap: 2px; height: 7px; }
-#ui[data-touch] .hud-lap { left: max(24px, calc(env(safe-area-inset-left) + 14px)); top: var(--touch-top); width: min(240px, 36vw); }
+/* 规格未指定：车速放进右对齐的固定宽度框，三位数也不会压到 km/h。 */
+#ui[data-touch] .hud-speed {
+  position: absolute; left: calc(4px * var(--k)); top: calc(1px * var(--k)); width: calc(70px * var(--k));
+  margin: 0; text-align: right; font-size: calc(34px * var(--k));
+}
+#ui[data-touch] .hud-kmh {
+  position: absolute; left: calc(80px * var(--k)); top: calc(5px * var(--k)); margin: 0; font-size: calc(9px * var(--k));
+}
+#ui[data-touch] .hud-assists { position: absolute; right: calc(34px * var(--k)); top: calc(3px * var(--k)); gap: calc(2px * var(--k)); }
+#ui[data-touch] .hud-assists .tag { padding: calc(1px * var(--k)) calc(3px * var(--k)); font-size: calc(9px * var(--k)); }
+#ui[data-touch] .hud-gear {
+  right: calc(4px * var(--k)); top: calc(3px * var(--k)); width: calc(26px * var(--k)); height: calc(20px * var(--k));
+  font-size: calc(15px * var(--k));
+}
+#ui[data-touch] .hud-instruments .tach-segments {
+  position: absolute; left: calc(80px * var(--k)); right: calc(8px * var(--k)); bottom: calc(5px * var(--k));
+  gap: calc(2px * var(--k)); height: calc(6px * var(--k));
+}
+#ui[data-touch] .hud-lap {
+  --k: var(--hud-lap-k, 1);
+  left: max(24px, calc(env(safe-area-inset-left) + 14px)); top: var(--touch-top);
+  /* 规格未指定：宽度不超过半屏减去顶部工具钮的一半，16:9 窄屏上也不压住暂停钮。 */
+  width: min(calc(228px * var(--k)), calc(50vw - 92px));
+  padding: calc(6px * var(--k)) calc(11px * var(--k)) calc(7px * var(--k));
+  border-left-width: calc(3px * var(--k));
+}
+#ui[data-touch] .hud-lap .panel-content {
+  display: grid; grid-template-columns: calc(96px * var(--k)) minmax(0, 1fr);
+  column-gap: calc(10px * var(--k)); align-items: center;
+}
+#ui[data-touch] .hud-lap-label { grid-area: 1 / 1; font-size: calc(10px * var(--k)); }
+#ui[data-touch] .hud-time {
+  grid-area: 2 / 1; margin: calc(1px * var(--k)) 0 0; font-size: calc(22px * var(--k)); line-height: 1.1; white-space: nowrap;
+}
+#ui[data-touch] .hud-lap dl {
+  grid-area: 1 / 2 / 3 / 3; padding: 0 0 0 calc(9px * var(--k)); border-top: 0; border-left: 1px solid var(--line);
+  gap: calc(3px * var(--k)) calc(7px * var(--k)); font-size: calc(11px * var(--k));
+}
 @media (orientation: landscape) and (max-height: 355px) {
   /* 规格未指定：可用高度不足时，速度表向左避开踏板。 */
   #ui[data-touch] .hud-instruments { right: calc(env(safe-area-inset-right) + 245px); }

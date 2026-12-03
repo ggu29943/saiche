@@ -12,10 +12,16 @@ export interface TouchPlacement {
   scale: number;
   opacity: number;
 }
+/** 比赛 HUD 里可调大小的两块：圈速框和速度表。位置固定在左上和右上，只调大小。 */
+export type HudPanel = 'lap' | 'speed';
+export interface HudPlacement {
+  scale: number;
+}
 export interface TouchLayout {
   version: 1;
   steerMode: SteerMode;
   controls: Record<TouchControl, TouchPlacement>;
+  hud: Record<HudPanel, HudPlacement>;
 }
 export interface TouchBox { left: number; top: number; width: number; height: number }
 
@@ -47,6 +53,8 @@ const defaults = {
 } as const satisfies Record<TouchControl, Omit<TouchPlacement, 'scale' | 'opacity'> & { width: number; height: number }>;
 
 export const TOUCH_IDS = Object.keys(defaults) as TouchControl[];
+export const HUD_PANELS: readonly HudPanel[] = ['lap', 'speed'];
+export const isHudPanel = (id: TouchControl | HudPanel): id is HudPanel => id === 'lap' || id === 'speed';
 export const touchSize = (id: TouchControl) => ({ width: defaults[id].width, height: defaults[id].height });
 
 function defaultPlacement(id: TouchControl): TouchPlacement {
@@ -58,8 +66,15 @@ function eachControl(make: (id: TouchControl) => TouchPlacement) {
   return Object.fromEntries(TOUCH_IDS.map(id => [id, make(id)])) as TouchLayout['controls'];
 }
 
+function eachHud(make: (id: HudPanel) => HudPlacement) {
+  return Object.fromEntries(HUD_PANELS.map(id => [id, make(id)])) as TouchLayout['hud'];
+}
+
 export function defaultTouchLayout(): TouchLayout {
-  return { version: 1, steerMode: 'buttons', controls: eachControl(defaultPlacement) };
+  return {
+    version: 1, steerMode: 'buttons', controls: eachControl(defaultPlacement),
+    hud: eachHud(() => ({ scale: 1 })),
+  };
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -73,7 +88,7 @@ function finite(value: unknown): value is number {
 export function readTouchLayout(): TouchLayout {
   const data = record(getJSON<unknown>(TOUCH_LAYOUT_KEY));
   if (data.version !== 1) return defaultTouchLayout();
-  const controls = record(data.controls);
+  const controls = record(data.controls), hud = record(data.hud);
   return {
     version: 1,
     steerMode: data.steerMode === 'bar' ? 'bar' : 'buttons',
@@ -88,6 +103,11 @@ export function readTouchLayout(): TouchLayout {
         scale: clamp(scale, TOUCH_SCALE.min, TOUCH_SCALE.max),
         opacity: clamp(opacity, TOUCH_OPACITY.min, TOUCH_OPACITY.max),
       };
+    }),
+    // 旧版存档没有 hud 字段，缺失或非法时逐项回退为 100%。
+    hud: eachHud(id => {
+      const { scale } = record(hud[id]);
+      return { scale: finite(scale) ? clamp(scale, TOUCH_SCALE.min, TOUCH_SCALE.max) : 1 };
     }),
   };
 }

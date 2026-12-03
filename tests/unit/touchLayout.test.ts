@@ -67,6 +67,25 @@ test('clamps numeric scale and opacity to their limits', () => {
   expect(readTouchLayout().controls.brake).toMatchObject({ scale: .5, opacity: 1 });
 });
 
+test('keeps the HUD at 100 % by default and reads, defaults and clamps saved HUD sizes', () => {
+  const storage = memoryStorage();
+  const defaults = defaultTouchLayout();
+  expect(defaults.hud).toEqual({ lap: { scale: 1 }, speed: { scale: 1 } });
+  // 旧版存档没有 hud 字段。
+  storage.setItem(TOUCH_LAYOUT_KEY, JSON.stringify({ version: 1, steerMode: 'bar', controls: defaults.controls }));
+  expect(readTouchLayout()).toEqual({ ...defaults, steerMode: 'bar' });
+  storage.setItem(TOUCH_LAYOUT_KEY, JSON.stringify({ ...defaults, hud: { lap: { scale: .8 }, speed: { scale: '1.2' } } }));
+  expect(readTouchLayout().hud).toEqual({ lap: { scale: .8 }, speed: { scale: 1 } });
+  storage.setItem(TOUCH_LAYOUT_KEY, JSON.stringify({ ...defaults, hud: { lap: { scale: 3 }, speed: { scale: .1 } } }));
+  expect(readTouchLayout().hud).toEqual({ lap: { scale: 1.5 }, speed: { scale: .5 } });
+  storage.setItem(TOUCH_LAYOUT_KEY, JSON.stringify({ ...defaults, hud: [] }));
+  expect(readTouchLayout().hud).toEqual(defaults.hud);
+  const saved = { ...defaults, hud: { lap: { scale: .75 }, speed: { scale: 1.3 } } };
+  saveTouchLayout(saved);
+  expect(readTouchLayout()).toEqual(saved);
+  expect(mirrorTouchLayout(saved).hud).toEqual(saved.hud);
+});
+
 test('uses inclusive centre anchors at 40 and 60 percent and bottom at 50 percent', () => {
   const viewport = { width: 1000, height: 400, insets: { left: 13, top: 11, right: 17, bottom: 19 } };
   const at = (x: number, y: number) => anchorTouchBox({ left: x - 50, top: y - 30, width: 100, height: 60 }, viewport, 1, .8);

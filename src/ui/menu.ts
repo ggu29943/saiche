@@ -18,6 +18,7 @@ import type { Showroom } from '@/render/showroom';
 import { Title } from './screens/title';
 import { MENU_HEIGHT, MENU_WIDTH, SpeedLines } from './speedLines';
 import { TouchEditor } from './touchEditor';
+import { readTouchLayout, type TouchLayout } from './touchLayout';
 import type { TouchOverlay } from './touchOverlay';
 
 export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'carSelect' | 'trackSelect' | 'loading' |
@@ -48,7 +49,12 @@ export class Menu {
     this.carSelect = new CarSelect(selection, showroom, () => { void this.show('trackSelect'); }, () => { void this.show('mainMenu'); });
     const race = () => drive()?.race;
     this.help = new HelpScreen(() => { void this.show('mainMenu'); });
-    this.touchEditor = new TouchEditor(layout => this.touch.setLayout(layout), this.closeTouchEditor);
+    const applyTouchLayout = (layout: TouchLayout) => {
+      this.touch.setLayout(layout);
+      settingsScreen.refreshTouchLayout();
+    };
+    const settingsScreen = new SettingsScreen(() => { void this.show(this.settingsReturn); }, this.openTouchEditor, applyTouchLayout);
+    this.touchEditor = new TouchEditor(applyTouchLayout, this.closeTouchEditor);
     this.shell.append(this.touchEditor.element);
     this.screens = {
       title: new Title(() => {
@@ -74,7 +80,7 @@ export class Menu {
         void this.show(id === 'racing' && race()?.phase === 'countdown' ? 'countdown' : id);
       }),
       results: new ResultsScreen(race, id => { void this.show(id); }),
-      settings: new SettingsScreen(() => { void this.show(this.settingsReturn); }, this.openTouchEditor),
+      settings: settingsScreen,
       help: this.help,
     };
     this.nav = new MenuNav(action => {
@@ -119,7 +125,7 @@ export class Menu {
     // 规格未指定：保留设置页的滚动和焦点，编辑时以同一赛道画面为背景。
     active.layer.inert = true;
     this.shell.classList.add('is-touch-editing');
-    this.touchEditor.open(this.touch.currentLayout);
+    this.touchEditor.open(readTouchLayout());
   };
 
   private closeTouchEditor = () => {

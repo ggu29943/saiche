@@ -76,6 +76,7 @@ test('uses the landscape menus, holds the accelerator and pauses in portrait', a
   const ipad = info.project.name === 'ipad';
   await page.addInitScript(() => {
     localStorage.setItem('apex.settings.v1', JSON.stringify({ version: 1, assists: { autoGear: false } }));
+    localStorage.setItem('apex.touchLayout.v1', JSON.stringify({ version: 1, steerMode: 'bar' }));
   });
   await page.goto('/?q=low');
   const landscape = page.viewportSize()!;
@@ -118,6 +119,7 @@ test('uses the landscape menus, holds the accelerator and pauses in portrait', a
   await expectDefaults(overlay, ipad);
   await expectNoOverlap(overlay, page.locator('.menu-layer .hud'));
   const steer = control(overlay, 'steer');
+  await expect(steer).toHaveAttribute('data-mode', 'bar');
   const bar = await box(steer);
   const touch = { pointerId: 20, pointerType: 'touch', clientY: bar.top + bar.height / 2 };
   const centre = bar.left + bar.width / 2;
@@ -150,10 +152,17 @@ test('uses the landscape menus, holds the accelerator and pauses in portrait', a
   await expect(accelerator).toBeVisible();
 });
 
-test('rejects overlap, persists a free layout, mirrors and resets it, and switches steering modes', async ({ page }, info) => {
+test('edits, persists and resets the touch layout and switches steering modes in settings', async ({ page }, info) => {
   const ipad = info.project.name === 'ipad';
   const overlay = page.locator('.touch-overlay');
+  const raceSteer = control(overlay, 'steer');
+  const touchSettings = page.getByRole('region', { name: '触屏布局', exact: true });
+  const steerMode = touchSettings.getByRole('group', { name: '转向方式', exact: true });
+  const buttonsMode = steerMode.getByRole('button', { name: '左右按键', exact: true });
+  const barMode = steerMode.getByRole('button', { name: '拖动条', exact: true });
   const editor = page.getByRole('dialog', { name: '触屏布局' });
+  const editorSteer = control(editor, 'steer');
+  const properties = editor.locator('.touch-properties');
   const startRace = async () => {
     await waitForScreen(page, 'title');
     await page.evaluate(async () => {
@@ -163,21 +172,55 @@ test('rejects overlap, persists a free layout, mirrors and resets it, and switch
     await waitForScreen(page, 'racing');
     await expect(page.locator('#game canvas')).toHaveAttribute('data-ready', 'true', { timeout: 30000 });
   };
-  const openEditor = async () => {
+  const openSettings = async () => {
     await page.getByRole('button', { name: '暂停', exact: true }).tap();
     await waitForScreen(page, 'paused');
     await page.getByRole('button', { name: '设置', exact: true }).tap();
     await waitForScreen(page, 'settings');
-    await page.getByRole('button', { name: '编辑布局', exact: true }).tap();
+  };
+  const openEditor = async () => {
+    await touchSettings.getByRole('button', { name: '编辑布局', exact: true }).tap();
     await expect(editor).toBeVisible();
+  };
+  const resumeRace = async () => {
+    await page.keyboard.press('Escape');
+    await waitForScreen(page, 'paused');
+    await page.getByRole('button', { name: '继续', exact: true }).tap();
+    await waitForScreen(page, 'racing');
+  };
+  const expectLeftSteering = async () => {
+    await expect(raceSteer).toHaveAttribute('data-mode', 'buttons');
+    const left = raceSteer.getByRole('button', { name: '左转', exact: true });
+    const finger = { pointerId: 22, pointerType: 'touch' };
+    await left.dispatchEvent('pointerdown', finger);
+    await expect(raceSteer).toHaveAttribute('data-steer', '1.00');
+    await left.dispatchEvent('pointerup', finger);
+    await expect(raceSteer).toHaveAttribute('data-steer', '0.00');
   };
 
   await page.goto('/?q=low');
   await startRace();
+  await expectLeftSteering();
   const hud = page.locator('.menu-layer .hud');
   const raceHud = await Promise.all(hudClasses.map(name => box(hud.locator(name))));
+  await openSettings();
+  await expect(buttonsMode).toHaveAttribute('aria-pressed', 'true');
+  await expect(barMode).toHaveAttribute('aria-pressed', 'false');
+  await barMode.tap();
+  await expect(barMode).toHaveAttribute('aria-pressed', 'true');
+  await resumeRace();
+  await expect(raceSteer).toHaveAttribute('data-mode', 'bar');
+
+  await openSettings();
   await openEditor();
   await expectDefaults(editor, ipad);
+  await expect(editorSteer).toHaveAttribute('data-mode', 'bar');
+  const bar = await box(editorSteer);
+  await page.mouse.click(bar.left + bar.width / 2, bar.top + bar.height / 2);
+  await expect(editor.getByText('转向条 · 100 %', { exact: true })).toBeVisible();
+  await expect(properties.getByText('转向条', { exact: true })).toBeVisible();
+  await expect(properties.getByText('转向方式', { exact: true })).toHaveCount(0);
+  await expect(properties.getByRole('button', { name: /拖动条|左右按键/, includeHidden: true })).toHaveCount(0);
   const placeholder = editor.locator('.touch-hud-placeholder');
   const editorHud = await Promise.all(hudClasses.map(name => box(placeholder.locator(name))));
   expect(editorHud).toEqual(raceHud);
@@ -186,7 +229,6 @@ test('rejects overlap, persists a free layout, mirrors and resets it, and switch
   const original = await box(throttle);
   const x = original.left + original.width / 2, y = original.top + original.height / 2;
   const reset = editor.getByRole('button', { name: '重置默认', exact: true });
-  await reset.tap();
   const stored = () => page.evaluate(() => localStorage.getItem('apex.touchLayout.v1'));
   const before = await stored();
   expect(before).not.toBeNull();
@@ -227,7 +269,10 @@ test('rejects overlap, persists a free layout, mirrors and resets it, and switch
 
   await page.reload();
   await startRace();
+  await expect(raceSteer).toHaveAttribute('data-mode', 'bar');
   expect(await box(control(overlay, 'throttle'))).toEqual(moved);
+  await openSettings();
+  await expect(barMode).toHaveAttribute('aria-pressed', 'true');
   await openEditor();
 
   await page.mouse.click(moved.left + moved.width / 2, moved.top + moved.height / 2);
@@ -255,24 +300,20 @@ test('rejects overlap, persists a free layout, mirrors and resets it, and switch
   await reset.tap();
   await expectDefaults(editor, ipad);
   await expect(throttle).toHaveCSS('opacity', '1');
-  const steer = control(editor, 'steer');
-  await expect(steer).toHaveAttribute('data-mode', 'bar');
-  const bar = await box(steer);
-  await page.mouse.click(bar.left + bar.width / 2, bar.top + bar.height / 2);
-  await editor.getByRole('button', { name: '左右按键', exact: true }).tap();
-  await expect(steer).toHaveAttribute('data-mode', 'buttons');
+  await expect(editorSteer).toHaveAttribute('data-mode', 'buttons');
+  await page.mouse.click(bar.left + bar.width / 4, bar.top + bar.height / 2);
+  await expect(editor.getByText('转向键 · 100 %', { exact: true })).toBeVisible();
+  await expect(properties.getByText('转向键', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(editor).toBeHidden();
   await waitForScreen(page, 'settings');
-  await page.keyboard.press('Escape');
-  await waitForScreen(page, 'paused');
-  await page.getByRole('button', { name: '继续', exact: true }).tap();
-  await waitForScreen(page, 'racing');
+  await expect(buttonsMode).toHaveAttribute('aria-pressed', 'true');
+  await steerMode.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(barMode).toHaveAttribute('aria-pressed', 'true');
+  await buttonsMode.tap();
+  await expect(buttonsMode).toHaveAttribute('aria-pressed', 'true');
+  await resumeRace();
   await expectDefaults(overlay, ipad);
-  const left = overlay.getByRole('button', { name: '左转', exact: true });
-  const finger = { pointerId: 22, pointerType: 'touch' };
-  await left.dispatchEvent('pointerdown', finger);
-  await expect(control(overlay, 'steer')).toHaveAttribute('data-steer', '1.00');
-  await left.dispatchEvent('pointerup', finger);
-  await expect(control(overlay, 'steer')).toHaveAttribute('data-steer', '0.00');
+  await expectLeftSteering();
 });

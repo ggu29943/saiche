@@ -2,6 +2,7 @@ import * as settings from '@/game/settings';
 import { button, keyHint, panel, segments, stripes } from '../components';
 import { FocusList, h, type MenuAction } from '../dom';
 import { menuStrings, S, touchEditorStrings } from '../strings';
+import { readTouchLayout, saveTouchLayout, type SteerMode, type TouchLayout } from '../touchLayout';
 import type { Screen } from './screen';
 
 type Direction = -1 | 1;
@@ -12,10 +13,12 @@ export class SettingsScreen implements Screen {
   private root?: HTMLElement;
   private focus?: FocusList;
   private unsubscribe?: () => void;
-  private touchEntry?: HTMLButtonElement;
+  private touchGroup?: HTMLElement;
+  private refreshSteerMode?: () => void;
   private readonly adjustments = new Map<HTMLElement, (direction: Direction) => void>();
 
-  constructor(private readonly back: () => void, private readonly editTouch: () => void) {}
+  constructor(private readonly back: () => void, private readonly editTouch: () => void,
+    private readonly applyTouchLayout: (layout: TouchLayout) => void) {}
 
   mount(parent: HTMLElement) {
     const focusables: HTMLElement[] = [];
@@ -50,9 +53,27 @@ export class SettingsScreen implements Screen {
       h('span', {}, [copy.camera]), control(cameras.element, cameras.refresh, cameras.adjust),
     ]);
     const ghost = toggle(copy.ghost, () => settings.get().showGhost, showGhost => settings.update({ showGhost }));
-    const touchEntry = this.touchEntry = button(touchEditorStrings.edit, this.editTouch, 'touch-edit-entry');
+    const touchEntry = button(touchEditorStrings.edit, this.editTouch, 'touch-edit-entry');
     focusables.push(touchEntry);
-    const touchRow = group(touchEditorStrings.title, 'settings-inline settings-touch-editor', [touchEntry]);
+    const steerModes = segments<SteerMode>(touchEditorStrings.steerMode,
+      { buttons: touchEditorStrings.buttons, bar: touchEditorStrings.bar },
+      () => readTouchLayout().steerMode, steerMode => {
+        const layout = { ...readTouchLayout(), steerMode };
+        saveTouchLayout(layout);
+        this.applyTouchLayout(layout);
+      });
+    this.refreshSteerMode = steerModes.refresh;
+    const touchGroup = this.touchGroup = h('section', {
+      class: 'settings-group settings-touch-editor', 'aria-labelledby': 'settings-touch-title',
+    }, [
+      h('div', { class: 'settings-inline' }, [
+        h('h2', { id: 'settings-touch-title' }, [touchEditorStrings.title]), touchEntry,
+      ]),
+      h('div', { class: 'camera-row' }, [
+        h('span', {}, [touchEditorStrings.steerMode]),
+        control(steerModes.element, steerModes.refresh, steerModes.adjust),
+      ]),
+    ]);
 
     const volumeRows = (['master', 'engine', 'effects'] as const).map(key => {
       const id = 'volume-' + key;
@@ -82,7 +103,7 @@ export class SettingsScreen implements Screen {
           group(copy.assists, '', [h('div', { class: 'setting-grid assists-grid' }, driving)]),
           group(copy.steerAssist, '', [h('div', { class: 'setting-grid steering-grid' }, steering)]),
           group(copy.display, 'display-settings', [cameraRow, ghost]),
-          touchRow,
+          touchGroup,
           group(copy.volume, '', volumeRows),
           h('p', { class: 'settings-note' }, [copy.note]),
         ]),
@@ -104,13 +125,15 @@ export class SettingsScreen implements Screen {
     this.focus.focus();
   }
 
+  refreshTouchLayout() { this.refreshSteerMode?.(); }
+
   onAction(action: MenuAction) {
     if (action === 'back') this.back();
     if (!this.focus) return;
     if (action === 'up' || action === 'down') {
       const direction = action === 'up' ? -1 : 1;
       this.focus.move(direction);
-      if (this.focus.current === this.touchEntry && !this.touchEntry?.offsetParent) this.focus.move(direction);
+      while (this.touchGroup?.contains(this.focus.current) && !this.touchGroup.offsetParent) this.focus.move(direction);
     }
     if (action === 'left' || action === 'right') this.adjustments.get(this.focus.current)?.(action === 'left' ? -1 : 1);
     if (action === 'confirm') this.focus.confirm();
@@ -121,7 +144,8 @@ export class SettingsScreen implements Screen {
     this.unsubscribe = undefined;
     this.focus?.dispose();
     this.focus = undefined;
-    this.touchEntry = undefined;
+    this.touchGroup = undefined;
+    this.refreshSteerMode = undefined;
     this.adjustments.clear();
     this.root?.remove();
     this.root = undefined;

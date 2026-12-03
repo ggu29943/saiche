@@ -20,8 +20,6 @@ export class TouchOverlay {
     });
   }
 
-  get currentLayout() { return this.layout; }
-
   setLayout(layout: TouchLayout) {
     this.layout = layout;
     if (!this.element.hidden) this.pads.layout(layout);

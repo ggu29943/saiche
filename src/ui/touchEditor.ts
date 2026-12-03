@@ -7,7 +7,7 @@ import { S, touchEditorStrings as copy } from './strings';
 import {
   TOUCH_GRID, TOUCH_IDS, TOUCH_OPACITY, TOUCH_SCALE, anchorTouchBox, defaultTouchLayout, mirrorTouchLayout,
   resizeTouchBox, saveTouchLayout, snapTouchBox, touchBox, touchBoxesOverlap,
-  type ResizeCorner, type SteerMode, type TouchBox, type TouchLayout, type TouchViewport,
+  type ResizeCorner, type TouchBox, type TouchLayout, type TouchViewport,
 } from './touchLayout';
 import { TouchPads, placeTouchBox } from './touchPads';
 
@@ -40,13 +40,10 @@ export class TouchEditor {
   private readonly name = h('b');
   private readonly scale = this.range('scale', TOUCH_SCALE.min, TOUCH_SCALE.max);
   private readonly opacity = this.range('opacity', TOUCH_OPACITY.min, TOUCH_OPACITY.max);
-  private readonly modeButtons = (['bar', 'buttons'] as const).map(mode =>
-    button(copy[mode], () => this.changeMode(mode), 'touch-editor-button'));
-  private readonly modes = h('div', { class: 'touch-editor-modes' }, [h('span', {}, [copy.steerMode]), ...this.modeButtons]);
   private readonly panel = h('section', { class: 'touch-properties', hidden: true }, [
     h('div', { class: 'unskew' }, [
       h('header', {}, [this.name, h('span', {}, [copy.selected])]),
-      this.scale.row, this.opacity.row, this.modes,
+      this.scale.row, this.opacity.row,
     ]),
   ]);
   private readonly done = button(copy.done, () => this.finish(), 'touch-editor-button touch-editor-done');
@@ -135,10 +132,6 @@ export class TouchEditor {
     this.layout = layout;
     this.save();
     this.draw();
-  }
-
-  private changeMode(steerMode: SteerMode) {
-    this.replaceLayout({ ...this.layout, steerMode });
   }
 
   private range(field: RangeField, min: number, max: number) {
@@ -274,7 +267,7 @@ export class TouchEditor {
 
   private drawSelection(id: TouchControl, box: TouchBox, viewport: TouchViewport, scale: number, overlap = false) {
     this.panel.hidden = this.label.hidden = false;
-    const name = S.touch[id];
+    const name = id === 'steer' && this.layout.steerMode === 'buttons' ? S.touch.steerKeys : S.touch[id];
     this.name.textContent = name;
     this.outlines.get(id)?.classList.toggle('overlap', overlap);
     this.label.classList.toggle('overlap', overlap);
@@ -283,8 +276,6 @@ export class TouchEditor {
     this.label.style.top = box.top - 7 - this.label.offsetHeight + 'px';
     this.scale.set(scale);
     this.opacity.set(this.layout.controls[id].opacity);
-    this.modes.hidden = id !== 'steer';
-    this.modeButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(this.layout.steerMode === (i === 0 ? 'bar' : 'buttons'))));
 
     const { offsetWidth: width, offsetHeight: height } = this.panel;
     let left = (viewport.width - width) / 2;

@@ -26,6 +26,14 @@ test.each([
   expect(touchBox(id, defaultTouchLayout().controls[id], pixel)).toEqual({ left, top, width, height });
 });
 
+test('defaults to steering buttons with no saved mode', () => {
+  const storage = memoryStorage();
+  expect(defaultTouchLayout().steerMode).toBe('buttons');
+  expect(readTouchLayout().steerMode).toBe('buttons');
+  storage.setItem(TOUCH_LAYOUT_KEY, JSON.stringify({ version: 1, controls: defaultTouchLayout().controls }));
+  expect(readTouchLayout().steerMode).toBe('buttons');
+});
+
 test('reads the versioned layout and defaults only invalid or missing controls', () => {
   const storage = memoryStorage();
   const defaults = defaultTouchLayout();
@@ -37,7 +45,10 @@ test('reads the versioned layout and defaults only invalid or missing controls',
     },
   }));
   const expected = { ...defaults, controls: { ...defaults.controls, throttle: valid } };
+  expect(readTouchLayout().steerMode).toBe('buttons');
   expect(readTouchLayout()).toEqual(expected);
+  saveTouchLayout({ ...expected, steerMode: 'bar' });
+  expect(readTouchLayout()).toEqual({ ...expected, steerMode: 'bar' });
   saveTouchLayout({ ...expected, steerMode: 'buttons' });
   expect(readTouchLayout()).toEqual({ ...expected, steerMode: 'buttons' });
   storage.setItem(TOUCH_LAYOUT_KEY, '{"version":2}');

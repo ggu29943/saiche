@@ -71,8 +71,9 @@
 .touch-steer-key.held { border-color: #FF6A3D; background: rgba(255,77,46,.55); }
 
 .settings-touch-editor { display: none; }
-#ui[data-touch] .settings-touch-editor { display: flex; }
+#ui[data-touch] .settings-touch-editor { display: block; }
 .settings-touch-editor .touch-edit-entry { min-width: 0; height: 36px; font-size: 14px; }
+.settings-touch-editor .camera-row { margin: 4px 0 0; }
 .menu-shell.is-touch-editing > :is(.menu-layer, .menu-scrim, .menu-speed-lines) { visibility: hidden; }
 .touch-editor {
   position: absolute; inset: 0; z-index: 3; pointer-events: auto;
@@ -97,7 +98,7 @@
   border: 1px solid rgba(255,255,255,.16); background: rgba(10,12,17,.7);
   font: 700 11px/1 var(--font); letter-spacing: .1em;
 }
-.touch-editor .touch-editor-done, .touch-editor .touch-editor-button[aria-pressed="true"] {
+.touch-editor .touch-editor-done {
   background: var(--accent); border-color: var(--accent);
 }
 .touch-editor .touch-surface { z-index: 2; }
@@ -157,10 +158,6 @@
 .touch-editor-range::-webkit-slider-thumb { appearance: none; width: 6px; height: 14px; margin-top: -5px; background: #fff; border: 0; }
 .touch-editor-range::-moz-range-track { height: 4px; background: var(--touch-track); }
 .touch-editor-range::-moz-range-thumb { width: 6px; height: 14px; background: #fff; border: 0; border-radius: 0; }
-.touch-editor-modes { display: flex; align-items: center; gap: 5px; font: 700 11px/1 var(--font); }
-.touch-editor-modes > span { margin-right: auto; }
-.touch-editor-modes .touch-editor-button { padding: 5px 7px; letter-spacing: 0; }
-
 .rotate-screen {
   position: absolute; inset: 0; z-index: 4; display: grid; align-content: center; justify-items: center;
   gap: 32px; background: var(--panel-solid); touch-action: none; font-weight: 700;

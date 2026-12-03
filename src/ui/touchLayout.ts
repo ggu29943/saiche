@@ -59,7 +59,7 @@ function eachControl(make: (id: TouchControl) => TouchPlacement) {
 }
 
 export function defaultTouchLayout(): TouchLayout {
-  return { version: 1, steerMode: 'bar', controls: eachControl(defaultPlacement) };
+  return { version: 1, steerMode: 'buttons', controls: eachControl(defaultPlacement) };
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -76,7 +76,7 @@ export function readTouchLayout(): TouchLayout {
   const controls = record(data.controls);
   return {
     version: 1,
-    steerMode: data.steerMode === 'buttons' ? 'buttons' : 'bar',
+    steerMode: data.steerMode === 'bar' ? 'bar' : 'buttons',
     controls: eachControl(id => {
       const { ax, ay, dx, dy, scale, opacity } = record(controls[id]);
       if ((ax !== 'left' && ax !== 'center' && ax !== 'right') || (ay !== 'top' && ay !== 'bottom') ||

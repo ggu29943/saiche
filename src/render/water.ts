@@ -106,8 +106,10 @@ export async function buildWater(scene: Scene, track: TrackData, assets: AssetMa
   }));
   deepWater.name = 'deep-water-background';
   deepWater.renderOrder = surface.renderOrder - .5;
-  deepWater.matrix.copy(surface.matrix);
+  deepWater.position.copy(surface.position);
+  deepWater.rotation.copy(surface.rotation);
   deepWater.matrixAutoUpdate = false;
+  deepWater.updateMatrix();
   scene.add(deepWater, surface);
 
   let reflection: WebGLRenderTarget | null = null;

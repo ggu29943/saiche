@@ -26,12 +26,14 @@ export class Minimap {
     this.element.append(this.ghost,this.player);
   }
   update(player: {x:number; z:number}, ghost: {x:number; z:number} | null) {
-    const place=(circle: SVGCircleElement,p: {x:number;z:number})=>{
-      const [x,y]=this.track.minimapPoint(p.x,p.z);
-      circle.setAttribute('cx',x.toFixed(2)); circle.setAttribute('cy',y.toFixed(2));
-    };
-    place(this.player,player);
+    this.place(this.player,player);
     this.ghost.style.display=ghost?'':'none';
-    if(ghost) place(this.ghost,ghost);
+    if(ghost) this.place(this.ghost,ghost);
+  }
+
+  private place(circle: SVGCircleElement, position: {x:number;z:number}) {
+    const [x,y]=this.track.minimapPoint(position.x,position.z);
+    circle.style.setProperty('cx',x.toFixed(2)+'px');
+    circle.style.setProperty('cy',y.toFixed(2)+'px');
   }
 }

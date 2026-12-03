@@ -30,6 +30,8 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
       sky.name = 'procedural-sky';
       sky.renderOrder = -3;
       sky.scale.setScalar(10000);
+      sky.matrixAutoUpdate = false;
+      sky.updateMatrix();
       const u = sky.material.uniforms;
       for (const [key, value] of Object.entries(env.skyFallback)) u[key].value = value;
       if (coastal) {

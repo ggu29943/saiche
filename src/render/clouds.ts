@@ -84,6 +84,8 @@ export function createClouds(track: TrackData, sunDirection: Vector3) {
   dome.name = 'clouds';
   dome.renderOrder = -2;
   dome.frustumCulled = false;
+  dome.matrixAutoUpdate = false;
+  dome.updateMatrix();
   const start = performance.now();
   function update() { elapsed.value = (performance.now() - start) / 1000; }
   function dispose() {

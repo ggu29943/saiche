@@ -16,6 +16,11 @@ function deltaText(label: HTMLElement, ms: number) {
   label.style.color=ms<0?'var(--good)':ms>0?'var(--bad)':'var(--text)';
 }
 
+function assistLight(element: HTMLElement, active: boolean) {
+  const color = active ? 'var(--amber)' : '';
+  element.style.color = element.style.borderColor = color;
+}
+
 function lapDisplay() {
   const lap=h('div',{class:'hud-lap-label num'},[S.hud.lap(1)]);
   const current=h('strong',{class:'hud-time num'},[formatLap(0)]);
@@ -50,6 +55,9 @@ export class Hud {
   private readonly abs=h('span',{class:'tag'},[h('b',{class:'unskew'},['ABS'])]);
   private readonly tcs=h('span',{class:'tag'},[h('b',{class:'unskew'},['TCS'])]);
   private readonly tach=tachSegments();
+  private readonly tachBars=this.tach.querySelectorAll('i');
+  private litBars=0;
+  private atLimiter=false;
   private readonly map: Minimap;
   readonly element: HTMLElement;
   private gearNumber?: number;
@@ -60,9 +68,9 @@ export class Hud {
     const speedPanel=panel('hud-instruments',[
       h('div',{class:'hud-assists'},[this.abs,this.tcs]),this.gearFrame,this.speed,h('span',{class:'hud-kmh'},[S.hud.kmh]),this.tach]);
     const { limiterRpm,redlineRpm }=drive.vehicle.cfg.engine;
-    Array.from(this.tach.children).forEach((el,i)=>{
+    this.tachBars.forEach((el,i)=>{
       const rpm=(i+1)*limiterRpm/24;
-      el.classList.toggle('amber',rpm>=.85*redlineRpm && rpm<redlineRpm); el.classList.toggle('red',rpm>=redlineRpm);
+      el.style.setProperty('--rpm-lit',rpm>=redlineRpm?'#FF3B30':rpm>=.85*redlineRpm?'var(--amber)':'#E8EAED');
     });
     this.element=h('div',{class:'hud'},[this.laps.element,h('div',{class:'hud-centre'},[this.delta,this.sector]),
       panel('hud-map',[this.map.element]),speedPanel,this.notice]);
@@ -78,20 +86,22 @@ export class Hud {
     const previous=timer.laps.at(-1);
     text(last,previous?formatLap(previous.timeMs):S.empty);
     text(best,race.best?formatLap(race.best.lapMs):S.empty);
-    best.classList.toggle('personal-best',race.newRecord);
+    best.style.color=race.newRecord?'var(--best)':'';
     const delta=race.deltaMs;
-    this.delta.hidden=delta===null;
+    this.delta.style.display=delta===null?'none':'';
     if(delta!==null) deltaText(this.deltaValue,delta);
     const split=race.sector;
-    this.sector.hidden=!split || split.until<=timer.raceTime;
-    if(split && !this.sector.hidden) {
+    const visibleSplit=split && split.until>timer.raceTime;
+    this.sector.style.display=visibleSplit?'':'none';
+    if(visibleSplit) {
       text(this.splitName,S.hud.sector(split.index+1)); text(this.splitTime,formatLap(split.timeMs));
       if(split.deltaMs===null) text(this.splitDelta,S.empty); else deltaText(this.splitDelta,split.deltaMs);
-      this.sector.classList.toggle('faster-sector',split.deltaMs!==null && split.deltaMs<0);
+      this.sector.style.borderLeft=split.deltaMs!==null && split.deltaMs<0?'4px solid var(--best)':'';
     }
     const notice=race.notice;
-    this.notice.hidden=!race.wrongWay && (!notice || notice.until<=timer.raceTime);
-    if(!this.notice.hidden) {
+    const visibleNotice=race.wrongWay || (notice && notice.until>timer.raceTime);
+    this.notice.style.display=visibleNotice?'':'none';
+    if(visibleNotice) {
       let msg:string=S.hud.wrongWay;
       if(!race.wrongWay && notice) {
         msg=notice.type==='best'?S.hud.newBest(formatLap(notice.timeMs!)):notice.type==='reset'?S.hud.invalidReset:S.hud.invalidOff;
@@ -104,12 +114,20 @@ export class Hud {
       if(this.gearNumber!==undefined) this.flashUntil=timer.raceTime+.12;
       this.gearNumber=vehicle.gear; text(this.gear,vehicle.gear<0?'R':vehicle.gear===0?'N':String(vehicle.gear));
     }
-    this.gearFrame.classList.toggle('shifted',timer.raceTime<this.flashUntil);
-    this.abs.classList.toggle('active',vehicle.wheels.some(w=>w.absScale<1));
-    this.tcs.classList.toggle('active',vehicle.tcsScale<1);
-    const lit=Math.round(24*vehicle.rpm/vehicle.cfg.engine.limiterRpm);
-    for(let i=0;i<24;i++) this.tach.children[i].classList.toggle('lit',i<lit);
-    this.tach.classList.toggle('at-limiter',vehicle.limiterCut);
+    this.gearFrame.style.borderColor=timer.raceTime<this.flashUntil?'var(--accent)':'';
+    assistLight(this.abs,vehicle.wheels.some(w=>w.absScale<1));
+    assistLight(this.tcs,vehicle.tcsScale<1);
+    const lit=clamp(Math.round(24*vehicle.rpm/vehicle.cfg.engine.limiterRpm),0,this.tachBars.length);
+    for(let i=Math.min(lit,this.litBars);i<Math.max(lit,this.litBars);i++) {
+      const {style}=this.tachBars[i];
+      style.background=i<lit?'var(--rpm-lit)':'';
+      style.animation=i<lit?'var(--rpm-flash, none)':'';
+    }
+    this.litBars=lit;
+    if(this.atLimiter!==vehicle.limiterCut) {
+      this.atLimiter=vehicle.limiterCut;
+      this.tach.style.setProperty('--rpm-flash',this.atLimiter?'rpm-limit .1s steps(1,end) infinite':'none');
+    }
     this.map.update(car.carRoot.position,ghostView?.root.visible?ghostView.root.position:null);
   }
 }

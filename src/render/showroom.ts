@@ -59,6 +59,10 @@ export class Showroom {
     floor.rotation.x = -Math.PI/2; floor.receiveShadow = true;
     const ring = new THREE.Mesh(new THREE.RingGeometry(3.09,3.11,160), new THREE.MeshBasicMaterial({ color: '#FF4D2E' }));
     ring.rotation.x = -Math.PI/2; ring.position.y = .003;
+    for (const mesh of [floor, ring]) {
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+    }
     this.key.position.set(4,8,3); this.key.castShadow = true;
     this.key.shadow.mapSize.set(2048,2048);
     Object.assign(this.key.shadow.camera,{left:-5,right:5,top:5,bottom:-5,near:.1,far:22});

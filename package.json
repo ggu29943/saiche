@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "android:sync": "npm run build && npx cap sync android",
     "preview": "vite preview --port 4173",
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run",
@@ -14,6 +15,9 @@
     "assets:optimize": "node scripts/optimize-assets.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "8.6.3",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.6.3",
     "postprocessing": "6.36.4",
     "three": "0.169.0"
   },
@@ -22,6 +26,7 @@
     "@gltf-transform/functions": "4.1.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.6.3",
     "@gltf-transform/cli": "4.1.1",
     "@gltf-transform/core": "4.1.1",
     "@playwright/test": "1.48.2",

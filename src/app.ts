@@ -130,6 +130,8 @@ export class App {
     this.previous = performance.now();
     requestAnimationFrame(this.frame);
   }
+  get menuId() { return this.menu?.id; }
+
   private createMenu() {
     return new Menu(this.ui, this.changeMenu, this.selection, () => this.showroom, () => this.drive, this.input, this.audio, this.touch);
   }

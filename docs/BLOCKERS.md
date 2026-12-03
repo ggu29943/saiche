@@ -100,3 +100,11 @@
 | 1 | 192 | 644 | 167 | 101 | 649 | 2760 | 4514 |
 | 2 | 198 | 329 | 92 | 236 | 556 | 3188 | 4599 |
 | 3 | 237 | 435 | 217 | 430 | 278 | 2944 | 4541 |
+
+## 安卓 APK：Capacitor 与 Actions 的 Node.js 版本冲突（已解决）
+
+已快进同步 GitHub 的 `main`，当前为 `88a2b24`。npm 的 `latest` 标签指向 Capacitor core、cli、android 9.0.0 和 app 9.0.2。规格同时要求最新稳定大版本和 Actions 使用 Node.js 22。
+
+`npm view @capacitor/cli@latest engines` 返回 `node >=24.0.0`。核对 npm 发布包的 `bin/capacitor` 后确认，CLI 检测到 Node.js 22 会以状态码 1 退出，`npx cap sync android` 无法运行。
+
+用户决定保留 Node 22，使用 Capacitor 8。以后要升级 Capacitor 9 时，整个项目一起升到 Node 24。

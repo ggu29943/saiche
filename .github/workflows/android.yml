@@ -6,7 +6,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -30,3 +34,15 @@ jobs:
           name: apex-line-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Prepare APK for release
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk apex-line-debug.apk
+      - name: Publish latest debug APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-debug --cleanup-tag --yes || true
+          gh release create latest-debug apex-line-debug.apk \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "极限线 最新测试版（debug APK）" \
+            --notes "由提交 ${GITHUB_SHA::7} 自动构建。安卓 7 及以上可安装；调试签名，不能上架应用商店；安装前需在手机上允许「安装未知来源应用」。"

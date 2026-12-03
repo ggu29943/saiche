@@ -50,7 +50,6 @@ export async function buildRaceScene(trackId: keyof typeof TRACKS, carId: keyof 
     resources.beforeCompile?.();
     await stage('shaders');
     await display.prepareScene(level.scene, demo ? true : onProgress || restore ? 'race' : false);
-    report(1,'shaders');
     return { ...level, track, vehicle, world, carView, cameraRig, env: level.environment };
   } catch (error) { level.dispose(); throw error; }
 }

@@ -310,11 +310,15 @@ export class App {
       const progress: LoadProgress = (value, step) => this.menu?.loading.update(value, step);
       const generation=this.generation+1;
       this.raceLoading=this.openTrack(trackId, { cfg: CARS[carId], paintIndex: settings.get().paint[carId] },progress).then(async () => {
-        // The grid lights start once the player can see the track, including on a cold GPU.
+        // Warm up at the grid through DriveScene.draw with the race composer, shadows and post effects.
+        // Keep the shaders stage open until that first frame's GPU fence has completed.
         while (generation===this.generation && this.drive && !this.demo && !this.display?.renderer.domElement.dataset.ready) {
           await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
         }
-        if (generation===this.generation && this.menu?.id === 'loading' && this.drive && !this.demo) return this.menu.show('countdown');
+        if (generation===this.generation && this.menu?.id === 'loading' && this.drive && !this.demo) {
+          progress(1, 'shaders');
+          return this.menu.show('countdown');
+        }
       });
       return;
     }

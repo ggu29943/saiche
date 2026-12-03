@@ -442,7 +442,7 @@
 
 ### T55 构建体积与加载时间
 - **依赖**：T54
-- **做什么**：`npm run build`，记录 `dist/assets/*.js` 的总大小（gzip 前后都记）。写一个 e2e `loadtime.spec.ts`：从 `startRace('valley','hatch')` 调用到 screen 变为 countdown 的耗时，桌面端 ≤ 4000 ms（10 §10.3）。
+- **做什么**：`npm run build`，记录 `dist/assets/*.js` 的总大小（gzip 前后都记）。在 `loadtime.spec.ts` 用键盘进入选赛道页，等进场动画结束后，在页面内计时派发 Enter，到 `countdown` 出现为止。桌面端耗时 ≤ 4000 ms（10 §10.3）。
 - **验收**：loadtime.spec 通过。如果超时，先确认是否忘了 `compileAsync`，以及地形是否重复计算了最近点。
 - **提交**：`T55: 加载时间`
 

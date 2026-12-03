@@ -5,7 +5,7 @@ import { panel } from './components';
 import { h } from './dom';
 import { Minimap } from './minimap';
 import { tachSegments } from './selection';
-import { S } from './strings';
+import { S, touchEditorStrings } from './strings';
 
 function text(element: HTMLElement, next: string) {
   if (element.textContent !== next) element.textContent=next;
@@ -16,11 +16,26 @@ function deltaText(label: HTMLElement, ms: number) {
   label.style.color=ms<0?'var(--good)':ms>0?'var(--bad)':'var(--text)';
 }
 
+function lapDisplay() {
+  const lap=h('div',{class:'hud-lap-label num'},[S.hud.lap(1)]);
+  const current=h('strong',{class:'hud-time num'},[formatLap(0)]);
+  const last=h('dd',{class:'num'},[S.empty]);
+  const best=h('dd',{class:'num'},[S.empty]);
+  const element=panel('hud-lap',[lap,current,h('dl',{},[
+    h('dt',{},[S.hud.last]),last,h('dt',{},[S.hud.best]),best])]);
+  return { element, lap, current, last, best };
+}
+
+export function touchHudPlaceholder() {
+  const lap=lapDisplay().element;
+  const speed=panel('hud-instruments',[]);
+  lap.append(h('span',{class:'unskew touch-hud-label'},[touchEditorStrings.lap]));
+  speed.append(h('span',{class:'unskew touch-hud-label'},[touchEditorStrings.speed]));
+  return { element:h('div',{class:'hud touch-hud-placeholder','aria-hidden':'true'},[lap,speed]), boxes:[lap,speed] };
+}
+
 export class Hud {
-  private readonly lap=h('div',{class:'hud-lap-label num'});
-  private readonly current=h('strong',{class:'hud-time num'});
-  private readonly last=h('dd',{class:'num'});
-  private readonly best=h('dd',{class:'num'});
+  private readonly laps=lapDisplay();
   private readonly deltaValue=h('strong',{class:'num'});
   private readonly splitName=h('b');
   private readonly splitTime=h('span',{class:'num'});
@@ -42,8 +57,6 @@ export class Hud {
 
   constructor(private readonly drive: DriveScene) {
     this.map=new Minimap(drive.track);
-    const lapPanel=panel('hud-lap',[this.lap,this.current,h('dl',{},[
-      h('dt',{},[S.hud.last]),this.last,h('dt',{},[S.hud.best]),this.best])]);
     const speedPanel=panel('hud-instruments',[
       h('div',{class:'hud-assists'},[this.abs,this.tcs]),this.gearFrame,this.speed,h('span',{class:'hud-kmh'},[S.hud.kmh]),this.tach]);
     const { limiterRpm,redlineRpm }=drive.vehicle.cfg.engine;
@@ -51,7 +64,7 @@ export class Hud {
       const rpm=(i+1)*limiterRpm/24;
       el.classList.toggle('amber',rpm>=.85*redlineRpm && rpm<redlineRpm); el.classList.toggle('red',rpm>=redlineRpm);
     });
-    this.element=h('div',{class:'hud'},[lapPanel,h('div',{class:'hud-centre'},[this.delta,this.sector]),
+    this.element=h('div',{class:'hud'},[this.laps.element,h('div',{class:'hud-centre'},[this.delta,this.sector]),
       panel('hud-map',[this.map.element]),speedPanel,this.notice]);
     this.update();
   }
@@ -60,11 +73,12 @@ export class Hud {
     const { vehicle, race, car, ghostView }=this.drive;
     if(!race) return;
     const {timer}=race;
-    text(this.lap,S.hud.lap(timer.lap)); text(this.current,formatLap(timer.lapTime*1000));
+    const {lap,current,last,best}=this.laps;
+    text(lap,S.hud.lap(timer.lap)); text(current,formatLap(timer.lapTime*1000));
     const previous=timer.laps.at(-1);
-    text(this.last,previous?formatLap(previous.timeMs):S.empty);
-    text(this.best,race.best?formatLap(race.best.lapMs):S.empty);
-    this.best.classList.toggle('personal-best',race.newRecord);
+    text(last,previous?formatLap(previous.timeMs):S.empty);
+    text(best,race.best?formatLap(race.best.lapMs):S.empty);
+    best.classList.toggle('personal-best',race.newRecord);
     const delta=race.deltaMs;
     this.delta.hidden=delta===null;
     if(delta!==null) deltaText(this.deltaValue,delta);

@@ -9,20 +9,40 @@ const defaultControls = {
   camera: [412.5, 8, 38, 34],
   reset: [455.5, 8, 38, 34],
 } as const;
+const ipadOrigins = {
+  throttle: [1017, 638], brake: [913, 708], handbrake: [921, 660], steer: [40, 742],
+  pause: [528, 8], camera: [571, 8], reset: [614, 8],
+} as const;
+const ids = Object.keys(defaultControls) as (keyof typeof defaultControls)[];
+const toolIds = ['pause', 'camera', 'reset'] as const;
+const hudClasses = ['.hud-lap', '.hud-instruments'];
 
 const control = (layer: Locator, id: keyof typeof defaultControls) => layer.locator(`[data-control="${id}"]`);
 const box = (element: Locator) => element.evaluate((el: HTMLElement) => ({
   left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight,
 }));
 
-async function expectDefaults(layer: Locator) {
-  for (const id of Object.keys(defaultControls) as (keyof typeof defaultControls)[]) {
+async function expectDefaults(layer: Locator, ipad: boolean) {
+  for (const id of ids) {
     const element = control(layer, id);
     await expect(element).toBeVisible();
     const { left, top, width, height } = await box(element);
     const actual = [left, top, width, height];
-    defaultControls[id].forEach((expected, i) => expect(Math.abs(actual[i] - expected), `${id} ${['left', 'top', 'width', 'height'][i]}`)
+    const expected = ipad ? [...ipadOrigins[id], ...defaultControls[id].slice(2)] : defaultControls[id];
+    expected.forEach((value, i) => expect(Math.abs(actual[i] - value), `${id} ${['left', 'top', 'width', 'height'][i]}`)
       .toBeLessThanOrEqual(1));
+  }
+}
+
+async function expectNoOverlap(layer: Locator, hud: Locator) {
+  const names = [...ids, ...hudClasses];
+  const boxes = await Promise.all([...ids.map(id => control(layer, id)), ...hudClasses.map(name => hud.locator(name))].map(box));
+  for (const [index, a] of boxes.entries()) {
+    for (const [other, b] of boxes.entries()) {
+      if (other <= index) continue;
+      const hit = a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top;
+      expect(hit, `${names[index]} overlaps ${names[other]}`).toBe(false);
+    }
   }
 }
 
@@ -52,13 +72,14 @@ async function fits(page: Page, selectors: string) {
   expect(problems).toEqual([]);
 }
 
-test('uses the landscape menus, holds the accelerator and pauses in portrait', async ({ page }) => {
+test('uses the landscape menus, holds the accelerator and pauses in portrait', async ({ page }, info) => {
+  const ipad = info.project.name === 'ipad';
   await page.addInitScript(() => {
     localStorage.setItem('apex.settings.v1', JSON.stringify({ version: 1, assists: { autoGear: false } }));
   });
   await page.goto('/?q=low');
   const landscape = page.viewportSize()!;
-  expect(landscape).toEqual({ width: 863, height: 360 });
+  expect(landscape).toEqual(ipad ? { width: 1180, height: 820 } : { width: 863, height: 360 });
 
   const start = page.getByRole('button', { name: '轻触开始' });
   await expect(start).toBeVisible();
@@ -94,7 +115,8 @@ test('uses the landscape menus, holds the accelerator and pauses in portrait', a
   await expect(page.locator('#game canvas')).toHaveAttribute('data-ready', 'true', { timeout: 30000 });
   await expect(page.locator('.hud-map')).toBeHidden();
   const overlay = page.locator('.touch-overlay');
-  await expectDefaults(overlay);
+  await expectDefaults(overlay, ipad);
+  await expectNoOverlap(overlay, page.locator('.menu-layer .hud'));
   const steer = control(overlay, 'steer');
   const bar = await box(steer);
   const touch = { pointerId: 20, pointerType: 'touch', clientY: bar.top + bar.height / 2 };
@@ -128,7 +150,8 @@ test('uses the landscape menus, holds the accelerator and pauses in portrait', a
   await expect(accelerator).toBeVisible();
 });
 
-test('edits and persists the touch layout, mirrors and resets it, and switches steering modes', async ({ page }) => {
+test('rejects overlap, persists a free layout, mirrors and resets it, and switches steering modes', async ({ page }, info) => {
+  const ipad = info.project.name === 'ipad';
   const overlay = page.locator('.touch-overlay');
   const editor = page.getByRole('dialog', { name: '触屏布局' });
   const startRace = async () => {
@@ -151,19 +174,52 @@ test('edits and persists the touch layout, mirrors and resets it, and switches s
 
   await page.goto('/?q=low');
   await startRace();
+  const hud = page.locator('.menu-layer .hud');
+  const raceHud = await Promise.all(hudClasses.map(name => box(hud.locator(name))));
   await openEditor();
-  await expectDefaults(editor);
+  await expectDefaults(editor, ipad);
+  const placeholder = editor.locator('.touch-hud-placeholder');
+  const editorHud = await Promise.all(hudClasses.map(name => box(placeholder.locator(name))));
+  expect(editorHud).toEqual(raceHud);
+  await expectNoOverlap(editor, placeholder);
   const throttle = control(editor, 'throttle');
   const original = await box(throttle);
   const x = original.left + original.width / 2, y = original.top + original.height / 2;
+  const reset = editor.getByRole('button', { name: '重置默认', exact: true });
+  await reset.tap();
+  const stored = () => page.evaluate(() => localStorage.getItem('apex.touchLayout.v1'));
+  const before = await stored();
+  expect(before).not.toBeNull();
+  const brake = await box(control(editor, 'brake'));
+  const speed = editorHud[1];
+  for (const destination of [
+    { x: brake.left + brake.width / 2, y: brake.top + brake.height / 2 },
+    { x: speed.left + speed.width - 65, y: speed.top + 72 },
+  ]) {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(destination.x, destination.y);
+    await expect(editor.getByText('位置重叠', { exact: true })).toBeVisible();
+    await expect(editor.locator('.touch-editor-outline.selected')).toHaveCSS('outline-color', 'rgb(255, 176, 32)');
+    await page.mouse.up();
+    await expect(editor.getByText('位置重叠', { exact: true })).toBeHidden();
+    expect(await box(throttle)).toEqual(original);
+    expect(await stored()).toBe(before);
+  }
+  const scale = editor.getByRole('slider', { name: '大小', exact: true });
+  await scale.fill('150');
+  await expect(scale).toHaveValue('100');
+  expect(await box(throttle)).toEqual(original);
+  expect(await stored()).toBe(before);
+
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x - 100, y - 50);
+  await page.mouse.move(432 + original.width / 2, 144 + original.height / 2);
   await expect(editor.locator('.touch-editor-ghost')).toBeVisible();
   await page.mouse.up();
   await expect(editor.locator('.touch-editor-ghost')).toBeHidden();
   const moved = await box(throttle);
-  expect(moved).toEqual({ left: 600, top: 120, width: 100, height: 166 });
+  expect(moved).toEqual({ left: 432, top: 144, width: 100, height: 166 });
   expect([moved.left % 24, moved.top % 24]).toEqual([0, 0]);
   await editor.getByRole('button', { name: '完成 ✓', exact: true }).tap();
   await expect(editor).toBeHidden();
@@ -174,10 +230,9 @@ test('edits and persists the touch layout, mirrors and resets it, and switches s
   expect(await box(control(overlay, 'throttle'))).toEqual(moved);
   await openEditor();
 
-  // After this drag the handbrake covers part of the throttle. Select its exposed upper half.
-  await page.mouse.click(moved.left + moved.width / 2, moved.top + moved.height / 4);
+  await page.mouse.click(moved.left + moved.width / 2, moved.top + moved.height / 2);
   await expect(editor.getByText('油门 · 100 %', { exact: true })).toBeVisible();
-  await expect(editor.getByRole('slider', { name: '大小', exact: true })).toHaveValue('100');
+  await expect(scale).toHaveValue('100');
   const skew = Math.tan(-10 * Math.PI / 180);
   const gripX = moved.left + moved.width + 5 + skew * (moved.height / 2 + 5);
   const gripY = moved.top + moved.height + 5;
@@ -185,16 +240,20 @@ test('edits and persists the touch layout, mirrors and resets it, and switches s
   await page.mouse.down();
   await page.mouse.move(gripX + .12 * (moved.width + skew * moved.height), gripY + .12 * moved.height);
   await page.mouse.up();
-  await expect(editor.getByRole('slider', { name: '大小', exact: true })).toHaveValue('112');
+  await expect(scale).toHaveValue('112');
   expect(await box(throttle)).toMatchObject({ width: 112, height: 186 });
   await editor.getByRole('slider', { name: '不透明度', exact: true }).fill('65');
   await expect(throttle).toHaveCSS('opacity', '0.65');
 
+  const toolBoxes = await Promise.all(toolIds.map(id => box(control(editor, id))));
   await editor.getByRole('button', { name: '左右镜像', exact: true }).tap();
   const mirrored = await box(control(editor, 'steer'));
   expect(mirrored.left + mirrored.width / 2).toBeGreaterThan(page.viewportSize()!.width / 2);
-  await editor.getByRole('button', { name: '重置默认', exact: true }).tap();
-  await expectDefaults(editor);
+  const mirroredTools = await Promise.all(toolIds.map(id => box(control(editor, id))));
+  expect(mirroredTools).toEqual(toolBoxes);
+  expect(mirroredTools.map(tool => tool.left)).toEqual(mirroredTools.map(tool => tool.left).sort((a, b) => a - b));
+  await reset.tap();
+  await expectDefaults(editor, ipad);
   await expect(throttle).toHaveCSS('opacity', '1');
   const steer = control(editor, 'steer');
   await expect(steer).toHaveAttribute('data-mode', 'bar');
@@ -209,7 +268,7 @@ test('edits and persists the touch layout, mirrors and resets it, and switches s
   await waitForScreen(page, 'paused');
   await page.getByRole('button', { name: '继续', exact: true }).tap();
   await waitForScreen(page, 'racing');
-  await expectDefaults(overlay);
+  await expectDefaults(overlay, ipad);
   const left = overlay.getByRole('button', { name: '左转', exact: true });
   const finger = { pointerId: 22, pointerType: 'touch' };
   await left.dispatchEvent('pointerdown', finger);

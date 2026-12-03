@@ -47,6 +47,7 @@ export const S = {
 export const touchEditorStrings = {
   title: '触屏布局', edit: '编辑布局', hint: '拖动移动 · 拖角缩放 · 自动吸附网格',
   reset: '重置默认', mirror: '左右镜像', done: '完成 ✓', selected: '已选中',
+  overlap: '位置重叠', lap: '圈速', speed: '速度表',
   scale: '大小', opacity: '不透明度', steerMode: '转向方式', bar: '拖动条', buttons: '左右按键',
   label: (name: string, percent: number) => `${name} · ${percent} %`,
 } as const;

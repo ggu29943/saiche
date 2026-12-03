@@ -2,15 +2,17 @@ import type { TouchControl } from '@/input/touch';
 import { clamp } from '@/math/scalar';
 import { button } from './components';
 import { h } from './dom';
+import { touchHudPlaceholder } from './hud';
 import { S, touchEditorStrings as copy } from './strings';
 import {
   TOUCH_GRID, TOUCH_IDS, TOUCH_OPACITY, TOUCH_SCALE, anchorTouchBox, defaultTouchLayout, mirrorTouchLayout,
-  resizeTouchBox, saveTouchLayout, snapTouchBox, touchBox,
+  resizeTouchBox, saveTouchLayout, snapTouchBox, touchBox, touchBoxesOverlap,
   type ResizeCorner, type SteerMode, type TouchBox, type TouchLayout, type TouchViewport,
 } from './touchLayout';
 import { TouchPads, placeTouchBox } from './touchPads';
 
 type RangeField = 'scale' | 'opacity';
+type Preview = { box: TouchBox; scale: number };
 interface PointerEdit {
   id: TouchControl;
   pointer: number;
@@ -20,16 +22,16 @@ interface PointerEdit {
   start: TouchBox;
   viewport: TouchViewport;
   corner?: ResizeCorner;
-  preview?: { box: TouchBox; scale: number };
+  preview?: Preview & { overlap: boolean };
 }
 
-function intersects(a: TouchBox, b: TouchBox) {
-  return a.left < b.left + b.width && a.left + a.width > b.left &&
-    a.top < b.top + b.height && a.top + a.height > b.top;
+function layoutBox(element: HTMLElement): TouchBox {
+  return { left: element.offsetLeft, top: element.offsetTop, width: element.offsetWidth, height: element.offsetHeight };
 }
 
 export class TouchEditor {
   private readonly pads = new TouchPads();
+  private readonly hud = touchHudPlaceholder();
   private readonly outlines = new Map<TouchControl, HTMLElement>();
   private readonly corners: HTMLElement[] = [];
   private readonly ghost = h('div', { class: 'touch-editor-ghost', hidden: true, 'aria-hidden': 'true' });
@@ -54,6 +56,7 @@ export class TouchEditor {
   private layout = defaultTouchLayout();
   private selected?: TouchControl;
   private drag?: PointerEdit;
+  private sizeEdit?: { id: TouchControl; scale: number; overlap: boolean };
 
   constructor(private readonly apply: (layout: TouchLayout) => void, private readonly dismiss: () => void) {
     const toolbar = h('header', { class: 'touch-editor-toolbar' }, [
@@ -78,7 +81,7 @@ export class TouchEditor {
       this.corners.push(corner);
     }
     this.element.style.setProperty('--touch-grid', TOUCH_GRID + 'px');
-    this.element.append(toolbar, this.pads.element, this.ghost, ...this.outlines.values(), this.label, this.panel);
+    this.element.append(toolbar, this.hud.element, this.pads.element, this.ghost, ...this.outlines.values(), this.label, this.panel);
     this.element.addEventListener('pointermove', this.moveDrag);
     this.element.addEventListener('pointerup', event => {
       if (event.pointerId !== this.drag?.pointer) return;
@@ -93,6 +96,7 @@ export class TouchEditor {
     window.addEventListener('resize', () => {
       if (!this.isOpen) return;
       this.endDrag(false);
+      this.endSizeEdit(false);
       this.draw();
     });
   }
@@ -109,11 +113,13 @@ export class TouchEditor {
 
   close() {
     this.endDrag(false);
+    this.endSizeEdit(false);
     this.element.hidden = true;
   }
 
   finish() {
     this.endDrag(true);
+    this.endSizeEdit(true);
     this.save();
     this.dismiss();
   }
@@ -125,6 +131,7 @@ export class TouchEditor {
 
   private replaceLayout(layout: TouchLayout) {
     this.endDrag(false);
+    this.endSizeEdit(false);
     this.layout = layout;
     this.save();
     this.draw();
@@ -139,11 +146,26 @@ export class TouchEditor {
     const input = h('input', { id, class: 'touch-editor-range', type: 'range', min: min * 100, max: max * 100, step: 1 });
     const value = h('output', { class: 'num', for: id });
     input.addEventListener('input', () => {
-      if (!this.selected) return;
-      this.setPlacement(this.selected, { [field]: input.valueAsNumber / 100 });
-      this.draw();
+      if (!this.selected || this.drag) return;
+      const next = input.valueAsNumber / 100;
+      if (field === 'scale') {
+        const id = this.selected, viewport = this.pads.viewport();
+        const box = touchBox(id, { ...this.layout.controls[id], scale: next }, viewport);
+        this.sizeEdit = { id, scale: next, overlap: this.showPreview(id, { box, scale: next }, viewport) };
+      } else {
+        this.setPlacement(this.selected, { opacity: next });
+        if (this.sizeEdit) {
+          const { id, scale } = this.sizeEdit, viewport = this.pads.viewport();
+          const box = touchBox(id, { ...this.layout.controls[id], scale }, viewport);
+          this.showPreview(id, { box, scale }, viewport);
+        } else this.draw();
+      }
     });
-    input.addEventListener('change', () => this.save());
+    input.addEventListener('change', () => {
+      if (field === 'scale') this.endSizeEdit(true);
+      else this.save();
+    });
+    if (field === 'scale') input.addEventListener('pointercancel', () => this.endSizeEdit(false));
     const row = h('div', { class: 'touch-editor-range-row' }, [h('label', { for: id }, [copy[field]]), input, value]);
     return {
       row,
@@ -175,7 +197,7 @@ export class TouchEditor {
   }
 
   private beginDrag(event: PointerEvent, id: TouchControl, target: HTMLElement, corner?: ResizeCorner) {
-    if (this.drag || event.button !== 0) return;
+    if (this.drag || this.sizeEdit || event.button !== 0) return;
     const viewport = this.pads.viewport();
     this.select(id);
     this.draw();
@@ -193,17 +215,36 @@ export class TouchEditor {
     const { id, viewport, start, corner } = drag;
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
     if (dx === 0 && dy === 0 && !drag.preview) return;
-    const { scale, opacity } = this.layout.controls[id];
+    const { scale } = this.layout.controls[id];
     const preview = corner ? resizeTouchBox(id, start, viewport, corner, dx, dy) : {
       box: snapTouchBox({ ...start, left: start.left + dx, top: start.top + dy }, viewport), scale,
     };
-    drag.preview = preview;
     this.ghost.hidden = false;
     placeTouchBox(this.ghost, start);
-    this.pads.place(id, preview.box, preview.scale, opacity);
-    placeTouchBox(this.outlines.get(id)!, preview.box);
-    this.drawSelection(id, preview.box, viewport, preview.scale);
+    drag.preview = { ...preview, overlap: this.showPreview(id, preview, viewport) };
   };
+
+  private showPreview(id: TouchControl, preview: Preview, viewport: TouchViewport) {
+    const { box, scale } = preview;
+    this.pads.place(id, box, scale, this.layout.controls[id].opacity);
+    placeTouchBox(this.outlines.get(id)!, box);
+    const actual = layoutBox(this.pads.controls[id]);
+    const overlap = TOUCH_IDS.some(other => other !== id && touchBoxesOverlap(actual, layoutBox(this.pads.controls[other]))) ||
+      this.hud.boxes.some(element => touchBoxesOverlap(actual, layoutBox(element)));
+    this.drawSelection(id, box, viewport, scale, overlap);
+    return overlap;
+  }
+
+  private endSizeEdit(commit: boolean) {
+    const edit = this.sizeEdit;
+    if (!edit) return;
+    this.sizeEdit = undefined;
+    if (commit && !edit.overlap) {
+      this.setPlacement(edit.id, { scale: edit.scale });
+      this.save();
+    }
+    this.draw();
+  }
 
   private endDrag(save: boolean) {
     const drag = this.drag;
@@ -211,7 +252,7 @@ export class TouchEditor {
     this.drag = undefined;
     this.ghost.hidden = true;
     if (drag.target.hasPointerCapture(drag.pointer)) drag.target.releasePointerCapture(drag.pointer);
-    if (save && drag.preview) {
+    if (save && drag.preview && !drag.preview.overlap) {
       const { box, scale } = drag.preview;
       this.setPlacement(drag.id, anchorTouchBox(box, drag.viewport, scale, this.layout.controls[drag.id].opacity));
       this.save();
@@ -231,11 +272,13 @@ export class TouchEditor {
     this.panel.hidden = this.label.hidden = !this.selected;
   }
 
-  private drawSelection(id: TouchControl, box: TouchBox, viewport: TouchViewport, scale: number) {
+  private drawSelection(id: TouchControl, box: TouchBox, viewport: TouchViewport, scale: number, overlap = false) {
     this.panel.hidden = this.label.hidden = false;
     const name = S.touch[id];
     this.name.textContent = name;
-    this.labelText.textContent = copy.label(name, Math.round(scale * 100));
+    this.outlines.get(id)?.classList.toggle('overlap', overlap);
+    this.label.classList.toggle('overlap', overlap);
+    this.labelText.textContent = overlap ? copy.overlap : copy.label(name, Math.round(scale * 100));
     this.label.style.left = box.left + 6 + 'px';
     this.label.style.top = box.top - 7 - this.label.offsetHeight + 'px';
     this.scale.set(scale);
@@ -246,7 +289,7 @@ export class TouchEditor {
     const { offsetWidth: width, offsetHeight: height } = this.panel;
     let left = (viewport.width - width) / 2;
     const top = (viewport.height - height) / 2;
-    if (intersects(box, { left, top, width, height })) {
+    if (touchBoxesOverlap(box, { left, top, width, height })) {
       // 规格未指定：另一半屏幕的居中位置仍重叠时，沿水平方向留出 12 px。
       const onLeft = box.left + box.width / 2 < viewport.width / 2;
       left = onLeft

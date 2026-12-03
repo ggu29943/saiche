@@ -18,6 +18,12 @@ export interface TouchLayout {
   controls: Record<TouchControl, TouchPlacement>;
 }
 export interface TouchBox { left: number; top: number; width: number; height: number }
+
+export function touchBoxesOverlap(a: TouchBox, b: TouchBox) {
+  return a.left < b.left + b.width && a.left + a.width > b.left &&
+    a.top < b.top + b.height && a.top + a.height > b.top;
+}
+
 export interface TouchViewport {
   width: number;
   height: number;
@@ -122,7 +128,7 @@ export function mirrorTouchLayout(layout: TouchLayout): TouchLayout {
     ...layout,
     controls: eachControl(id => {
       const c = layout.controls[id];
-      if (c.ax === 'center') return { ...c, dx: c.dx === 0 ? 0 : -c.dx };
+      if (c.ax === 'center') return { ...c };
       return { ...c, ax: c.ax === 'left' ? 'right' : 'left' };
     }),
   };

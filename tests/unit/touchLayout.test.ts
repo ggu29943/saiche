@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import {
   TOUCH_LAYOUT_KEY, anchorTouchBox, defaultTouchLayout, mirrorTouchLayout, readTouchLayout,
-  resizeTouchBox, saveTouchLayout, snapTouchBox, touchBox,
+  resizeTouchBox, saveTouchLayout, snapTouchBox, touchBox, touchBoxesOverlap,
 } from '@/ui/touchLayout';
 
 const pixel = { width: 863, height: 360 };
@@ -70,12 +70,23 @@ test('mirrors positions across the screen and restores the placement after two m
   layout.steerMode = 'buttons';
   const mirror = mirrorTouchLayout(layout);
   expect(mirror.steerMode).toBe('buttons');
-  for (const id of ['steer', 'throttle', 'pause', 'camera'] as const) {
+  for (const id of ['steer', 'throttle', 'brake', 'handbrake'] as const) {
     const a = touchBox(id, layout.controls[id], pixel), b = touchBox(id, mirror.controls[id], pixel);
     expect(b.left + b.width).toBe(pixel.width - a.left);
     expect(b.top).toBe(a.top);
   }
+  for (const id of ['pause', 'camera', 'reset'] as const) expect(mirror.controls[id]).toEqual(layout.controls[id]);
   expect(mirrorTouchLayout(mirror)).toEqual(layout);
+});
+
+test('overlap means intersecting layout boxes and excludes touching edges', () => {
+  const first = { left: 10, top: 20, width: 50, height: 40 };
+  const second = { left: 59, top: 59, width: 38, height: 34 };
+  expect(touchBoxesOverlap(first, second)).toBe(true);
+  expect(touchBoxesOverlap(second, first)).toBe(true);
+  expect(touchBoxesOverlap(first, { ...second, left: 60 })).toBe(false);
+  expect(touchBoxesOverlap(first, { ...second, top: 60 })).toBe(false);
+  expect(touchBoxesOverlap(first, { ...second, left: 80 })).toBe(false);
 });
 
 test('snaps a drag to the 24 px grid inside the safe area', () => {

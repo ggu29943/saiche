@@ -101,6 +101,15 @@
   background: var(--accent); border-color: var(--accent);
 }
 .touch-editor .touch-surface { z-index: 2; }
+.touch-editor .touch-hud-placeholder .panel {
+  border-color: transparent; background: transparent; box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  outline: 1px dashed rgba(255,255,255,.35); outline-offset: -1px;
+}
+.touch-hud-placeholder .panel-content { visibility: hidden; }
+.touch-hud-label {
+  position: absolute; top: 4px; left: 5px; color: #A3ABB6; font: 700 9px/1 var(--font);
+}
 .touch-editor .touch-control { cursor: grab; }
 .touch-editor .touch-control:active { cursor: grabbing; }
 .touch-editor-outline, .touch-editor-ghost {
@@ -108,6 +117,7 @@
 }
 .touch-editor-outline { z-index: 3; outline: 1.5px dashed rgba(255,255,255,.7); outline-offset: 4px; }
 .touch-editor-outline.selected { outline: 2px solid var(--accent); }
+.touch-editor-outline.selected.overlap { outline-color: var(--amber); }
 .touch-editor-ghost { z-index: 3; box-sizing: border-box; border: 1.5px dashed rgba(255,77,46,.45); }
 .touch-editor-grip {
   position: absolute; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%;
@@ -126,6 +136,7 @@
   transform: skewX(var(--skew)); pointer-events: none;
 }
 .touch-editor-label > .unskew { display: block; }
+.touch-editor-label.overlap { background: var(--amber); }
 .touch-properties {
   position: absolute; z-index: 5; box-sizing: border-box; width: 258px; padding: 10px 12px;
   background: rgba(10,12,17,.88); border: 1px solid rgba(255,255,255,.16); border-left: 3px solid var(--accent);
@@ -175,6 +186,8 @@
 }
 #ui[data-touch] .select-footer { left: 214px; }
 #ui[data-touch] .paint-swatches .swatch { width: 44px; height: 44px; }
+/* 规格未指定：使用缩放式菜单的触屏设备也为斜切信息框留出间距。 */
+#ui[data-touch] .select-arrow.next { left: 790px; }
 #ui[data-touch] .hud-map { display: none; }
 #ui[data-touch] .hud-centre { top: calc(env(safe-area-inset-top) + 50px); }
 #ui[data-touch] .hud-instruments {

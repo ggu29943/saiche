@@ -9,7 +9,7 @@ export default defineConfig({
   projects: [
     { name: 'desktop', testMatch: '**/{boot,viewer,drive,menu,loadtime,smoke,screenshots}.spec.ts', use: { ...devices['Desktop Chrome'], launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } } },
     { name: 'mobile', testMatch: '**/{boot,smoke,touch,screenshots}.spec.ts', use: { ...devices['Pixel 7 landscape'], launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } } },
-    { name: 'ipad', testMatch: '**/touch.spec.ts', use: {
+    { name: 'ipad', testMatch: '**/{touch,smoke}.spec.ts', use: {
       browserName: 'chromium', viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
       userAgent: devices['iPad Pro 11 landscape'].userAgent,
       launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },

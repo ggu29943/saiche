@@ -455,7 +455,8 @@
 ### T57 端到端测试
 - **依赖**：T56
 - **文件**：`tests/e2e/smoke.spec.ts`（11 §11.2）
-- **验收**：`npm run test:e2e` 的 desktop 和 mobile 两个 project 全部通过。
+- **验收**：`npm run test:e2e` 覆盖 desktop、mobile 与 ipad，ipad 跑 touch 和 smoke。
+- **并行复验**：规划方并行运行三个项目两次，其中一次 WebGL 恢复用例在 30 秒内未等到 `data-ready`。该用例单独跑四次均通过。若全套复现，设 `workers: 2` 再跑，使用相同的断言超时。
 - **提交**：`T57: 端到端测试`
 
 ### T58 全面检查

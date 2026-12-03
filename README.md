@@ -1,0 +1,117 @@
+# 极限线 APEX LINE
+
+一款可在浏览器里直接玩的写实拟真赛车游戏，支持用键盘、手柄或触屏驾驶三辆车，在两条原创赛道上跑单人计时赛，并提供幽灵车和本地最佳成绩。
+
+## 运行方式
+
+使用 Node.js 22 和 npm 10。在仓库根目录安装依赖并启动开发服务器。
+
+```sh
+npm install
+npm run dev
+```
+
+打开 `http://localhost:5173`。运行 `npm run build` 生成可部署到静态站点的 `dist/` 目录。
+
+## 操作说明
+
+### 键盘
+
+| 按键 | 操作 |
+| --- | --- |
+| W / ↑ | 油门 |
+| S / ↓ | 刹车 / 倒车 |
+| A D / ← → | 转向 |
+| 空格 | 手刹 |
+| Q / E | 降档 / 升档（手动挡） |
+| C | 切换视角 |
+| R | 重置车辆 |
+| G | 幽灵车开关 |
+| Esc / P | 暂停 |
+
+### 手柄
+
+| 按键 | 操作 |
+| --- | --- |
+| 左摇杆 | 转向 |
+| RT | 油门 |
+| LT | 刹车 / 倒车 |
+| A | 手刹 |
+| LB / RB | 降档 / 升档 |
+| Y | 切换视角 |
+| X | 重置车辆 |
+| View | 幽灵车开关 |
+| Menu | 暂停 |
+
+### 触屏
+
+| 控件 | 操作 |
+| --- | --- |
+| 左下转向条 | 拖动转向 |
+| 右下「油门」 | 油门 |
+| 右下「刹车」 | 刹车 / 倒车 |
+| 「手刹」 | 手刹 |
+| 顶部中间按钮 | 暂停 / 视角 / 重置 |
+| 设置 → 触屏布局 | 调整按键位置与大小 |
+
+## 放入素材
+
+把素材放进 `public/assets/`，在 `public/assets/manifest.json` 中填写相对该目录的文件路径。车模、贴图和音频的格式要求见 [素材规范](docs/specs/09-素材规范.md)。
+
+- `npm run assets:check` 校验清单里的素材，列出缺失项。
+- `npm run assets:optimize -- input.glb output.glb` 将输入车模压缩到指定输出文件。需要更高的顶点位置精度时，在末尾加 `--precise-positions`。
+
+## 调试参数
+
+| 查询参数 | 用途 |
+| --- | --- |
+| `?view=track&track=valley` | 打开赛道查看器。`track` 可选 `valley` 或 `coast`。 |
+| `?view=drive&track=coast&car=rally` | 直接驾驶所选车辆。`car` 可选 `hatch`、`coupe` 或 `rally`。 |
+| `?stats=1` | 显示 FPS、画质、draw calls、三角面数和每帧物理步数。 |
+| `?q=medium` | 固定画质。可选 `low`、`medium` 或 `high`。 |
+| `?debugSun=1` | 在太阳方向显示洋红色标记。 |
+
+## 人工验收清单
+
+- [ ] 三辆车手感有明显区别：hatch 转向不足、宽容；coupe 后驱，深踩油门出弯会甩尾（关闭 TCS 更明显）；rally 出弯牵引力最好。
+- [ ] 关闭 ABS 后急刹会抱死（刹车声和打滑声），开启 ABS 时能边刹车边转向。
+- [ ] 两条赛道各开 3 圈：没有掉出地图、没有穿墙、没有看到地形穿出路面。
+- [ ] 撞墙后车会被弹回，不会卡在墙里。
+- [ ] 跑出一个有效圈后，下一圈出现幽灵车，差值胶囊正常显示。
+- [ ] 刷新页面后最佳成绩和设置都还在。
+- [ ] 手柄：摇杆转向线性、扳机油门和刹车是线性的。
+- [ ] 手机横屏可以操作，竖屏会提示旋转。
+- [ ] 画质切换（低/中/高）立即生效，明显看得出差别。
+- [ ] 放入真实车模后，车轮位置正确、转向和滚动方向正确、换涂装生效。
+- [ ] 放入 HDRI 后，阴影方向和天空里的太阳方向一致。
+
+## 已知限制
+
+无
+
+以下素材未提供，使用程序生成的占位：
+
+- `env/valley_sky.hdr`
+- `env/coast_sunset.hdr`
+- `scenery/tree_a.glb`
+- `scenery/tree_b.glb`
+- `scenery/tree_c.glb`
+- `scenery/rock_a.glb`
+- `scenery/rock_b.glb`
+- `scenery/start_gantry.glb`
+- `scenery/grandstand.glb`
+- `scenery/lighthouse.glb`
+- `audio/tyre_skid.wav`
+- `audio/surface_gravel.wav`
+- `audio/wind.wav`
+- `audio/impact_light.wav`
+- `audio/impact_heavy.wav`
+- `audio/shift.wav`
+
+## 素材出处
+
+引擎声来自 tesla-pi 使用 AngeTheGreat 的 engine-sim 离线渲染的循环录音，详见 [素材出处与许可证](docs/CREDITS.md)。
+
+## 触屏布局
+
+进入「设置 → 触屏布局 → 编辑布局」可调整按键的位置、大小、透明度和转向方式。

@@ -17,6 +17,8 @@ import type { Selection } from './selection';
 import type { Showroom } from '@/render/showroom';
 import { Title } from './screens/title';
 import { MENU_HEIGHT, MENU_WIDTH, SpeedLines } from './speedLines';
+import { TouchEditor } from './touchEditor';
+import type { TouchOverlay } from './touchOverlay';
 
 export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'carSelect' | 'trackSelect' | 'loading' |
   'countdown' | 'racing' | 'paused' | 'results';
@@ -30,6 +32,7 @@ export class Menu {
   readonly loading: LoadingScreen;
   readonly carSelect: CarSelect;
   private readonly help: HelpScreen;
+  private readonly touchEditor: TouchEditor;
   private readonly screens: Record<MenuId, Screen>;
   private settingsReturn: 'mainMenu' | 'paused' = 'mainMenu';
   private hud?: Hud;
@@ -40,11 +43,13 @@ export class Menu {
 
   constructor(private readonly root: HTMLElement, private readonly change: (id: MenuId) => void,
     selection: Selection, showroom: () => Showroom | undefined, drive: () => DriveScene | undefined,
-    private readonly input: InputManager, private readonly audio: AudioEngine) {
+    private readonly input: InputManager, private readonly audio: AudioEngine, private readonly touch: TouchOverlay) {
     this.loading = new LoadingScreen(selection);
     this.carSelect = new CarSelect(selection, showroom, () => { void this.show('trackSelect'); }, () => { void this.show('mainMenu'); });
     const race = () => drive()?.race;
     this.help = new HelpScreen(() => { void this.show('mainMenu'); });
+    this.touchEditor = new TouchEditor(layout => this.touch.setLayout(layout), this.closeTouchEditor);
+    this.shell.append(this.touchEditor.element);
     this.screens = {
       title: new Title(() => {
         this.audio.unlock();
@@ -69,10 +74,14 @@ export class Menu {
         void this.show(id === 'racing' && race()?.phase === 'countdown' ? 'countdown' : id);
       }),
       results: new ResultsScreen(race, id => { void this.show(id); }),
-      settings: new SettingsScreen(() => { void this.show(this.settingsReturn); }),
+      settings: new SettingsScreen(() => { void this.show(this.settingsReturn); }, this.openTouchEditor),
       help: this.help,
     };
     this.nav = new MenuNav(action => {
+      if (this.touchEditor.isOpen) {
+        if (action === 'back') this.touchEditor.finish();
+        return;
+      }
       const screen = this.active?.screen;
       if (!screen?.onAction) return;
       if (screen.id !== 'title') {
@@ -80,7 +89,8 @@ export class Menu {
         else if (screen.id !== 'help') this.audio.play('move');
       }
       screen.onAction(action);
-    }, window, () => !this.shell.inert && !this.transitioning && Boolean(this.active?.screen.onAction));
+    }, window, action => !this.shell.inert && !this.transitioning &&
+      (this.touchEditor.isOpen ? action === 'back' : Boolean(this.active?.screen.onAction)));
     root.addEventListener('pointerup', this.audio.resumeFromGesture);
     window.addEventListener('keydown', this.audio.resumeFromGesture);
     this.shell.addEventListener('click', event => {
@@ -100,8 +110,26 @@ export class Menu {
   setBlocked(blocked: boolean) {
     if (this.shell.inert === blocked) return;
     this.shell.inert = blocked;
-    if (!blocked) this.active?.layer.querySelector<HTMLElement>('.is-focused')?.focus({ preventScroll: true });
+    if (!blocked && !this.touchEditor.isOpen) this.active?.layer.querySelector<HTMLElement>('.is-focused')?.focus({ preventScroll: true });
   }
+
+  private openTouchEditor = () => {
+    const active = this.active;
+    if (active?.screen.id !== 'settings' || !this.input.touchAvailable || this.transitioning) return;
+    // 规格未指定：保留设置页的滚动和焦点，编辑时以同一赛道画面为背景。
+    active.layer.inert = true;
+    this.shell.classList.add('is-touch-editing');
+    this.touchEditor.open(this.touch.currentLayout);
+  };
+
+  private closeTouchEditor = () => {
+    this.touchEditor.close();
+    this.shell.classList.remove('is-touch-editing');
+    if (this.active) {
+      this.active.layer.inert = false;
+      this.active.layer.querySelector<HTMLElement>('.touch-edit-entry')?.focus({ preventScroll: true });
+    }
+  };
 
   private resize = () => {
     const scale = Math.min(innerWidth / MENU_WIDTH, innerHeight / MENU_HEIGHT);
@@ -128,6 +156,7 @@ export class Menu {
 
   private async switchScreen(id: MenuId) {
     if (this.id === id) return;
+    if (this.touchEditor.isOpen) this.closeTouchEditor();
     this.transitioning = true;
     const previous = this.active;
     try {

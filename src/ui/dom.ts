@@ -73,7 +73,7 @@ export class MenuNav {
   private readonly stickReady = [true, true];
 
   constructor(private readonly dispatch: (action: MenuAction) => void, private readonly target: Window = window,
-    private readonly enabled = () => true) {
+    private readonly enabled: (action: MenuAction) => boolean = () => true) {
     target.addEventListener('keydown', this.keydown);
   }
 
@@ -101,13 +101,13 @@ export class MenuNav {
       }
     }
     const action = buttonAction ?? (title ? undefined : stickAction);
-    if (action && this.enabled()) this.dispatch(action);
+    if (action && this.enabled(action)) this.dispatch(action);
   }
 
   private keydown = (event: KeyboardEvent) => {
-    if (!this.enabled() || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
     const action = keyActions.get(event.key.toLowerCase());
-    if (!action) return;
+    if (!action || !this.enabled(action)) return;
     event.preventDefault();
     if (!event.repeat || (action !== 'confirm' && action !== 'back')) this.dispatch(action);
   };

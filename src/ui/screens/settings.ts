@@ -1,7 +1,7 @@
 import * as settings from '@/game/settings';
 import { button, keyHint, panel, segments, stripes } from '../components';
 import { FocusList, h, type MenuAction } from '../dom';
-import { menuStrings, S } from '../strings';
+import { menuStrings, S, touchEditorStrings } from '../strings';
 import type { Screen } from './screen';
 
 type Direction = -1 | 1;
@@ -12,9 +12,10 @@ export class SettingsScreen implements Screen {
   private root?: HTMLElement;
   private focus?: FocusList;
   private unsubscribe?: () => void;
+  private touchEntry?: HTMLButtonElement;
   private readonly adjustments = new Map<HTMLElement, (direction: Direction) => void>();
 
-  constructor(private readonly back: () => void) {}
+  constructor(private readonly back: () => void, private readonly editTouch: () => void) {}
 
   mount(parent: HTMLElement) {
     const focusables: HTMLElement[] = [];
@@ -49,6 +50,9 @@ export class SettingsScreen implements Screen {
       h('span', {}, [copy.camera]), control(cameras.element, cameras.refresh, cameras.adjust),
     ]);
     const ghost = toggle(copy.ghost, () => settings.get().showGhost, showGhost => settings.update({ showGhost }));
+    const touchEntry = this.touchEntry = button(touchEditorStrings.edit, this.editTouch, 'touch-edit-entry');
+    focusables.push(touchEntry);
+    const touchRow = group(touchEditorStrings.title, 'settings-inline settings-touch-editor', [touchEntry]);
 
     const volumeRows = (['master', 'engine', 'effects'] as const).map(key => {
       const id = 'volume-' + key;
@@ -78,6 +82,7 @@ export class SettingsScreen implements Screen {
           group(copy.assists, '', [h('div', { class: 'setting-grid assists-grid' }, driving)]),
           group(copy.steerAssist, '', [h('div', { class: 'setting-grid steering-grid' }, steering)]),
           group(copy.display, 'display-settings', [cameraRow, ghost]),
+          touchRow,
           group(copy.volume, '', volumeRows),
           h('p', { class: 'settings-note' }, [copy.note]),
         ]),
@@ -102,7 +107,11 @@ export class SettingsScreen implements Screen {
   onAction(action: MenuAction) {
     if (action === 'back') this.back();
     if (!this.focus) return;
-    if (action === 'up' || action === 'down') this.focus.move(action === 'up' ? -1 : 1);
+    if (action === 'up' || action === 'down') {
+      const direction = action === 'up' ? -1 : 1;
+      this.focus.move(direction);
+      if (this.focus.current === this.touchEntry && !this.touchEntry?.offsetParent) this.focus.move(direction);
+    }
     if (action === 'left' || action === 'right') this.adjustments.get(this.focus.current)?.(action === 'left' ? -1 : 1);
     if (action === 'confirm') this.focus.confirm();
   }
@@ -112,6 +121,7 @@ export class SettingsScreen implements Screen {
     this.unsubscribe = undefined;
     this.focus?.dispose();
     this.focus = undefined;
+    this.touchEntry = undefined;
     this.adjustments.clear();
     this.root?.remove();
     this.root = undefined;

@@ -418,6 +418,12 @@
 - **验收**：在 e2e 中模拟 `document.dispatchEvent(new Event('visibilitychange'))`，同时把 `document.visibilityState` 用 `Object.defineProperty` 改成 'hidden'，断言 screen 变为 paused。
 - **提交**：`T53: 切后台暂停`
 
+### T53a 触屏按键重做与布局编辑器
+- **依赖**：T53
+- **做什么**：比赛中使用斜切玻璃按键和绝对位置转向条，也可切换为左右转向键。触屏设置页和暂停后的设置页均可打开全屏编辑器，支持 24 px 网格吸附、四角等比缩放、透明度调整、左右镜像和恢复默认。布局按锚点保存在 `apex.touchLayout.v1`，视口变化时显示位置限制在安全区内。
+- **验收**：在 Pixel 7 横屏 863×360 下按布局盒测量七组默认控件，验证油门长按、转向输入、编辑后刷新保留、镜像与重置。依次通过 `npm run typecheck`、`npm run test:unit`、`npx playwright test --trace off` 的 desktop 和 mobile 项目。截图见 [比赛中按住油门](screenshots/touch-play.png) 和 [编辑器选中油门](screenshots/touch-edit.png)。
+- **提交**：`T53a: 触屏按键重做与布局编辑器`
+
 ---
 
 ## M8 打磨与验收

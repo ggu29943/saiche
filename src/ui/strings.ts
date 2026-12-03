@@ -29,14 +29,26 @@ export const S = {
                ['C', '切换视角'], ['R', '重置车辆'], ['G', '幽灵车开关'], ['Esc / P', '暂停']],
     gamepad: [['左摇杆', '转向'], ['RT', '油门'], ['LT', '刹车 / 倒车'], ['A', '手刹'], ['LB / RB', '降档 / 升档'],
               ['Y', '切换视角'], ['X', '重置车辆'], ['View', '幽灵车开关'], ['Menu', '暂停']],
-    touch: [['左半屏左右拖动', '转向'], ['右下「油门」', '油门'], ['右下「刹车」', '刹车 / 倒车'], ['「手刹」', '手刹'],
-            ['右上按钮', '暂停 / 视角 / 重置']],
+    touch: [['左下转向条', '拖动转向'], ['右下「油门」', '油门'], ['右下「刹车」', '刹车 / 倒车'], ['「手刹」', '手刹'],
+            ['顶部中间按钮', '暂停 / 视角 / 重置'], ['设置 → 触屏布局', '调整按键位置与大小']],
     credits: '引擎声：engine-sim（AngeTheGreat，MIT）经 tesla-pi 渲染（BSD-3-Clause）',
   },
-  touch: { start: '轻触开始', throttle: '油门', brake: '刹车', handbrake: '手刹', pause: '暂停', camera: '切换视角', reset: '重置车辆' },
+  touch: {
+    start: '轻触开始', throttle: '油门', brake: '刹车', handbrake: '手刹', steer: '转向条',
+    pause: '暂停', camera: '切换视角', reset: '重置车辆',
+    throttleSub: 'THROTTLE', brakeSub: 'BRAKE', drag: '拖动转向',
+    left: '左转', right: '右转', leftGlyph: '‹‹', rightGlyph: '››',
+  },
   rotate: '请将设备横过来',
   graphics: { restoring: '图形已重置，正在恢复…', failed: '图形恢复失败，请重新加载页面。' },
   empty: '—',
+} as const;
+
+export const touchEditorStrings = {
+  title: '触屏布局', edit: '编辑布局', hint: '拖动移动 · 拖角缩放 · 自动吸附网格',
+  reset: '重置默认', mirror: '左右镜像', done: '完成 ✓', selected: '已选中',
+  scale: '大小', opacity: '不透明度', steerMode: '转向方式', bar: '拖动条', buttons: '左右按键',
+  label: (name: string, percent: number) => `${name} · ${percent} %`,
 } as const;
 
 export const statsStrings = {

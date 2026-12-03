@@ -1,47 +1,63 @@
-import type { TouchControl, TouchInput } from '@/input/touch';
+import type { TouchInput, TouchTarget } from '@/input/touch';
 import { h } from './dom';
-import { S } from './strings';
+import { STEER_KNOB_WIDTH, TOUCH_IDS, readTouchLayout, touchBox, type TouchLayout } from './touchLayout';
+import { TouchPads } from './touchPads';
 
 export class TouchOverlay {
-  private readonly ring = h('div', { class: 'touch-ring', hidden: true, 'aria-hidden': 'true' });
-  private readonly knob = h('div', { class: 'touch-knob', hidden: true, 'aria-hidden': 'true' });
-  private readonly buttons = new Map<TouchControl, HTMLButtonElement>();
-  readonly element = h('div', { class: 'touch-overlay', hidden: true });
+  private readonly pads = new TouchPads();
+  private layout = readTouchLayout();
+  readonly element = h('div', { class: 'touch-overlay', hidden: true }, [this.pads.element]);
 
   constructor(private readonly input: TouchInput, private readonly activate: () => void) {
-    const steer = h('div', { class: 'touch-steer', 'aria-hidden': 'true' });
-    this.bind(steer, 'steer');
-    const tools = h('div', { class: 'touch-tools' }, [
-      this.button('pause', S.touch.pause, '⏸'), this.button('camera', S.touch.camera, '🎥'),
-      this.button('reset', S.touch.reset, '↺'),
-    ]);
-    this.element.append(steer, this.ring, this.knob, tools,
-      this.button('throttle', S.touch.throttle), this.button('brake', S.touch.brake),
-      this.button('handbrake', S.touch.handbrake));
+    for (const id of TOUCH_IDS) this.bind(this.pads.controls[id], id);
+    this.bind(this.pads.leftKey, 'steerLeft');
+    this.bind(this.pads.rightKey, 'steerRight');
+    window.addEventListener('resize', () => {
+      if (this.element.hidden) return;
+      this.input.clear();
+      this.pads.layout(this.layout);
+      this.draw();
+    });
   }
 
-  private button(control: TouchControl, name: string, label = name) {
-    const button = h('button', { class: `touch-button touch-${control}`, type: 'button', 'aria-label': name, tabindex: -1 }, [label]);
-    this.buttons.set(control, button);
-    this.bind(button, control);
-    return button;
+  get currentLayout() { return this.layout; }
+
+  setLayout(layout: TouchLayout) {
+    this.layout = layout;
+    if (!this.element.hidden) this.pads.layout(layout);
   }
 
-  private bind(element: HTMLElement, control: TouchControl) {
+  private bind(element: HTMLElement, control: TouchTarget) {
     element.onpointerdown = event => {
-      if (event.pointerType !== 'touch') return;
+      if (event.pointerType !== 'touch' || this.element.hidden ||
+          (control === 'steer' && this.layout.steerMode !== 'bar')) return;
+      let axis;
+      if (control === 'steer') {
+        const placement = this.layout.controls.steer;
+        const { left, width } = touchBox('steer', placement, this.pads.viewport());
+        axis = { x: event.clientX, center: left + width / 2, range: (width - STEER_KNOB_WIDTH * placement.scale) / 2 };
+      }
       this.activate();
-      if (!this.input.press(control, event.pointerId, event.clientX, event.clientY)) return;
+      if (!this.input.press(control, event.pointerId, axis)) return;
       if (event.isTrusted) element.setPointerCapture(event.pointerId);
       event.preventDefault();
       this.draw();
     };
-    element.onpointermove = event => {
+    if (control === 'steer') element.onpointermove = event => {
+      if (event.pointerType !== 'touch') return;
       this.input.move(event.pointerId, event.clientX);
-      if (control === 'steer') this.draw();
+      this.draw();
     };
-    element.onpointerup = event => { this.input.release(event.pointerId); this.draw(); };
-    const cancel = (event: PointerEvent) => { this.input.release(event.pointerId, true); this.draw(); };
+    element.onpointerup = event => {
+      if (event.pointerType !== 'touch') return;
+      this.input.release(event.pointerId);
+      this.draw();
+    };
+    const cancel = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') return;
+      this.input.release(event.pointerId, true);
+      this.draw();
+    };
     element.onpointercancel = cancel;
     element.onlostpointercapture = cancel;
   }
@@ -49,18 +65,15 @@ export class TouchOverlay {
   setVisible(visible: boolean) {
     if (this.element.hidden === !visible) return;
     this.element.hidden = !visible;
-    if (!visible) this.input.clear();
+    if (visible) this.pads.layout(this.layout);
+    else this.input.clear();
     this.draw();
   }
 
   draw() {
-    const origin = this.input.steering;
-    this.ring.hidden = this.knob.hidden = !origin;
-    if (origin) {
-      this.ring.style.left = origin.x + 'px';
-      this.knob.style.left = origin.x + origin.offset + 'px';
-      this.ring.style.top = this.knob.style.top = origin.y + 'px';
-    }
-    for (const [action, button] of this.buttons) button.classList.toggle('held', this.input.held(action));
+    this.pads.setSteering(this.input.steering);
+    for (const id of TOUCH_IDS) this.pads.controls[id].classList.toggle('held', this.input.held(id));
+    this.pads.leftKey.classList.toggle('held', this.input.held('steerLeft'));
+    this.pads.rightKey.classList.toggle('held', this.input.held('steerRight'));
   }
 }

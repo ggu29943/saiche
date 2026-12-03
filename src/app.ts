@@ -131,7 +131,7 @@ export class App {
     requestAnimationFrame(this.frame);
   }
   private createMenu() {
-    return new Menu(this.ui, this.changeMenu, this.selection, () => this.showroom, () => this.drive, this.input, this.audio);
+    return new Menu(this.ui, this.changeMenu, this.selection, () => this.showroom, () => this.drive, this.input, this.audio, this.touch);
   }
 
   private syncPresentation = () => {

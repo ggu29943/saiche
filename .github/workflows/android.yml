@@ -40,9 +40,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          version=$(node -p "require('./package.json').version")
           gh release delete latest-debug --cleanup-tag --yes || true
           gh release create latest-debug apex-line-debug.apk \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "极限线 最新测试版（debug APK）" \
+            --title "极限线 v${version} 最新测试版（debug APK）" \
             --notes "由提交 ${GITHUB_SHA::7} 自动构建。安卓 7 及以上可安装；调试签名，不能上架应用商店；安装前需在手机上允许「安装未知来源应用」。"

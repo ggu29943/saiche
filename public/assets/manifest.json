@@ -6,22 +6,22 @@
       "engine": [
         {
           "file": "cars/hatch/audio/engine_on_low.wav",
-          "rpm": 2000,
+          "rpm": 1950,
           "load": "on"
         },
         {
           "file": "cars/hatch/audio/engine_on_mid.wav",
-          "rpm": 4000,
+          "rpm": 3800,
           "load": "on"
         },
         {
           "file": "cars/hatch/audio/engine_on_high.wav",
-          "rpm": 6500,
+          "rpm": 6300,
           "load": "on"
         },
         {
           "file": "cars/hatch/audio/engine_off_mid.wav",
-          "rpm": 4000,
+          "rpm": 3800,
           "load": "off"
         }
       ]
@@ -31,22 +31,22 @@
       "engine": [
         {
           "file": "cars/coupe/audio/engine_on_low.wav",
-          "rpm": 2000,
+          "rpm": 1950,
           "load": "on"
         },
         {
           "file": "cars/coupe/audio/engine_on_mid.wav",
-          "rpm": 4000,
+          "rpm": 3850,
           "load": "on"
         },
         {
           "file": "cars/coupe/audio/engine_on_high.wav",
-          "rpm": 6800,
+          "rpm": 6400,
           "load": "on"
         },
         {
           "file": "cars/coupe/audio/engine_off_mid.wav",
-          "rpm": 4000,
+          "rpm": 3850,
           "load": "off"
         }
       ]
@@ -56,22 +56,22 @@
       "engine": [
         {
           "file": "cars/rally/audio/engine_on_low.wav",
-          "rpm": 2000,
+          "rpm": 1950,
           "load": "on"
         },
         {
           "file": "cars/rally/audio/engine_on_mid.wav",
-          "rpm": 4000,
+          "rpm": 3900,
           "load": "on"
         },
         {
           "file": "cars/rally/audio/engine_on_high.wav",
-          "rpm": 6500,
+          "rpm": 6400,
           "load": "on"
         },
         {
           "file": "cars/rally/audio/engine_off_mid.wav",
-          "rpm": 4000,
+          "rpm": 3900,
           "load": "off"
         }
       ]

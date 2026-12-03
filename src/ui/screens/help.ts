@@ -29,6 +29,7 @@ export class HelpScreen implements Screen {
       panel('dialog-panel help-panel', [
         h('header', { class: 'dialog-header' }, [h('h1', { id: 'help-title' }, [S.help.title]), stripes()]),
         h('div', { class: 'help-grid' }, columns),
+        h('p', { class: 'help-credits' }, [S.help.credits]),
         h('footer', { class: 'dialog-footer' }, [back, keyHint(menuStrings.backKey, menuStrings.back)]),
       ]),
     ]);

@@ -165,6 +165,7 @@
 .help-command:last-child { border: 0; }
 .help-command dd { margin: 0; font: 500 12px/1.4 var(--font); color: var(--text-dim); }
 .help-command .keycap { white-space: normal; font-size: 11px; }
+.menu-stage .help-credits { margin: 0 0 10px; color: var(--text-faint); font: 500 10px/1.4 var(--font); }
 
 @media (prefers-reduced-motion: reduce) {
   .title-start > .unskew, .main-menu-button::after { animation: none !important; }

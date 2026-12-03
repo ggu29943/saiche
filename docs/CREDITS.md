@@ -64,3 +64,15 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
+
+## 音效
+
+| 文件 | 来源 | 许可 |
+| --- | --- | --- |
+| `tyre_skid.wav` | 由 Gemini 为本项目制作，未使用第三方录音 | — |
+| `surface_gravel.wav` | 由 Gemini 为本项目制作，未使用第三方录音 | — |
+| `impact_light.wav` | Freesound 151624，qubodup，Clank Car Crash Collision | CC0 1.0 |
+| `impact_heavy.wav` | Freesound 237375（squareal，Car Crash）打底，叠加 Freesound 40158（moxobna，crash.wav） | CC0 1.0 |
+| `shift.wav` | Freesound 697837，conicity，Shifting Lotus Elise 6-1 Interior | CC0 1.0 |
+
+Freesound 网址为 `https://freesound.org/s/<编号>/`。各文件经剪辑、混音后转为单声道 44.1 kHz 16 bit WAV。

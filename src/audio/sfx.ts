@@ -17,7 +17,7 @@ export function skidAmount(wheels: readonly Slip[], kp: number, ap: number) {
   return clamp(peak, 0, 1);
 }
 
-const loopNames = ['tyre_skid', 'surface_gravel', 'wind'] as const;
+const loopNames = ['tyre_skid', 'surface_gravel'] as const;
 const burstNames = ['impact_light', 'impact_heavy', 'shift'] as const;
 type LoopName = typeof loopNames[number];
 type BurstName = typeof burstNames[number];
@@ -49,7 +49,6 @@ type Loop = { source: AudioBufferSourceNode; gain: GainNode; filter?: BiquadFilt
 const filters: Record<LoopName, BiquadFilterOptions> = {
   tyre_skid: { type: 'bandpass', frequency: 1100, Q: 1.2 },
   surface_gravel: { type: 'lowpass', frequency: 600 },
-  wind: { type: 'bandpass', frequency: 500, Q: .5 },
 };
 
 export class RaceEffects {
@@ -69,7 +68,7 @@ export class RaceEffects {
       return this.startLoop(recorded ?? (name === 'surface_gravel' ? brownNoise(context) : hiss),
         new GainNode(context, { gain: 0 }), now, recorded ? undefined : filters[name]);
     };
-    this.loops = { tyre_skid: start('tyre_skid'), surface_gravel: start('surface_gravel'), wind: start('wind') };
+    this.loops = { tyre_skid: start('tyre_skid'), surface_gravel: start('surface_gravel') };
     for (const { gain } of Object.values(this.loops)) gain.connect(bus);
   }
 
@@ -101,10 +100,8 @@ export class RaceEffects {
     const speed = Math.hypot(...vehicle.vel);
     const skid = skidAmount(wheels, kp, ap);
     const loose = wheels.filter(wheel => wheel.contact && (wheel.surface === 'gravel' || wheel.surface === 'grass')).length;
-    const wind = clamp((speed * 3.6 - 40) / 200, 0, 1);
     this.setLoop('tyre_skid', skid * .7 * Math.min(1, speed / 8), .9 + .2 * skid, now);
     this.setLoop('surface_gravel', loose / 4 * Math.min(1, speed / 20) * .6, .8 + .4 * Math.min(1, speed / 30), now);
-    this.setLoop('wind', wind * .5, .8 + .4 * wind, now);
 
     if (lastImpact > 1500 && now - this.lastImpactTime >= .15) {
       this.lastImpactTime = now;

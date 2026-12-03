@@ -124,7 +124,6 @@
   "audio": {
     "tyre_skid": "audio/tyre_skid.wav",
     "surface_gravel": "audio/surface_gravel.wav",
-    "wind": "audio/wind.wav",
     "impact_light": "audio/impact_light.wav",
     "impact_heavy": "audio/impact_heavy.wav",
     "shift": "audio/shift.wav"

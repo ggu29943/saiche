@@ -31,7 +31,7 @@ export const S = {
               ['Y', '切换视角'], ['X', '重置车辆'], ['View', '幽灵车开关'], ['Menu', '暂停']],
     touch: [['左下转向条', '拖动转向'], ['右下「油门」', '油门'], ['右下「刹车」', '刹车 / 倒车'], ['「手刹」', '手刹'],
             ['顶部中间按钮', '暂停 / 视角 / 重置'], ['设置 → 触屏布局', '调整按键位置与大小']],
-    credits: '引擎声：engine-sim（AngeTheGreat，MIT）经 tesla-pi 渲染（BSD-3-Clause）',
+    credits: '引擎声：engine-sim（AngeTheGreat，MIT）经 tesla-pi 渲染（BSD-3-Clause）· 音效：Freesound（CC0）',
   },
   touch: {
     start: '轻触开始', throttle: '油门', brake: '刹车', handbrake: '手刹', steer: '转向条',

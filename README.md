@@ -101,12 +101,6 @@ npm run dev
 - `scenery/start_gantry.glb`
 - `scenery/grandstand.glb`
 - `scenery/lighthouse.glb`
-- `audio/tyre_skid.wav`
-- `audio/surface_gravel.wav`
-- `audio/wind.wav`
-- `audio/impact_light.wav`
-- `audio/impact_heavy.wav`
-- `audio/shift.wav`
 
 ## 素材出处
 

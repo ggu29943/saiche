@@ -83,8 +83,13 @@
     linear-gradient(rgba(255,255,255,.06) 1px, transparent 1px);
   background-size: var(--touch-grid) var(--touch-grid);
 }
+/* 规格未指定：系统状态栏露出时顶栏整体下移，「完成」等按钮不被盖住。
+   APK 里 Capacitor 把系统栏高度写进 --safe-area-inset-*，浏览器里用 env()，两者取大。 */
 .touch-editor-toolbar {
-  position: relative; z-index: 1; height: 40px; padding: 0 14px; display: flex; align-items: center; gap: 12px;
+  --bar-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  position: relative; z-index: 1; height: 40px; display: flex; align-items: center; gap: 12px;
+  padding: var(--bar-top) max(14px, env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px))
+    0 max(14px, env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
   background: linear-gradient(180deg, rgba(5,7,10,.9), rgba(5,7,10,.6));
   border-bottom: 1px solid rgba(255,255,255,.16);
 }

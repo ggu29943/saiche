@@ -13,14 +13,26 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        Window window = getWindow();
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        WindowInsetsControllerCompat insets = WindowCompat.getInsetsController(window, window.getDecorView());
-        insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        insets.hide(WindowInsetsCompat.Type.systemBars());
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        hideSystemBars();
 
         if (getBridge() != null) {
             getBridge().getWebView().setBackgroundColor(getColor(R.color.apex_background));
         }
+    }
+
+    // 从后台切回、收起通知栏或弹窗关闭后，系统会把状态栏和导航栏重新显示出来，
+    // 所以每次窗口重新获得焦点都再隐藏一次（启动时的隐藏由 capacitor.config.ts 的 SystemBars.hidden 负责）。
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemBars();
+    }
+
+    private void hideSystemBars() {
+        Window window = getWindow();
+        WindowInsetsControllerCompat insets = WindowCompat.getInsetsController(window, window.getDecorView());
+        insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        insets.hide(WindowInsetsCompat.Type.systemBars());
     }
 }

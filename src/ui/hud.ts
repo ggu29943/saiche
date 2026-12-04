@@ -111,7 +111,7 @@ export class Hud {
     if(visibleNotice) {
       let msg:string=S.hud.wrongWay;
       if(!race.wrongWay && notice) {
-        msg=notice.type==='best'?S.hud.newBest(formatLap(notice.timeMs!)):notice.type==='reset'?S.hud.invalidReset:S.hud.invalidOff;
+        msg=notice.type==='best'?S.hud.newBest(formatLap(notice.timeMs!)):S.hud.invalidReset;
       }
       text(this.message,msg);
       this.notice.style.opacity=race.wrongWay?'1':String(clamp(((notice?.until??0)-timer.raceTime)/.22,0,1));

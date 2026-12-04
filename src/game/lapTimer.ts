@@ -1,6 +1,7 @@
 import type { Track } from '@/track/track';
 
-type InvalidReason = 'offtrack' | 'reset';
+// 用户要求取消「四轮出界本圈作废」，只有重置车辆会让本圈无效。
+type InvalidReason = 'reset';
 interface LapRecord { timeMs: number; sectorsMs: [number, number, number]; valid: boolean }
 export type LapEvent =
   | { type: 'sector'; index: 0 | 1; timeMs: number }
@@ -66,7 +67,7 @@ export class LapTimer {
     this.pendingInvalid = reason;
   }
 
-  step(dt: number, s: number | null, allWheelsOff: boolean): LapEvent[] {
+  step(dt: number, s: number | null): LapEvent[] {
     if (!this.running) return [];
     this.elapsed += dt;
     if (s !== null) {
@@ -74,7 +75,6 @@ export class LapTimer {
       this.previousS = s;
     }
     const events: LapEvent[] = [];
-    if (allWheelsOff) this.invalidate('offtrack');
     if (this.pendingInvalid) {
       events.push({ type: 'invalid', reason: this.pendingInvalid });
       this.pendingInvalid = undefined;

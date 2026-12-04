@@ -11,7 +11,7 @@ export const S = {
   nav: { hint: '← → 选择   ↑ ↓ 换色   Enter 确认   Esc 返回', hintTrack: '← → 选择   Enter 开始   Esc 返回' },
   loading: { assets: '加载素材…', mesh: '生成赛道…', terrain: '生成地形…', scenery: '摆放景物…', shaders: '编译着色器…' },
   hud: { lap: (n: number) => `第 ${n} 圈`, last: '上一圈', best: '最佳', kmh: 'km/h', go: 'GO',
-         invalidOff: '本圈无效：四轮出界', invalidReset: '本圈无效：已重置车辆', wrongWay: '逆行',
+         invalidReset: '本圈无效：已重置车辆', wrongWay: '逆行',
          newBest: (t: string) => `新的个人最佳！${t}`, sector: (i: number) => `S${i}` },
   pause: { title: '已暂停', resume: '继续', restart: '重新开始', settings: '设置', end: '结束练习',
            summary: (n: number, best: string) => `本次已完成 ${n} 圈 · 最佳 ${best}` },

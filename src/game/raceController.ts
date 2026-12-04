@@ -9,7 +9,7 @@ import { get } from './settings';
 import { bestRecordKey, getJSON, getString, setJSON, setString, type BestRecord } from './storage';
 
 export const startGridInput = { steer: 0, throttle: 0, brake: 0, handbrake: 1, shift: 0 } as const;
-type Notice = { type: 'reset' | 'offtrack' | 'best'; until: number; timeMs?: number };
+type Notice = { type: 'reset' | 'best'; until: number; timeMs?: number };
 export class RaceController {
   readonly timer: LapTimer;
   readonly recorder = new GhostRecorder();
@@ -61,11 +61,10 @@ export class RaceController {
       return;
     }
     const { vehicle, timer } = this;
-    const off = vehicle.wheels.every(w=>w.contact && (w.surface==='grass' || w.surface==='gravel'));
     const wrong = projection && length(vehicle.vel)>5 && dot(qRot(vehicle.q,[0,0,1]),this.track.tan[projection.a]) < -.5;
     this.wrongWayTime = wrong ? this.wrongWayTime+PHYSICS_DT : 0;
     const endTime = timer.lapTime+PHYSICS_DT;
-    const events = timer.step(PHYSICS_DT,projection?.s ?? null,off);
+    const events = timer.step(PHYSICS_DT,projection?.s ?? null);
     for (const event of events) {
       if (event.type==='invalid') this.notice={type:event.reason,until:timer.raceTime+2.5};
       if (event.type==='sector') this.split(event.index,event.timeMs);

@@ -42,3 +42,17 @@ test('a driven valley lap saves the matching best and replay; a reset lap cannot
     expect(race.best?.lapMs).toBe(record.lapMs);
   } finally { vi.unstubAllGlobals(); }
 });
+
+test('all four wheels on grass or gravel no longer invalidate the lap', () => {
+  const track=new Track(TRACKS.valley), vehicle=new Vehicle(CARS.hatch,track.query);
+  resetToTrack(vehicle,track,track.data.startS-track.data.spawnBehindStart);
+  const race=new RaceController(track,vehicle,()=>{});
+  const projection=()=>track.project(vehicle.pos[0],vehicle.pos[2]);
+  let guard=0;
+  while(race.phase==='countdown' && guard++<5000) race.step(projection());
+  expect(race.phase).not.toBe('countdown');
+  for (const [i,wheel] of vehicle.wheels.entries()) { wheel.contact=true; wheel.surface=i%2?'grass':'gravel'; }
+  for (let i=0;i<240;i++) race.step(projection());
+  expect(race.timer.invalid).toBe(false);
+  expect(race.notice).toBeUndefined();
+});

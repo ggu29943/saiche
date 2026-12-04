@@ -95,7 +95,7 @@ export class SettingsScreen implements Screen {
 
     const back = button(copy.back, this.back, 'dialog-back');
     focusables.push(back);
-    this.root = h('main', { class: 'menu-stage menu-dialog', 'aria-labelledby': 'settings-title' }, [
+    this.root = h('main', { class: 'menu-stage menu-dialog settings-screen', 'aria-labelledby': 'settings-title' }, [
       panel('dialog-panel settings-panel', [
         h('header', { class: 'dialog-header' }, [h('h1', { id: 'settings-title' }, [copy.title]), stripes()]),
         h('div', { class: 'panel-scroll' }, [

@@ -254,6 +254,34 @@
   #ui[data-touch] :is(.title-screen, .main-menu, .car-select, .track-select) {
     inset: 0; width: auto; height: auto; transform: none;
   }
+  /* 规格未指定：手机横屏的设置页不随 1440×810 舞台整体缩小，按原字号排版，内容区上下滚动。 */
+  #ui[data-touch] .settings-screen {
+    inset: 0; width: auto; height: auto; transform: none;
+    padding: calc(env(safe-area-inset-top) + 8px) env(safe-area-inset-right) calc(env(safe-area-inset-bottom) + 8px) env(safe-area-inset-left);
+    box-sizing: border-box;
+  }
+  #ui[data-touch] .settings-panel {
+    display: flex; box-sizing: border-box; width: min(640px, calc(100% - 32px));
+    max-height: calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
+    padding: 10px 24px 10px;
+  }
+  #ui[data-touch] .settings-panel > .panel-content { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+  #ui[data-touch] .settings-panel .dialog-header { padding-bottom: 6px; }
+  #ui[data-touch] .settings-panel .dialog-header h1 { font-size: 22px; }
+  #ui[data-touch] .settings-panel .dialog-header .stripe-group { --stripe-width: 20px; }
+  #ui[data-touch] .settings-panel .panel-scroll { flex: 1 1 auto; min-height: 0; max-height: none; overscroll-behavior: contain; }
+  #ui[data-touch] .settings-panel .dialog-footer { padding-top: 8px; }
+  #ui[data-touch] .settings-panel .dialog-hints { display: none; }
+  #ui[data-touch] .settings-panel :is(.segment, .setting-toggle) { min-height: 36px; }
+  #ui[data-touch] .settings-panel .dialog-back { height: 40px; min-width: 110px; }
+  /* 音量滑条可触高度 28 px，画出来的轨道仍是 6 px。 */
+  #ui[data-touch] .settings-panel .volume-row { min-height: 32px; }
+  #ui[data-touch] .settings-panel .volume-range {
+    height: 28px; background-size: 100% 6px; background-position: center; background-repeat: no-repeat;
+  }
+  #ui[data-touch] .settings-panel .volume-range::-webkit-slider-thumb { width: 16px; height: 24px; }
+  #ui[data-touch] .settings-panel .volume-range::-moz-range-thumb { width: 16px; height: 24px; }
   #ui[data-touch] .hero-lockup { left: calc(var(--touch-left) + 14px); top: 23%; }
   #ui[data-touch] .hero-lockup > .stripe-group { top: -24px; --stripe-width: 34px; }
   #ui[data-touch] .hero-lockup .stripe { height: 6px; }

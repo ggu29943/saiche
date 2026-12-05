@@ -52,6 +52,14 @@ export const touchEditorStrings = {
   label: (name: string, percent: number) => `${name} · ${percent} %`,
 } as const;
 
+export const updateStrings = {
+  available: (version: string) => `发现新版本 v${version}`,
+  download: '下载', close: '关闭此提示',
+  title: '版本', current: (version: string) => `当前版本 v${version}`,
+  check: '检查更新', checking: '正在检查…', latest: '已是最新版本',
+  found: (version: string) => `发现新版本 v${version}`, failed: '检查失败，请确认网络后重试',
+} as const;
+
 export const statsStrings = {
   label: '性能统计',
   metrics: ['FPS', '画质', 'draw calls', '三角面', '物理步数'],

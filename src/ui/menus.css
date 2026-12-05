@@ -171,3 +171,25 @@
   .title-start > .unskew, .main-menu-button::after { animation: none !important; }
   .menu-scrim::after, .switch-track, .switch-thumb { transition: none; }
 }
+
+/* 新版本提示：只在标题页和主菜单显示，位于右上角。 */
+.update-notice {
+  position: absolute; z-index: 4; top: calc(env(safe-area-inset-top) + 14px); right: calc(env(safe-area-inset-right) + 16px);
+  padding: 7px 8px 7px 14px; background: rgba(10,12,17,.86); border: 1px solid var(--line); border-left: 3px solid var(--accent);
+  box-shadow: var(--shadow); transform: skewX(var(--skew)); pointer-events: auto;
+}
+.update-notice[hidden], .menu-shell:not(.is-front) > .update-notice { display: none; }
+.update-body { display: flex; align-items: center; gap: 10px; color: var(--text); font: 600 13px/1 var(--font); white-space: nowrap; }
+.update-download {
+  display: inline-flex; align-items: center; height: 32px; padding: 0 16px; background: var(--accent);
+  color: #fff; font: 800 13px/1 var(--font); letter-spacing: .06em; text-decoration: none;
+}
+.update-close {
+  width: 32px; height: 32px; padding: 0; border: 0; background: transparent; color: var(--text-dim);
+  font: 400 20px/1 var(--font); cursor: pointer;
+}
+.update-close:hover, .update-close:focus-visible { color: var(--text); }
+.settings-version .update-current { margin-left: auto; color: var(--text-dim); font-size: 13px; }
+.settings-version .update-check { min-width: 0; height: 32px; padding: 0 14px; font-size: 14px; }
+.menu-stage .update-status { margin: 6px 0 0; min-height: 16px; color: var(--text-dim); font: 500 12px/1.4 var(--font); }
+.update-status .update-download { height: 26px; padding: 0 12px; vertical-align: middle; }

@@ -1,7 +1,8 @@
 import * as settings from '@/game/settings';
 import { button, keyHint, panel, segments, stripes } from '../components';
 import { FocusList, h, type MenuAction } from '../dom';
-import { menuStrings, S, touchEditorStrings } from '../strings';
+import { APP_VERSION, checkForUpdate, updatesEnabled } from '@/platform/update';
+import { menuStrings, S, touchEditorStrings, updateStrings } from '../strings';
 import { readTouchLayout, saveTouchLayout, type SteerMode, type TouchLayout } from '../touchLayout';
 import type { Screen } from './screen';
 
@@ -93,6 +94,32 @@ export class SettingsScreen implements Screen {
       return h('div', { class: 'volume-row' }, [h('label', { for: id }, [copy[key]]), range, value]);
     });
 
+    // 只在安卓 APK（或 ?updatecheck 调试参数）里显示「版本」组：网页版打开就是最新的。
+    let versionGroup: HTMLElement | undefined;
+    if (updatesEnabled()) {
+      const status = h('p', { class: 'update-status', role: 'status' });
+      const check = button(updateStrings.check, () => {
+        if (check.disabled) return;
+        check.disabled = true;
+        status.replaceChildren(updateStrings.checking);
+        void checkForUpdate().then(result => {
+          check.disabled = false;
+          if (result.status === 'update') {
+            status.replaceChildren(updateStrings.found(result.info.version), ' ',
+              h('a', { class: 'update-download', href: result.info.url, target: '_blank', rel: 'noopener' }, [updateStrings.download]));
+          } else status.replaceChildren(result.status === 'latest' ? updateStrings.latest : updateStrings.failed);
+        });
+      }, 'update-check');
+      focusables.push(check);
+      versionGroup = h('section', { class: 'settings-group settings-version', 'aria-labelledby': 'settings-version-title' }, [
+        h('div', { class: 'settings-inline' }, [
+          h('h2', { id: 'settings-version-title' }, [updateStrings.title]),
+          h('span', { class: 'update-current num' }, [updateStrings.current(APP_VERSION)]), check,
+        ]),
+        status,
+      ]);
+    }
+
     const back = button(copy.back, this.back, 'dialog-back');
     focusables.push(back);
     this.root = h('main', { class: 'menu-stage menu-dialog settings-screen', 'aria-labelledby': 'settings-title' }, [
@@ -105,6 +132,7 @@ export class SettingsScreen implements Screen {
           group(copy.display, 'display-settings', [cameraRow, ghost]),
           touchGroup,
           group(copy.volume, '', volumeRows),
+          ...(versionGroup ? [versionGroup] : []),
           h('p', { class: 'settings-note' }, [copy.note]),
         ]),
         h('footer', { class: 'dialog-footer' }, [

@@ -1,0 +1,83 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+
+const current = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
+const apk = 'https://github.com/ggu29943/saiche/releases/download/latest-debug/apex-line-debug.apk';
+const api = /^https:\/\/api\.github\.com\/repos\/ggu29943\/saiche\/releases\/tags\/latest-debug$/;
+
+async function mockRelease(page: Page, reply: () => { status: number; version?: string }) {
+  let requests = 0;
+  await page.route(api, route => {
+    requests++;
+    const { status, version } = reply();
+    return route.fulfill({
+      status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
+      body: JSON.stringify(status === 200
+        ? { name: `极限线 v${version} 最新测试版（debug APK）`, assets: [{ name: 'apex-line-debug.apk', browser_download_url: apk }] }
+        : { message: 'Server Error' }),
+    });
+  });
+  return () => requests;
+}
+
+async function openSettings(page: Page) {
+  await page.getByRole('button', { name: '设置', exact: true }).tap();
+  await page.waitForFunction(() => window.__apex.state().screen === 'settings', undefined, { polling: 50 });
+}
+
+test('the web build never checks for updates', async ({ page }) => {
+  const requests = await mockRelease(page, () => ({ status: 200, version: '9.9.9' }));
+  await page.goto('/?q=low');
+  await page.getByRole('button', { name: '轻触开始' }).tap();
+  await page.waitForTimeout(4000);
+  expect(requests()).toBe(0);
+  await expect(page.locator('.update-notice')).toBeHidden();
+  await openSettings(page);
+  await expect(page.getByRole('heading', { name: '版本', exact: true })).toHaveCount(0);
+});
+
+test('announces a newer APK, remembers a dismissal and checks again on demand', async ({ page }) => {
+  let reply: { status: number; version?: string } = { status: 200, version: '9.9.9' };
+  const requests = await mockRelease(page, () => reply);
+  const notice = page.locator('.update-notice');
+  await page.goto('/?q=low&updatecheck');
+
+  await expect(notice).toBeVisible({ timeout: 10000 });
+  await expect(notice).toContainText('发现新版本 v9.9.9');
+  await expect(notice.getByRole('link', { name: '下载' })).toHaveAttribute('href', apk);
+  await page.getByRole('button', { name: '轻触开始' }).tap();
+  await page.waitForFunction(() => window.__apex.state().screen === 'mainMenu', undefined, { polling: 50 });
+  await expect(notice).toBeVisible();
+
+  await openSettings(page);
+  await expect(notice).toBeHidden();
+  const version = page.locator('.settings-version');
+  await expect(version).toContainText(`当前版本 v${current}`);
+  const check = version.getByRole('button', { name: '检查更新', exact: true });
+  const status = version.locator('.update-status');
+  await check.tap();
+  await expect(status).toContainText('发现新版本 v9.9.9');
+  await expect(status.getByRole('link', { name: '下载' })).toHaveAttribute('href', apk);
+  reply = { status: 200, version: current };
+  await check.tap();
+  await expect(status).toHaveText('已是最新版本');
+  reply = { status: 500 };
+  await check.tap();
+  await expect(status).toHaveText('检查失败，请确认网络后重试');
+
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => window.__apex.state().screen === 'mainMenu', undefined, { polling: 50 });
+  await expect(notice).toBeVisible();
+  await notice.getByRole('button', { name: '关闭此提示' }).tap();
+  await expect(notice).toBeHidden();
+
+  reply = { status: 200, version: '9.9.9' };
+  const before = requests();
+  await page.reload();
+  await expect.poll(requests, { timeout: 10000 }).toBeGreaterThan(before);
+  await page.waitForTimeout(500);
+  await expect(notice).toBeHidden();
+  reply = { status: 200, version: '9.9.10' };
+  await page.reload();
+  await expect(notice).toContainText('发现新版本 v9.9.10', { timeout: 10000 });
+});

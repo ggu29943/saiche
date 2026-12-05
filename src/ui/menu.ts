@@ -20,6 +20,8 @@ import { MENU_HEIGHT, MENU_WIDTH, SpeedLines } from './speedLines';
 import { TouchEditor } from './touchEditor';
 import { readTouchLayout, type TouchLayout } from './touchLayout';
 import type { TouchOverlay } from './touchOverlay';
+import { UpdateNotice } from './updateNotice';
+import { checkForUpdate, isDismissed, updatesEnabled } from '@/platform/update';
 
 export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'carSelect' | 'trackSelect' | 'loading' |
   'countdown' | 'racing' | 'paused' | 'results';
@@ -34,6 +36,7 @@ export class Menu {
   readonly carSelect: CarSelect;
   private readonly help: HelpScreen;
   private readonly touchEditor: TouchEditor;
+  private readonly updateNotice = new UpdateNotice();
   private readonly screens: Record<MenuId, Screen>;
   private settingsReturn: 'mainMenu' | 'paused' = 'mainMenu';
   private hud?: Hud;
@@ -57,7 +60,15 @@ export class Menu {
     };
     const settingsScreen = new SettingsScreen(() => { void this.show(this.settingsReturn); }, this.openTouchEditor, applyTouchLayout);
     this.touchEditor = new TouchEditor(applyTouchLayout, this.closeTouchEditor);
-    this.shell.append(this.touchEditor.element);
+    this.shell.append(this.touchEditor.element, this.updateNotice.element);
+    if (updatesEnabled()) {
+      // 规格未指定：启动 3 s 后再查，不和标题页、菜单资源的加载抢网络。
+      setTimeout(() => {
+        void checkForUpdate().then(result => {
+          if (result.status === 'update' && !isDismissed(result.info.version)) this.updateNotice.show(result.info);
+        });
+      }, 3000);
+    }
     this.screens = {
       title: new Title(() => {
         this.audio.unlock();
@@ -208,6 +219,7 @@ export class Menu {
       this.shell.classList.toggle('is-selection', id === 'carSelect' || id === 'trackSelect' || id === 'loading');
       this.shell.classList.toggle('is-live', id === 'countdown' || id === 'racing');
       this.shell.classList.toggle('is-dialog', id === 'settings' || id === 'help');
+      this.shell.classList.toggle('is-front', id === 'title' || id === 'mainMenu');
       this.shell.classList.toggle('is-race-dialog', id === 'paused' || id === 'results' || (id === 'settings' && this.settingsReturn === 'paused'));
       const layer = h('div', { class: id === 'racing' ? 'menu-layer' : 'menu-layer screen-enter' });
       const screen = this.screens[id];

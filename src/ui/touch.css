@@ -20,7 +20,7 @@
   position: relative; display: block; box-sizing: border-box; width: 100%; height: 100%; border-radius: 3px;
   border: 1.5px solid rgba(255,255,255,.16); background: rgba(10,12,17,.42);
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-  transform: skewX(var(--skew)); transition: background 60ms, border-color 60ms, box-shadow 60ms;
+  transform: skewX(var(--skew));
 }
 .touch-copy { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
 .touch-copy svg { flex: none; display: block; }
@@ -32,14 +32,21 @@
   border-color: rgba(255,77,46,.75);
   box-shadow: inset 0 -46px 40px -30px rgba(255,77,46,.35);
 }
-.touch-throttle.held .touch-pad {
+.touch-brake .touch-pad { border-color: rgba(255,255,255,.35); }
+.touch-handbrake .touch-pad { border-color: rgba(255,176,32,.6); }
+/* 按下的样子画在一层预先合成的叠加层上，按下、松开只切换透明度。
+   直接改背景、边框和光晕会让带 backdrop-filter 的按钮整块重绘，连点油门时手机上的 3D 画面会掉帧。 */
+:is(.touch-button .touch-pad, .touch-steer-key)::before {
+  content: ""; position: absolute; inset: -1.5px; z-index: -1; border-radius: inherit;
+  border: 1.5px solid transparent; opacity: 0; pointer-events: none; will-change: opacity; transition: opacity 60ms;
+}
+:is(.touch-button.held .touch-pad, .touch-steer-key.held)::before { opacity: 1; }
+.touch-throttle .touch-pad::before {
   background: linear-gradient(180deg, rgba(255,106,61,.85), rgba(255,77,46,.9));
   border-color: #FF6A3D; box-shadow: 0 0 22px rgba(255,77,46,.55);
 }
-.touch-brake .touch-pad { border-color: rgba(255,255,255,.35); }
-.touch-brake.held .touch-pad { border-color: rgba(255,255,255,.9); background: rgba(244,245,247,.18); }
-.touch-handbrake .touch-pad { border-color: rgba(255,176,32,.6); }
-.touch-handbrake.held .touch-pad { border-color: #FFB020; background: rgba(255,176,32,.28); }
+.touch-brake .touch-pad::before { border-color: rgba(255,255,255,.9); background: rgba(244,245,247,.18); }
+.touch-handbrake .touch-pad::before { border-color: #FFB020; background: rgba(255,176,32,.28); }
 :is(.touch-pause, .touch-camera, .touch-reset)::before { content: ""; position: absolute; inset: -5px; }
 .touch-steer[data-mode="bar"]::before { content: ""; position: absolute; inset: calc(-12px * var(--touch-scale)) 0; }
 .touch-bar::after {
@@ -68,7 +75,7 @@
 }
 .touch-overlay .touch-steer[data-mode="buttons"] { pointer-events: none; }
 .touch-overlay .touch-steer-key { pointer-events: auto; }
-.touch-steer-key.held { border-color: #FF6A3D; background: rgba(255,77,46,.55); }
+.touch-steer-key::before { border-color: #FF6A3D; background: rgba(255,77,46,.55); }
 
 .settings-touch-editor { display: none; }
 #ui[data-touch] .settings-touch-editor { display: block; }

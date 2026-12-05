@@ -29,20 +29,84 @@ export function nearestSample(track: Track, x: number, z: number) {
   return { index, distance: Math.sqrt(best) };
 }
 
-function terrainHeight(track: Track, x: number, z: number) {
-  const { index, distance } = nearestSample(track, x, z);
-  const terrain = track.data.terrain;
-  const hw = track.hw[index];
-  const edge = hw + track.data.runoffWidth + terrain.vergeWidth;
-  const edgeY = track.pos[index][1] - terrain.vergeDrop - Math.max(0, edge - hw) * DRAIN_SLOPE;
-  if (distance <= edge) return edgeY - 0.6;
-
-  const f = terrain.farField;
+function farField(track: Track, x: number, z: number) {
+  const f = track.data.terrain.farField;
   const noise = fbm(x * f.frequency, z * f.frequency, f.octaves, track.data.scenery.seed);
-  const farY = f.type === 'hills'
+  return f.type === 'hills'
     ? f.base + f.amplitude * (0.5 + 0.5 * noise)
     : clamp((z - f.coastZ!) * f.coastSlope!, f.minHeight!, f.maxHeight!) + f.amplitude * noise;
-  return lerp(edgeY - 0.2, farY, smoothstep(edge, edge + terrain.blendDistance, distance));
+}
+
+interface TerrainSection {
+  first: number; end: number;
+  minX: number; maxX: number; minZ: number; maxZ: number;
+}
+
+// 规格未指定：每段取 8 条连续的小线段，包围盒按赛道实例缓存，末段接回第 0 点。
+const EDGES_PER_SECTION = 8;
+const sectionCache = new WeakMap<Track, TerrainSection[]>();
+
+function terrainSections(track: Track) {
+  const cached = sectionCache.get(track);
+  if (cached) return cached;
+  const sections: TerrainSection[] = [];
+  const { blendDistance, vergeWidth, vergeDrop, farField: f } = track.data.terrain;
+  const shoulderWidth = track.data.runoffWidth + vergeWidth;
+  const edgeDrop = vergeDrop + shoulderWidth * DRAIN_SLOPE;
+  const maxFar = f.type === 'hills' ? f.base + Math.max(0, f.amplitude) : f.maxHeight! + Math.abs(f.amplitude);
+  const maxHeight = Math.max(maxFar, ...track.pos.map(p => p[1] - edgeDrop - 0.2));
+  for (let first = 0; first < track.count; first += EDGES_PER_SECTION) {
+    const end = Math.min(first + EDGES_PER_SECTION, track.count);
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    let maxWidth = 0, minY = Infinity;
+    for (let j = first; j <= end; j++) {
+      const i = j % track.count;
+      const [x, y, z] = track.pos[i];
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+      maxWidth = Math.max(maxWidth, track.hw[i]);
+      minY = Math.min(minY, y);
+    }
+    // Outside this box the weight is zero AND the road-clearance cap exceeds every possible height.
+    const pad = maxWidth + shoulderWidth + Math.max(blendDistance, maxHeight - (minY - edgeDrop - 0.6));
+    sections.push({ first, end, minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad });
+  }
+  sectionCache.set(track, sections);
+  return sections;
+}
+
+export function terrainHeight(track: Track, x: number, z: number) {
+  const { blendDistance, vergeWidth, vergeDrop } = track.data.terrain;
+  const shoulderWidth = track.data.runoffWidth + vergeWidth;
+  const edgeDrop = vergeDrop + shoulderWidth * DRAIN_SLOPE;
+  const farY = farField(track, x, z);
+  let totalWeight = 0, weightedHeight = 0, ceiling = Infinity;
+  for (const section of terrainSections(track)) {
+    if (x < section.minX || x > section.maxX || z < section.minZ || z > section.maxZ) continue;
+    let best = Infinity, edge = 0, edgeY = 0;
+    for (let i = section.first; i < section.end; i++) {
+      const next = i + 1 === track.count ? 0 : i + 1;
+      const a = track.pos[i], b = track.pos[next];
+      const dx = b[0] - a[0], dz = b[2] - a[2];
+      const px = x - a[0], pz = z - a[2];
+      const lengthSq = dx * dx + dz * dz;
+      const t = lengthSq > 0 ? clamp((px * dx + pz * dz) / lengthSq, 0, 1) : 0;
+      const distanceSq = (px - t * dx) ** 2 + (pz - t * dz) ** 2;
+      if (distanceSq < best) {
+        best = distanceSq;
+        edge = lerp(track.hw[i], track.hw[next], t) + shoulderWidth;
+        edgeY = lerp(a[1], b[1], t) - edgeDrop;
+      }
+    }
+    const distance = Math.sqrt(best);
+    ceiling = Math.min(ceiling, edgeY - 0.6 + Math.max(0, distance - edge));
+    const fade = smoothstep(edge, edge + blendDistance, distance);
+    const weight = 1 - fade;
+    const height = distance <= edge ? edgeY - 0.6 : lerp(edgeY - 0.2, farY, fade);
+    weightedHeight += weight * height;
+    totalWeight += weight;
+  }
+  return Math.min(totalWeight > 0 ? weightedHeight / totalWeight : farY, ceiling);
 }
 
 export function buildTerrain(track: Track, quality: Quality, mats: Pick<TrackMaterials, 'terrain'>, heights?: Float32Array) {

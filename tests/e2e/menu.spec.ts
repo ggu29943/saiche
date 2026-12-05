@@ -329,3 +329,24 @@ test('car select keeps the main menu backdrop and the showroom for instant retur
   await backdropNow(1000);
   expect(errors).toEqual([]);
 });
+
+test('switching between title and main menu reuses both backdrops', async ({ page }) => {
+  const errors = browserErrors(page);
+  await page.goto('/?q=low');
+  await screen(page, 'title');
+  await movingBackdrop(page, 'coast');
+  await page.keyboard.press('Enter');
+  await screen(page, 'mainMenu');
+  await movingBackdrop(page, 'valley');
+  // Rebuilding a track takes seconds under SwiftShader; a parked backdrop is back within one.
+  for (const [key, name, trackId] of [['Escape', 'title', 'coast'], ['Enter', 'mainMenu', 'valley'],
+    ['Escape', 'title', 'coast']] as const) {
+    await page.keyboard.press(key);
+    await screen(page, name);
+    await page.waitForFunction(id => {
+      const state = window.__apex.state();
+      return state.trackId === id && state.speedKmh > 20;
+    }, trackId, { polling: 30, timeout: 1000 });
+  }
+  expect(errors).toEqual([]);
+});

@@ -21,6 +21,8 @@
   --screen-out: 160ms;
 }
 html, body { margin: 0; height: 100%; background: #07090C; color: var(--text); font-family: var(--font); overflow: hidden; -webkit-font-smoothing: antialiased; }
+/* 安卓 WebView 点击可点元素时会闪一层青蓝色高亮；标题页整屏可点，会整屏变青。 */
+html { -webkit-tap-highlight-color: transparent; }
 #game { position: fixed; inset: 0; }
 #ui { position: fixed; inset: 0; pointer-events: none; }
 #ui > * { pointer-events: auto; }

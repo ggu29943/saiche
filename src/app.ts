@@ -58,8 +58,8 @@ export class App {
   private trackRequest?: { trackId: TrackId; selection?: DriveSelection };
   private demo = false;
   private showroom?: Showroom;
-  // 进选车页时暂存的主菜单赛道背景。返回时直接切回，不再当场重建（重建会让画面停住 0.5～1 秒）。
-  private parked?: ParkedBackdrop;
+  // 暂存的菜单赛道背景（标题页海岸、主菜单山谷各一份）。切回时直接复用，不再当场重建（重建会让画面停住 0.5～1 秒）。
+  private readonly parked: Partial<Record<TrackId, ParkedBackdrop>> = {};
   // 离开选车页时暂存的展厅，再次进入时直接复用，不在主菜单后台重建。
   private parkedRoom?: { room: Showroom; quality: Quality };
   private readonly roomPreload = new MenuPreload(signal => this.prepareShowroom(signal));
@@ -376,7 +376,7 @@ export class App {
         void this.prepareRoom().catch(this.preloadError);
         this.audio.prepareMenuAudio();
         for (const track of ['coast', 'valley'] as const) menuTrack(track);
-        if (this.drive?.track.data.id === 'coast') void this.backgrounds.valley.get().catch(this.preloadError);
+        if (this.drive?.track.data.id === 'coast' && !this.parked.valley) void this.backgrounds.valley.get().catch(this.preloadError);
       }
       if (id === 'mainMenu') void this.prepareRoom().catch(this.preloadError);
     });
@@ -392,13 +392,17 @@ export class App {
       if (this.restoreBackdrop(trackId)) return;
       const { level, view, dispose } = await this.backgrounds[trackId].take();
       if (generation !== this.generation) { dispose(); return; }
-      this.unloadTrack();
+      this.parkBackdrop();
+      this.parkShowroom();
+      this.unloadTrack(true);
       const display = this.display!;
       display.activateMenuScene(view);
       this.demo = true;
       this.drive = new DriveScene(display, level, this.input, menuDrives[trackId].demo);
       if (trackId === 'coast') menuIdle(() => {
-        if (this.menu?.id === 'title' && this.graphicsStatus.hidden) void this.backgrounds.valley.get().catch(this.preloadError);
+        if (this.menu?.id === 'title' && this.graphicsStatus.hidden && !this.parked.valley) {
+          void this.backgrounds.valley.get().catch(this.preloadError);
+        }
       });
       this.previous = performance.now();
       this.previousRender = undefined;
@@ -452,24 +456,27 @@ export class App {
     if (!drive || !this.demo || !display) return;
     const view = display.detachMenuScene();
     if (!view) return;
-    if (this.parked) this.releaseParked(this.parked);
+    const trackId = drive.track.data.id;
+    const previous = this.parked[trackId];
+    if (previous) this.releaseParked(previous);
     const camera = display.camera;
     drive.setSuspended(true);
-    this.parked = { trackId: drive.track.data.id, drive, view, quality: display.quality,
+    this.parked[trackId] = { trackId, drive, view, quality: display.quality,
       pose: { position: camera.position.clone(), quaternion: camera.quaternion.clone(), fov: camera.fov } };
     this.drive = undefined;
     this.demo = false;
   }
 
   private restoreBackdrop(trackId: TrackId) {
-    const parked = this.parked, display = this.display;
-    this.parked = undefined;
+    const parked = this.parked[trackId], display = this.display;
+    delete this.parked[trackId];
     if (!parked) return false;
-    if (parked.trackId !== trackId || !display || parked.drive.display !== display ||
+    if (!display || parked.drive.display !== display ||
       parked.quality !== this.targetQuality() || display.quality !== parked.quality) {
       this.releaseParked(parked);
       return false;
     }
+    this.parkBackdrop();
     this.parkShowroom();
     this.unloadTrack(true);
     // 展厅改过共享摄像机（视角、焦距），恢复成暂存时的样子，避免第一帧跳动。
@@ -516,9 +523,11 @@ export class App {
   }
 
   private disposeParked() {
-    const parked = this.parked;
-    this.parked = undefined;
-    if (parked) this.releaseParked(parked);
+    for (const id of ['coast', 'valley'] as const) {
+      const parked = this.parked[id];
+      delete this.parked[id];
+      if (parked) this.releaseParked(parked);
+    }
     this.parkedRoom?.room.dispose();
     this.parkedRoom = undefined;
   }

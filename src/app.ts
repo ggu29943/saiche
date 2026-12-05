@@ -1,3 +1,4 @@
+import type * as THREE from 'three';
 import { RaceRenderer, type PreparedMenuScene } from './render/renderer';
 import { CameraRig } from './render/cameraRig';
 import { menuIdle, MenuPreload } from './game/menuPreload';
@@ -26,6 +27,8 @@ import { S } from './ui/strings';
 
 type TrackId = Track['data']['id'];
 type DriveSelection = { cfg: CarConfig; paintIndex: number; demo?: DemoDrive };
+type ParkedBackdrop = { trackId: TrackId; drive: DriveScene; view: PreparedMenuScene; quality: Quality;
+  pose: { position: THREE.Vector3; quaternion: THREE.Quaternion; fov: number } };
 const menuDrives: Record<TrackId, { cfg: CarConfig; paintIndex: number; demo: DemoDrive }> = {
   // 规格未指定：在能看到海湾和山坡的路段开始演示行驶。
   coast: { cfg: CARS.coupe, paintIndex: 0,
@@ -55,6 +58,10 @@ export class App {
   private trackRequest?: { trackId: TrackId; selection?: DriveSelection };
   private demo = false;
   private showroom?: Showroom;
+  // 进选车页时暂存的主菜单赛道背景。返回时直接切回，不再当场重建（重建会让画面停住 0.5～1 秒）。
+  private parked?: ParkedBackdrop;
+  // 离开选车页时暂存的展厅，再次进入时直接复用，不在主菜单后台重建。
+  private parkedRoom?: { room: Showroom; quality: Quality };
   private readonly roomPreload = new MenuPreload(signal => this.prepareShowroom(signal));
   private readonly backgrounds = {
     coast: new MenuPreload(signal => this.prepareBackdrop('coast', signal)),
@@ -141,7 +148,7 @@ export class App {
 
   private createMenu() {
     return new Menu(this.ui, this.changeMenu, this.selection, () => this.showroom, () => this.drive,
-      this.input, this.audio, this.touch, () => this.roomPreload.get(), id => {
+      this.input, this.audio, this.touch, () => this.prepareRoom(), id => {
         if (id === 'mainMenu') this.backgrounds.coast.cancel();
         if (id === 'carSelect') {
           this.backgrounds.valley.cancel();
@@ -195,6 +202,7 @@ export class App {
     event.preventDefault();
     this.graphicsEpoch++;
     this.clearPreloads();
+    this.disposeParked();
     this.display?.invalidateContext();
     this.graphicsStatus.textContent = S.graphics.restoring;
     this.graphicsStatus.hidden = false;
@@ -258,7 +266,8 @@ export class App {
     await this.raceLoading;
   }
 
-  private unloadTrack() {
+  private unloadTrack(keepParked = false) {
+    if (!keepParked) this.disposeParked();
     this.audio.endRace();
     this.stepsSinceRender = 0;
     window.clearTimeout(this.cycleTimer);
@@ -353,7 +362,10 @@ export class App {
       this.sceneQueue = this.sceneQueue.then(async () => {
         if (generation !== this.generation) return;
         if (id === 'carSelect') await this.enterShowroom(generation);
-        else this.unloadTrack();
+        else {
+          this.parkShowroom();
+          this.unloadTrack(true);
+        }
       }).catch(this.preloadError);
       return;
     }
@@ -361,12 +373,12 @@ export class App {
     menuIdle(() => {
       if (this.menu?.id !== id || !this.graphicsStatus.hidden) return;
       if (id === 'title') {
-        void this.roomPreload.get().catch(this.preloadError);
+        void this.prepareRoom().catch(this.preloadError);
         this.audio.prepareMenuAudio();
         for (const track of ['coast', 'valley'] as const) menuTrack(track);
         if (this.drive?.track.data.id === 'coast') void this.backgrounds.valley.get().catch(this.preloadError);
       }
-      if (id === 'mainMenu') void this.roomPreload.get().catch(this.preloadError);
+      if (id === 'mainMenu') void this.prepareRoom().catch(this.preloadError);
     });
     if (this.requestedBackdrop === trackId) return;
     this.requestedBackdrop = trackId;
@@ -377,6 +389,7 @@ export class App {
       if (generation !== this.generation) return;
       if (id === 'title' && !this.display) await new Promise<void>(resolve => menuIdle(resolve));
       if (generation !== this.generation) return;
+      if (this.restoreBackdrop(trackId)) return;
       const { level, view, dispose } = await this.backgrounds[trackId].take();
       if (generation !== this.generation) { dispose(); return; }
       this.unloadTrack();
@@ -434,10 +447,92 @@ export class App {
     } catch (error) { room.dispose(); throw error; }
   }
 
+  private parkBackdrop() {
+    const drive = this.drive, display = this.display;
+    if (!drive || !this.demo || !display) return;
+    const view = display.detachMenuScene();
+    if (!view) return;
+    if (this.parked) this.releaseParked(this.parked);
+    const camera = display.camera;
+    drive.setSuspended(true);
+    this.parked = { trackId: drive.track.data.id, drive, view, quality: display.quality,
+      pose: { position: camera.position.clone(), quaternion: camera.quaternion.clone(), fov: camera.fov } };
+    this.drive = undefined;
+    this.demo = false;
+  }
+
+  private restoreBackdrop(trackId: TrackId) {
+    const parked = this.parked, display = this.display;
+    this.parked = undefined;
+    if (!parked) return false;
+    if (parked.trackId !== trackId || !display || parked.drive.display !== display ||
+      parked.quality !== this.targetQuality() || display.quality !== parked.quality) {
+      this.releaseParked(parked);
+      return false;
+    }
+    this.parkShowroom();
+    this.unloadTrack(true);
+    // 展厅改过共享摄像机（视角、焦距），恢复成暂存时的样子，避免第一帧跳动。
+    const camera = display.camera;
+    camera.position.copy(parked.pose.position);
+    camera.quaternion.copy(parked.pose.quaternion);
+    camera.fov = parked.pose.fov;
+    camera.updateProjectionMatrix();
+    display.activateMenuScene(parked.view);
+    this.demo = true;
+    this.drive = parked.drive;
+    this.previous = performance.now();
+    this.previousRender = undefined;
+    this.intervals.length = 0;
+    this.syncPresentation();
+    return true;
+  }
+
+  private parkShowroom() {
+    const room = this.showroom, display = this.display;
+    if (!room || !display || !room.suspend()) return;
+    this.showroom = undefined;
+    this.parkedRoom?.room.dispose();
+    this.parkedRoom = { room, quality: display.quality };
+  }
+
+  private takeParkedRoom() {
+    const parked = this.parkedRoom;
+    this.parkedRoom = undefined;
+    if (!parked) return undefined;
+    if (parked.quality === this.targetQuality() && parked.quality === this.display?.quality) return parked.room;
+    parked.room.dispose();
+    return undefined;
+  }
+
+  /** 选车页需要的展厅：优先用暂存的，没有（或画质已变）才后台预建。 */
+  private prepareRoom(): Promise<unknown> {
+    const parked = this.parkedRoom;
+    if (parked && parked.quality === this.targetQuality() && parked.quality === this.display?.quality) {
+      return Promise.resolve();
+    }
+    if (parked) { this.parkedRoom = undefined; parked.room.dispose(); }
+    return this.roomPreload.get();
+  }
+
+  private disposeParked() {
+    const parked = this.parked;
+    this.parked = undefined;
+    if (parked) this.releaseParked(parked);
+    this.parkedRoom?.room.dispose();
+    this.parkedRoom = undefined;
+  }
+
+  private releaseParked({ drive, view }: ParkedBackdrop) {
+    view.pipeline.dispose();
+    drive.dispose();
+  }
+
   private async enterShowroom(generation: number) {
-    const room = await this.roomPreload.take();
+    const room = this.takeParkedRoom() ?? await this.roomPreload.take();
     if (generation !== this.generation) { room.dispose(); return; }
-    this.unloadTrack();
+    this.parkBackdrop();
+    this.unloadTrack(true);
     room.activate();
     this.showroom = room;
     const id = this.selection.carId;

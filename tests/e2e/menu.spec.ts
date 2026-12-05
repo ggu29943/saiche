@@ -292,3 +292,40 @@ test('a failed transition releases the menu queue and the next action works', as
   await screen(page, 'settings');
   await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeVisible();
 });
+
+test('car select keeps the main menu backdrop and the showroom for instant returns', async ({ page }) => {
+  const errors = browserErrors(page);
+  await page.goto('/?q=low');
+  await screen(page, 'title');
+  await page.keyboard.press('Enter');
+  await screen(page, 'mainMenu');
+  await movingBackdrop(page, 'valley');
+  const backdropNow = (timeout: number) => page.waitForFunction(() => {
+    const state = window.__apex.state();
+    return state.trackId === 'valley' && state.speedKmh > 20;
+  }, undefined, { polling: 30, timeout });
+  const showroomNow = (timeout: number) => page.waitForFunction(() => window.__apex.state().carModel !== null,
+    undefined, { polling: 30, timeout });
+
+  await page.keyboard.press('Enter');
+  await screen(page, 'carSelect');
+  await showroomNow(30000);
+  await page.keyboard.press('Escape');
+  await screen(page, 'mainMenu');
+  // Rebuilding the valley takes several seconds under SwiftShader; the parked backdrop returns at once.
+  await backdropNow(1000);
+  await expect(page.locator('#game canvas')).toHaveAttribute('data-ready', 'true');
+
+  await page.keyboard.press('Enter');
+  await screen(page, 'carSelect');
+  await showroomNow(1000);
+  await page.keyboard.press('Enter');
+  await screen(page, 'trackSelect');
+  await page.keyboard.press('Escape');
+  await screen(page, 'carSelect');
+  await showroomNow(1000);
+  await page.keyboard.press('Escape');
+  await screen(page, 'mainMenu');
+  await backdropNow(1000);
+  expect(errors).toEqual([]);
+});

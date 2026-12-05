@@ -1,11 +1,15 @@
 import { chromium } from '@playwright/test';
 
 // Run against a production build served by npm run preview.
+// The sixth field names a menu backdrop that must be drawing before the next action. The time spent
+// waiting for it lies outside every measured window: a player who stays on the main menu sees it ready.
 const actions = [
-  ['title → mainMenu', 'Enter', 2500, 'mainMenu'],
+  ['title → mainMenu', 'Enter', 2500, 'mainMenu', undefined, 'valley'],
   ['mainMenu → carSelect', 'Enter', 4000, 'carSelect', 'hatch'],
   ['hatch → coupe', 'ArrowRight', 2500, 'carSelect', 'coupe'],
   ['coupe → rally', 'ArrowRight', 2500, 'carSelect', 'rally'],
+  ['carSelect → mainMenu', 'Escape', 4000, 'mainMenu', undefined, 'valley'],
+  ['mainMenu → carSelect again', 'Enter', 4000, 'carSelect', 'rally'],
   ['carSelect → trackSelect', 'Enter', 2500, 'trackSelect', 'rally'],
 ];
 
@@ -42,16 +46,21 @@ async function measure() {
     await page.goto('http://localhost:4173/?q=medium');
     await page.waitForFunction(() => window.__apex?.state().screen === 'title');
     await page.waitForTimeout(3000);
-    const outcomes = [];
-    for (const [, key, wait, screen, car] of actions) {
-      await page.evaluate(() => window.uiJank.mark());
+    const outcomes = [], windows = [];
+    for (const [, key, wait, screen, car, backdrop] of actions) {
+      const start = await page.evaluate(() => window.uiJank.mark());
       await page.keyboard.press(key);
       await page.waitForTimeout(wait);
       const state = await page.evaluate(() => window.__apex.state());
       outcomes.push({ reached: state.screen === screen && (!car || state.carId === car),
         observed: [state.screen, state.carId].join('/') });
+      windows.push([start, await page.evaluate(() => window.uiJank.mark())]);
+      if (backdrop) {
+        await page.waitForFunction(id => window.__apex.state().trackId === id, backdrop, { timeout: 60000 });
+        await page.waitForTimeout(1000);
+      }
     }
-    const { tasks, gaps, marks } = await page.evaluate(async () => {
+    const { tasks, gaps } = await page.evaluate(async () => {
       const end = window.uiJank.mark();
       await new Promise(resolve => {
         const finish = time => time >= end ? resolve() : requestAnimationFrame(finish);
@@ -60,7 +69,7 @@ async function measure() {
       return window.uiJank.read();
     });
     return actions.map(([name], i) => {
-      const start = marks[i], end = marks[i + 1];
+      const [start, end] = windows[i];
       const lengths = tasks.filter(t => start <= t.start && t.start < end).map(t => t.end - t.start);
       // An input can fall inside an unfinished frame. Report the full gap in each affected window.
       const pauses = gaps.filter(g => g.end > start && g.start < end).map(g => g.end - g.start);

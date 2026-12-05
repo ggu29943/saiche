@@ -126,6 +126,19 @@ export class Showroom {
     this.active = true;
   }
 
+  /** 离开选车页时取下场景但保留已预热的管线，下次 activate() 直接复用。 */
+  suspend() {
+    if (!this.active) return false;
+    const view = this.display.detachMenuScene();
+    if (!view) return false;
+    this.prepared = view;
+    this.active = false;
+    this.dragging = false;
+    this.display.camera.zoom = 1;
+    this.display.camera.clearViewOffset();
+    return true;
+  }
+
   select(id: CarConfig['id'], paint: number, direction = 1) {
     const car = this.cars.get(id);
     if (!car) return;

@@ -86,6 +86,15 @@ export class RaceRenderer {
     this.renderer.renderLists.dispose();
   }
 
+  /** 取下当前菜单场景但不释放它的后期管线，之后可以原样交回 activateMenuScene；释放由调用方负责。 */
+  detachMenuScene(): PreparedMenuScene | undefined {
+    const { scene, composer: pipeline, menu: mode } = this;
+    if (!scene || !pipeline?.menuBuffer || (mode !== true && mode !== 'showroom')) return undefined;
+    this.composer = undefined;
+    this.setScene();
+    return { scene, mode, pipeline };
+  }
+
   prepareScene(scene: THREE.Scene, menu: boolean | 'race' = false) {
     if (this.renderer.getContext().isContextLost()) throw new Error('WebGL context is lost');
     this.setScene(scene, menu);

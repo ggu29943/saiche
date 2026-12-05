@@ -18,7 +18,7 @@ export type LoadProgress = (value: number, step: LoadStep) => void;
 const starts = { assets: 0, mesh: .45, terrain: .60, scenery: .75, shaders: .85 };
 interface RaceResources {
   display: RaceRenderer; manager: AssetManager; beforeCompile?: () => void;
-  paint?: number; demo?: DemoDrive;
+  paint?: number; demo?: DemoDrive; deferCompile?: boolean; track?: Track; signal?: AbortSignal;
   restore?: { track: Track; world: PhysicsWorld };
 }
 
@@ -34,9 +34,9 @@ export async function buildRaceScene(trackId: keyof typeof TRACKS, carId: keyof 
   };
   report(0,'assets');
   manager.onProgress = (loaded,total) => { if (downloading && total) report(.43 * loaded/total,'assets'); };
-  const track = restore?.track ?? new Track(TRACKS[trackId]);
+  const track = restore?.track ?? resources.track ?? new Track(TRACKS[trackId]);
   const [level, carView] = await Promise.all([
-    buildTrackScene(track, display, manager, quality, stage),
+    buildTrackScene(track, display, manager, quality, stage, resources.signal),
     CarView.load(CARS[carId], trackId, manager),
   ]);
   try {
@@ -49,7 +49,7 @@ export async function buildRaceScene(trackId: keyof typeof TRACKS, carId: keyof 
     const cameraRig = new CameraRig(display.camera, track, level.heightAt, demo?.framing);
     resources.beforeCompile?.();
     await stage('shaders');
-    await display.prepareScene(level.scene, demo ? true : onProgress || restore ? 'race' : false);
+    if (!resources.deferCompile) await display.prepareScene(level.scene, demo ? true : onProgress || restore ? 'race' : false);
     return { ...level, track, vehicle, world, carView, cameraRig, env: level.environment };
   } catch (error) { level.dispose(); throw error; }
 }

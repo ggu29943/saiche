@@ -1,12 +1,12 @@
-import { CAR_IDS, CARS, TRACK_IDS, TRACKS } from '@/data';
+import { CAR_IDS, CARS, TRACK_IDS } from '@/data';
 import { formatLap } from '@/game/formatTime';
 import { bestRecordKey, getJSON, type BestRecord } from '@/game/storage';
 import { pmod } from '@/math/scalar';
-import { Track } from '@/track/track';
+import type { Track } from '@/track/track';
 import { button, keyHint, panel } from '../components';
 import { h, type MenuAction } from '../dom';
 import { circuitMap } from '../minimap';
-import { arrows, stepBar, type Selection } from '../selection';
+import { arrows, menuTrack, stepBar, type Selection } from '../selection';
 import { S, menuStrings, selectionStrings as text } from '../strings';
 import type { Screen } from './screen';
 
@@ -17,7 +17,6 @@ export function trackFacts(track: Track) {
 
 export class TrackSelect implements Screen {
   readonly id = 'trackSelect';
-  private readonly tracks = new Map<string,Track>();
   private root?: HTMLElement;
   constructor(private readonly selection: Selection, private readonly next: () => void, private readonly back: () => void) {}
   mount(parent: HTMLElement) {
@@ -25,8 +24,7 @@ export class TrackSelect implements Screen {
   }
   private refresh() {
     const id = this.selection.trackId;
-    if (!this.tracks.has(id)) this.tracks.set(id,new Track(TRACKS[id]));
-    const track = this.tracks.get(id)!;
+    const track = menuTrack(id);
     const records = CAR_IDS.flatMap(car => {
       const time = getJSON<BestRecord>(bestRecordKey(id,car))?.lapMs;
       const selected = car===this.selection.carId ? 'current-car' : '';

@@ -30,7 +30,7 @@ export class AudioEngine {
   private rpm = 0;
   private shiftGain = 1;
 
-  unlock() {
+  prepareMenuAudio() {
     if (!this.graph) {
       if (typeof AudioContext === 'undefined') return;
       const context = new AudioContext();
@@ -44,11 +44,13 @@ export class AudioEngine {
       ui.connect(master);
       master.connect(limiter).connect(context.destination);
       this.graph = { context, master, engine, fx, ui, noise: whiteNoise(context, .18) };
-      this.startVoice();
-      // Safari 需要在创建图谱的同一次用户手势中发出 resume。
-      if (!this.paused) void context.resume().catch(() => {});
-      return;
     }
+  }
+
+  unlock() {
+    this.prepareMenuAudio();
+    if (this.car && !this.voice) this.startVoice();
+    // Safari requires resume() inside the original keyboard/touch gesture.
     this.resumeFromGesture();
   }
 

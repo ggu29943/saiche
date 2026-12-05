@@ -45,7 +45,7 @@ function terrainHeight(track: Track, x: number, z: number) {
   return lerp(edgeY - 0.2, farY, smoothstep(edge, edge + terrain.blendDistance, distance));
 }
 
-export function buildTerrain(track: Track, quality: Quality, mats: Pick<TrackMaterials, 'terrain'>) {
+export function buildTerrain(track: Track, quality: Quality, mats: Pick<TrackMaterials, 'terrain'>, heights?: Float32Array) {
   const n = QUALITY[quality].terrainSegments;
   const size = track.data.terrain.size;
   const xs = track.pos.map(p => p[0]), zs = track.pos.map(p => p[2]);
@@ -56,7 +56,7 @@ export function buildTerrain(track: Track, quality: Quality, mats: Pick<TrackMat
   geometry.translate(cx, 0, cz);
   const vertices = geometry.getAttribute('position');
   for (let i = 0; i < vertices.count; i++) {
-    vertices.setY(i, terrainHeight(track, vertices.getX(i), vertices.getZ(i)));
+    vertices.setY(i, heights ? heights[i] : terrainHeight(track, vertices.getX(i), vertices.getZ(i)));
   }
   geometry.computeVertexNormals();
   const mesh = new Mesh(geometry, mats.terrain);

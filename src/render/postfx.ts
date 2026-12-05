@@ -4,7 +4,9 @@ import { BloomEffect, BrightnessContrastEffect, HueSaturationEffect, EffectCompo
 import { QUALITY, type Quality } from './quality';
 import { RadialRushEffect } from './radialRush';
 
-export function createPostFX(renderer: WebGLRenderer, scene: Scene, camera: Camera, quality: Quality, mode: boolean | 'race' = false) {
+export type SceneMode = boolean | 'race' | 'showroom';
+
+export function createPostFX(renderer: WebGLRenderer, scene: Scene, camera: Camera, quality: Quality, mode: SceneMode = false) {
   const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, multisampling: 0 });
   const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
   composer.addPass(new RenderPass(scene, camera));
@@ -20,7 +22,7 @@ export function createPostFX(renderer: WebGLRenderer, scene: Scene, camera: Came
   const preset = quality === 'high' ? SMAAPreset.HIGH : SMAAPreset.MEDIUM;
   const aa = new EffectPass(camera, low ? new FXAAEffect() : new SMAAEffect({ preset }));
   composer.addPass(aa);
-  const rush = mode && new RadialRushEffect();
+  const rush = (mode === true || mode === 'race') && new RadialRushEffect();
   const pass = rush && new EffectPass(camera,rush);
   if (pass) composer.addPass(pass);
   function setLaunchRush(value: number) {
@@ -30,5 +32,10 @@ export function createPostFX(renderer: WebGLRenderer, scene: Scene, camera: Came
     aa.renderToScreen=!pass.enabled;
   }
   setLaunchRush(0);
-  return Object.assign(composer,{setLaunchRush});
+  // While a menu scene is drawing, leave the visible canvas available to the UI compositor.
+  const buffered = mode === true || mode === 'showroom';
+  if (buffered) composer.passes[composer.passes.length - 1].renderToScreen = false;
+  const swaps = composer.passes.filter(pass => pass.enabled && pass.needsSwap).length;
+  const menuBuffer = buffered ? (swaps % 2 ? composer.outputBuffer : composer.inputBuffer) : undefined;
+  return Object.assign(composer, { setLaunchRush, menuBuffer });
 }

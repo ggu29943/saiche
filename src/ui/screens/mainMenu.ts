@@ -1,10 +1,11 @@
-import { CAR_IDS, CARS, TRACK_IDS, TRACKS } from '@/data';
+import { CAR_IDS, CARS, TRACK_IDS } from '@/data';
 import { formatLap } from '@/game/formatTime';
 import { bestRecordKey, getJSON, type BestRecord } from '@/game/storage';
-import { Track } from '@/track/track';
+import type { Track } from '@/track/track';
 import { button, keyHint, panel } from '../components';
 import { FocusList, h, type MenuAction } from '../dom';
 import { menuStrings, S } from '../strings';
+import { menuTrack } from '../selection';
 import type { Screen } from './screen';
 
 function bestBoard(tracks: readonly Track[]) {
@@ -37,12 +38,10 @@ export class MainMenu implements Screen {
   private root?: HTMLElement;
   private focus?: FocusList;
   private selected = 0;
-  private tracks?: Track[];
 
   constructor(private readonly choose: (id: 'drive' | 'settings' | 'help' | 'title') => void) {}
 
   mount(parent: HTMLElement) {
-    this.tracks ??= TRACK_IDS.map(id => new Track(TRACKS[id]));
     const choices = (['drive', 'settings', 'help'] as const).map((id, i) => {
       const item = button(S.menu[id], () => {
         this.selected = i;
@@ -61,7 +60,7 @@ export class MainMenu implements Screen {
         h('p', { lang: 'en' }, [S.titleEn]),
       ]),
       h('nav', { class: 'menu-choices', 'aria-labelledby': 'menu-brand' }, choices),
-      bestBoard(this.tracks),
+      bestBoard(TRACK_IDS.map(menuTrack)),
       h('footer', { class: 'menu-hints' }, [
         keyHint(menuStrings.selectKeys, menuStrings.move),
         keyHint(menuStrings.confirmKey, menuStrings.confirm),

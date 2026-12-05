@@ -6,8 +6,9 @@ import { mulberry32 } from '@/math/rng';
 import type { CarConfig } from '@/physics/types';
 import { Vehicle } from '@/physics/vehicle';
 import { CarView } from './carView';
+import { loadMenuProbe } from './menuProbe';
 import { disposeScene } from './disposeScene';
-import type { RaceRenderer } from './renderer';
+import type { PreparedMenuScene, RaceRenderer } from './renderer';
 
 function backdrop(name: string) {
   const canvas = document.createElement('canvas');
@@ -50,8 +51,10 @@ export class Showroom {
   private holdRotation = 0;
   private dragging = false;
   private readonly reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  private reflection?: THREE.WebGLRenderTarget;
-  private background?: THREE.Texture;
+  private reflection?: { texture: THREE.Texture; dispose(): void };
+  private readonly backgrounds = new Map<CarConfig['id'], THREE.Texture>();
+  private prepared?: PreparedMenuScene;
+  private active = false;
   private readonly key = new THREE.DirectionalLight('#FFFFFF', 2.2);
 
   constructor(private readonly display: RaceRenderer) {
@@ -72,28 +75,55 @@ export class Showroom {
     this.scene.add(floor,ring,this.key,rim,new THREE.AmbientLight(0xffffff,.28),this.pivot);
   }
 
-  async load(assets: AssetManager) {
+  async load(assets: AssetManager, signal: AbortSignal, initial: CarConfig['id'], paint: number) {
     const manifest = await assets.loadManifest();
     const [hdr, cars] = await Promise.all([
       assets.loadHDR(manifest.env.valley?.hdri),
       Promise.all(CAR_IDS.map(id => CarView.load(CARS[id],'valley',assets))),
     ]);
-    const pmrem = new THREE.PMREMGenerator(this.display.renderer);
-    if (hdr) {
-      this.reflection = pmrem.fromEquirectangular(hdr); hdr.dispose();
-    } else {
-      const room = new RoomEnvironment();
-      this.reflection = pmrem.fromScene(room,.04); room.dispose();
+    for (const car of cars) {
+      this.cars.set(car.cfg.id, car);
+      this.pivot.add(car.carRoot);
     }
-    pmrem.dispose(); this.scene.environment = this.reflection.texture;
+    if (signal.aborted) hdr?.dispose();
+    signal.throwIfAborted();
+    this.reflection = !hdr ? await loadMenuProbe('showroom', signal) ?? undefined : undefined;
+    if (!this.reflection) {
+      const pmrem = new THREE.PMREMGenerator(this.display.renderer);
+      if (hdr) {
+        this.reflection = pmrem.fromEquirectangular(hdr); hdr.dispose();
+      } else {
+        const room = new RoomEnvironment();
+        this.reflection = pmrem.fromScene(room, .04); room.dispose();
+      }
+      pmrem.dispose();
+    }
+    this.scene.environment = this.reflection.texture;
     for (const car of cars) {
       const parked = new Vehicle(car.cfg);
       const input = { steer:0, throttle:0, brake:0, handbrake:1, shift:0 as const,
         assists: { abs:true, tcs:true, esc:false, autoGear:true } };
       for (let i = 0; i < 480; i++) parked.step(input);
       car.update(parked,parked.wheels,1); car.setPaintEnvironment(this.scene);
-      car.carRoot.visible = false; this.pivot.add(car.carRoot); this.cars.set(car.cfg.id, car);
+      const texture = backdrop(car.cfg.name);
+      this.backgrounds.set(car.cfg.id, texture);
+      this.display.renderer.initTexture(texture);
     }
+    const camera = this.display.camera.clone();
+    this.positionCamera(camera, 0);
+    this.scene.background = this.backgrounds.get(initial)!;
+    this.prepared = await this.display.warmMenuScene(this.scene, camera, 'showroom', signal, () => {
+      for (const car of cars) car.carRoot.visible = false;
+      this.select(initial, paint);
+      this.updatePose(0, camera);
+    });
+  }
+
+  activate() {
+    if (!this.prepared) throw new Error('Showroom not prepared');
+    this.display.activateMenuScene(this.prepared);
+    this.prepared = undefined;
+    this.active = true;
   }
 
   select(id: CarConfig['id'], paint: number, direction = 1) {
@@ -102,8 +132,7 @@ export class Showroom {
     if (this.selected !== car) {
       if (this.selected) this.selected.carRoot.visible = false;
       this.selected = car; car.carRoot.visible = true;
-      this.background?.dispose();
-      this.scene.background = this.background = backdrop(car.cfg.name);
+      this.scene.background = this.backgrounds.get(id)!;
       this.pivot.rotation.y = -.35;
       this.slide = .35; this.direction = direction;
     }
@@ -117,24 +146,34 @@ export class Showroom {
   }
   confirm() { this.shake = .25; }
 
-  draw(dt: number) {
-    if (!this.selected) return;
-    const cam = this.display.camera;
+  private updatePose(dt: number, cam: THREE.PerspectiveCamera) {
     this.slide = Math.max(0,this.slide-dt); this.shake = Math.max(0,this.shake-dt);
     this.holdRotation = Math.max(0,this.holdRotation-dt);
     if (!this.dragging && !this.holdRotation && !this.reduced.matches) this.pivot.rotation.y += dt * .25;
     const shift = this.reduced.matches ? 0 : this.direction * 3 * (this.slide/.35)**3;
     this.pivot.position.set(shift*.707,0,-shift*.707);
     const shake = this.reduced.matches ? 0 : Math.sin(120*this.shake)*this.shake*.12;
+    this.positionCamera(cam, shake);
+  }
+
+  private positionCamera(cam: THREE.PerspectiveCamera, shake: number) {
     cam.position.set(4.6+shake,1.5+shake*.5,4.6-shake); cam.lookAt(0,.55,0);
     cam.fov = 35; cam.zoom = .82;
     cam.setViewOffset(innerWidth,innerHeight,innerWidth*.155,-innerHeight*.055,innerWidth,innerHeight);
+  }
+
+  draw(dt: number) {
+    this.updatePose(dt, this.display.camera);
     this.display.draw(dt);
   }
 
   dispose() {
-    this.display.camera.zoom = 1;
-    this.display.camera.clearViewOffset();
-    this.background?.dispose(); this.reflection?.dispose(); this.key.shadow.dispose(); disposeScene(this.scene);
+    if (this.active) {
+      this.display.camera.zoom = 1;
+      this.display.camera.clearViewOffset();
+    }
+    this.prepared?.pipeline.dispose();
+    for (const texture of this.backgrounds.values()) texture.dispose();
+    this.reflection?.dispose(); this.key.shadow.dispose(); disposeScene(this.scene);
   }
 }

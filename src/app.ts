@@ -1,9 +1,11 @@
-import { RaceRenderer } from './render/renderer';
+import { RaceRenderer, type PreparedMenuScene } from './render/renderer';
+import { CameraRig } from './render/cameraRig';
+import { menuIdle, MenuPreload } from './game/menuPreload';
 import { buildTrackScene } from './render/trackScene';
 import { TrackViewer } from './render/trackViewer';
 import { Track } from './track/track';
 import { AssetManager } from './assets/assetManager';
-import { buildRaceScene, type LoadProgress } from './game/raceScene';
+import { buildRaceScene, type LoadProgress, type RaceScene } from './game/raceScene';
 import type { CarConfig } from './physics/types';
 import { AutoQuality, initialQuality, type Quality } from './render/quality';
 import * as settings from './game/settings';
@@ -13,7 +15,7 @@ import { CARS, TRACKS } from './data';
 import type { DebugApi } from './debug/debugApi';
 import { Menu, type MenuId } from './ui/menu';
 import { Showroom } from './render/showroom';
-import type { Selection } from './ui/selection';
+import { menuTrack, type Selection } from './ui/selection';
 import { StatsPanel } from './ui/statsPanel';
 import { InputManager } from './input/inputManager';
 import { TouchOverlay } from './ui/touchOverlay';
@@ -53,6 +55,11 @@ export class App {
   private trackRequest?: { trackId: TrackId; selection?: DriveSelection };
   private demo = false;
   private showroom?: Showroom;
+  private readonly roomPreload = new MenuPreload(signal => this.prepareShowroom(signal));
+  private readonly backgrounds = {
+    coast: new MenuPreload(signal => this.prepareBackdrop('coast', signal)),
+    valley: new MenuPreload(signal => this.prepareBackdrop('valley', signal)),
+  };
   private readonly selection: Selection = { carId: 'hatch', trackId: 'valley' };
   private readonly input = new InputManager();
   private readonly touch = new TouchOverlay(this.input.touch, this.input.activateTouch);
@@ -133,7 +140,15 @@ export class App {
   get menuId() { return this.menu?.id; }
 
   private createMenu() {
-    return new Menu(this.ui, this.changeMenu, this.selection, () => this.showroom, () => this.drive, this.input, this.audio, this.touch);
+    return new Menu(this.ui, this.changeMenu, this.selection, () => this.showroom, () => this.drive,
+      this.input, this.audio, this.touch, () => this.roomPreload.get(), id => {
+        if (id === 'mainMenu') this.backgrounds.coast.cancel();
+        if (id === 'carSelect') {
+          this.backgrounds.valley.cancel();
+          if (this.drive?.track.data.id !== 'valley') this.requestedBackdrop = undefined;
+        }
+        if (id === 'loading') this.clearPreloads();
+      });
   }
 
   private syncPresentation = () => {
@@ -179,6 +194,7 @@ export class App {
   private contextLost = (event: Event) => {
     event.preventDefault();
     this.graphicsEpoch++;
+    this.clearPreloads();
     this.display?.invalidateContext();
     this.graphicsStatus.textContent = S.graphics.restoring;
     this.graphicsStatus.hidden = false;
@@ -224,7 +240,7 @@ export class App {
       drive.replaceLevel(level);
     } else if (this.menu?.id === 'carSelect') {
       this.unloadTrack();
-      await this.loadShowroom(generation);
+      await this.enterShowroom(generation);
     } else if (request && !retryLoad) {
       await this.loadTrack(request.trackId, generation, request.selection);
     }
@@ -268,7 +284,10 @@ export class App {
     const tier = this.targetQuality(next.quality);
     if (next.quality !== 'auto' || this.demo) this.sampler = undefined;
     else this.sampler ??= new AutoQuality(this.coarse);
-    if (this.display?.quality !== tier) this.drive.setQuality(tier);
+    if (this.display?.quality !== tier) {
+      this.clearPreloads();
+      this.drive.setQuality(tier);
+    }
   };
 
   private pauseRace = () => {
@@ -306,6 +325,7 @@ export class App {
     }
     this.syncAudioPause();
     if (id === 'loading') {
+      this.clearPreloads();
       this.requestedBackdrop=undefined;
       const { trackId, carId } = this.selection;
       this.audio.prepareRace(carId);
@@ -328,31 +348,100 @@ export class App {
       this.requestedBackdrop = undefined;
       this.trackRequest = undefined;
       const generation = ++this.generation;
+      this.backgrounds.coast.cancel();
+      this.backgrounds.valley.cancel();
       this.sceneQueue = this.sceneQueue.then(async () => {
         if (generation !== this.generation) return;
-        this.unloadTrack();
-        if (id === 'carSelect') await this.loadShowroom(generation);
-      }).catch(error => console.warn('[showroom]', error));
+        if (id === 'carSelect') await this.enterShowroom(generation);
+        else this.unloadTrack();
+      }).catch(this.preloadError);
       return;
     }
     const trackId = id === 'title' ? 'coast' : 'valley';
+    menuIdle(() => {
+      if (this.menu?.id !== id || !this.graphicsStatus.hidden) return;
+      if (id === 'title') {
+        void this.roomPreload.get().catch(this.preloadError);
+        this.audio.prepareMenuAudio();
+        for (const track of ['coast', 'valley'] as const) menuTrack(track);
+        if (this.drive?.track.data.id === 'coast') void this.backgrounds.valley.get().catch(this.preloadError);
+      }
+      if (id === 'mainMenu') void this.roomPreload.get().catch(this.preloadError);
+    });
     if (this.requestedBackdrop === trackId) return;
     this.requestedBackdrop = trackId;
-    void this.openTrack(trackId, menuDrives[trackId]);
+    this.trackRequest = { trackId, selection: menuDrives[trackId] };
+    if (trackId === 'valley') this.backgrounds.coast.cancel();
+    const generation = ++this.generation;
+    this.sceneQueue = this.sceneQueue.then(async () => {
+      if (generation !== this.generation) return;
+      if (id === 'title' && !this.display) await new Promise<void>(resolve => menuIdle(resolve));
+      if (generation !== this.generation) return;
+      const { level, view, dispose } = await this.backgrounds[trackId].take();
+      if (generation !== this.generation) { dispose(); return; }
+      this.unloadTrack();
+      const display = this.display!;
+      display.activateMenuScene(view);
+      this.demo = true;
+      this.drive = new DriveScene(display, level, this.input, menuDrives[trackId].demo);
+      if (trackId === 'coast') menuIdle(() => {
+        if (this.menu?.id === 'title' && this.graphicsStatus.hidden) void this.backgrounds.valley.get().catch(this.preloadError);
+      });
+      this.previous = performance.now();
+      this.previousRender = undefined;
+      this.intervals.length = 0;
+      this.syncPresentation();
+    }).catch(this.preloadError);
   };
 
-  private async loadShowroom(generation: number) {
-    const display = this.getDisplay(this.targetQuality(), false);
+  private preloadError = (error: unknown) => {
+    if (!(error instanceof DOMException && error.name === 'AbortError')) console.warn('[menu scene]', error);
+  };
+
+  private clearPreloads() {
+    this.roomPreload.cancel();
+    this.backgrounds.coast.cancel();
+    this.backgrounds.valley.cancel();
+  }
+
+  private async prepareBackdrop(trackId: TrackId, signal: AbortSignal):
+    Promise<{ level: RaceScene; view: PreparedMenuScene; dispose(): void }> {
+    const quality = this.targetQuality();
+    const display = this.getDisplay(quality, !this.forced && settings.get().quality === 'auto');
+    const { cfg, paintIndex, demo } = menuDrives[trackId];
+    const level = await buildRaceScene(trackId, cfg.id, { display, demo, signal, paint: paintIndex,
+      manager: new AssetManager(import.meta.env.BASE_URL + 'assets/'), track: menuTrack(trackId), deferCompile: true }, quality);
+    try {
+      signal.throwIfAborted();
+      const camera = display.camera.clone();
+      camera.zoom = 1;
+      camera.clearViewOffset();
+      level.carView.update(level.vehicle, level.vehicle.wheels, 1);
+      new CameraRig(camera, level.track, level.heightAt, demo.framing).update(0, level.carView, level.vehicle);
+      level.environment.update(level.carView.carRoot.position, camera.position);
+      const view = await display.warmMenuScene(level.scene, camera, true, signal);
+      return { level, view, dispose() { view.pipeline.dispose(); level.dispose(); } };
+    } catch (error) { level.dispose(); throw error; }
+  }
+
+  private async prepareShowroom(signal: AbortSignal) {
+    const display = this.getDisplay(this.targetQuality(), !this.forced && settings.get().quality === 'auto');
     const room = new Showroom(display);
     try {
-      await room.load(new AssetManager(import.meta.env.BASE_URL + 'assets/'));
-      if (generation !== this.generation) { room.dispose(); return; }
-      const car = this.selection.carId;
-      room.select(car, settings.get().paint[car]);
-      await display.prepareScene(room.scene);
-      if (generation !== this.generation) { room.dispose(); return; }
-      this.showroom = room;
+      const id = this.selection.carId;
+      await room.load(new AssetManager(import.meta.env.BASE_URL + 'assets/'), signal, id, settings.get().paint[id]);
+      return room;
     } catch (error) { room.dispose(); throw error; }
+  }
+
+  private async enterShowroom(generation: number) {
+    const room = await this.roomPreload.take();
+    if (generation !== this.generation) { room.dispose(); return; }
+    this.unloadTrack();
+    room.activate();
+    this.showroom = room;
+    const id = this.selection.carId;
+    room.select(id, settings.get().paint[id]);
   }
 
   private openTrack(trackId: TrackId, selection?: DriveSelection, progress?: LoadProgress) {

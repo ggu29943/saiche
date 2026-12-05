@@ -3,24 +3,26 @@ import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import type { AssetManager } from '@/assets/assetManager';
 import type { Track } from '@/track/track';
 import { canopyLight } from './foliage';
+import { loadMenuProbe } from './menuProbe';
 import { createClouds } from './clouds';
 import { QUALITY, type Quality } from './quality';
 
 export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
-  track: Track, assets: AssetManager, quality: Quality) {
+  track: Track, assets: AssetManager, quality: Quality, menuSignal?: AbortSignal) {
   const env = track.data.environment;
   const coastal = track.data.id === 'coast';
   const entry = (await assets.loadManifest()).env[track.data.id];
   const hdr = await assets.loadHDR(entry?.hdri);
   const dir = new THREE.Vector3(...env.sunDirection).normalize();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  let reflection: THREE.WebGLRenderTarget;
+  const cached = !hdr && menuSignal ? await loadMenuProbe(track.data.id, menuSignal) : null;
+  const pmrem = cached ? undefined : new THREE.PMREMGenerator(renderer);
+  let reflection: THREE.WebGLRenderTarget | NonNullable<typeof cached>;
   let sky: Sky | undefined;
   let clouds: ReturnType<typeof createClouds> | undefined;
   try {
     if (hdr) {
       hdr.mapping = THREE.EquirectangularReflectionMapping;
-      reflection = pmrem.fromEquirectangular(hdr);
+      reflection = pmrem!.fromEquirectangular(hdr);
       scene.background = hdr;
       const psi = ((entry?.sunU ?? .5) - .5) * 2 * Math.PI - Math.atan2(dir.z, dir.x);
       scene.environmentRotation.set(0, psi, 0);
@@ -53,21 +55,22 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
       u.sunPosition.value.copy(dir);
       const skyOnly = new THREE.Scene();
       skyOnly.add(sky);
-      reflection = pmrem.fromScene(skyOnly, 0, .1, 20000);
+      reflection = cached ?? pmrem!.fromScene(skyOnly, 0, .1, 20000);
       // In the game draw sky, clouds and distant water in that order, after opaque scenery.
       sky.material.transparent = true;
       clouds = createClouds(track.data, dir);
       scene.add(sky, clouds.dome);
     }
   } finally {
-    pmrem.dispose();
+    pmrem?.dispose();
   }
   scene.environment = reflection.texture;
   scene.environmentIntensity = coastal ? env.ambientEnvIntensity * env.exposure : .45;
   scene.backgroundIntensity = env.exposure;
   scene.fog = new THREE.Fog(coastal ? '#D99D79' : env.fogColor, env.fogNear, env.fogFar);
 
-  const canopy = canopyLight(renderer, reflection, scene.fog.color, scene.environmentIntensity, dir);
+  const canopy = 'sky' in reflection ? { sky: reflection.sky.multiplyScalar(scene.environmentIntensity), sun: dir }
+    : canopyLight(renderer, reflection, scene.fog.color, scene.environmentIntensity, dir);
   const sun = new THREE.DirectionalLight(env.sunColor, env.sunIntensity * env.exposure);
   sun.name = 'sun';
   sun.castShadow = true;

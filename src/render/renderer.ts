@@ -1,13 +1,33 @@
 import * as THREE from 'three';
+import { CopyPass } from 'postprocessing';
 import { QUALITY, type Quality } from './quality';
-import { createPostFX } from './postfx';
+import { createPostFX, type SceneMode } from './postfx';
+
+type Pipeline = ReturnType<typeof createPostFX>;
+class MenuCopyPass extends CopyPass {
+  constructor(renderer: THREE.WebGLRenderer) {
+    super(undefined, false);
+    this.initialize(renderer, false, THREE.HalfFloatType);
+    this.renderToScreen = true;
+  }
+
+  compile(renderer: THREE.WebGLRenderer) { return renderer.compileAsync(this.scene, this.camera); }
+}
+
+export interface PreparedMenuScene {
+  scene: THREE.Scene; mode: true | 'showroom'; pipeline: Pipeline;
+}
 
 export class RaceRenderer {
   readonly renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false, depth: true });
   readonly camera = new THREE.PerspectiveCamera(55, 1, 0.1, 2200);
-  private composer?: ReturnType<typeof createPostFX>;
+  private composer?: Pipeline;
+  private copy?: MenuCopyPass;
+  private coldQueue: Promise<unknown> = Promise.resolve();
+  private coldBatches = 0;
+  private pendingFrame?: THREE.WebGLRenderTarget;
   private scene?: THREE.Scene;
-  private menu: boolean | 'race' = false;
+  private menu: SceneMode = false;
   private inFlight: WebGLSync | null = null;
   private submittedAt = 0;
   private nextSoftwareFrame = 0;
@@ -32,6 +52,7 @@ export class RaceRenderer {
     this.quality = quality;
     this.renderer.shadowMap.enabled = QUALITY[quality].shadows;
     this.renderer.shadowMap.type = quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    this.pendingFrame = undefined;
     this.composer?.dispose();
     this.composer = undefined;
     this.resize();
@@ -45,17 +66,19 @@ export class RaceRenderer {
     const startupRatio = this.firstSoftwareFrame ? Math.sqrt(640 * 360 / (width * height)) : ratio;
     this.renderer.setPixelRatio(Math.min(ratio, startupRatio));
     this.renderer.setSize(width, height);
+    this.pendingFrame = undefined;
     this.composer?.setSize(width, height);
     this.camera.far = QUALITY[this.quality].viewDistance;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
   };
 
-  setScene(scene?: THREE.Scene, menu: boolean | 'race' = false) {
+  setScene(scene?: THREE.Scene, menu: SceneMode = false, prepared?: Pipeline) {
+    this.pendingFrame = undefined;
     this.composer?.dispose();
     this.scene = scene;
     this.menu = menu;
-    this.composer = scene && createPostFX(this.renderer, scene, this.camera, this.quality, menu);
+    this.composer = prepared ?? (scene && createPostFX(this.renderer, scene, this.camera, this.quality, menu));
     if (this.inFlight) (this.renderer.getContext() as WebGL2RenderingContext).deleteSync(this.inFlight);
     this.inFlight = null;
     this.nextSoftwareFrame = 0;
@@ -76,11 +99,106 @@ export class RaceRenderer {
     }
   }
 
+  async warmMenuScene(scene: THREE.Scene, camera: THREE.PerspectiveCamera, mode: true | 'showroom',
+    signal: AbortSignal, park?: () => void): Promise<PreparedMenuScene> {
+    signal.throwIfAborted();
+    const r = this.renderer;
+    const pipeline = await this.coldBatch(signal, () => createPostFX(r, scene, camera, this.quality, mode));
+    try {
+      await this.coldBatch(signal, () => {
+        const target = r.getRenderTarget();
+        try {
+          r.setRenderTarget(null);
+          this.copy ??= new MenuCopyPass(r);
+          const copyCompiled = this.copy.compile(r);
+          r.setRenderTarget(pipeline.inputBuffer);
+          return Promise.all([copyCompiled, r.compileAsync(scene, camera)]);
+        } finally { r.setRenderTarget(target); }
+      });
+      await this.coldBatch(signal, () => {
+        const target = r.getRenderTarget();
+        try {
+          // Link and use every pass before issuing a full-resolution frame. Otherwise looking
+          // up uniforms in a new program can synchronously drain the previous expensive pass.
+          pipeline.inputBuffer.setSize(16, 16);
+          pipeline.outputBuffer.setSize(16, 16);
+          for (const pass of pipeline.passes) pass.setSize(16, 16);
+          const shadows: THREE.DirectionalLightShadow[] = [];
+          scene.traverse(node => {
+            if (node instanceof THREE.DirectionalLight && node.castShadow) shadows.push(node.shadow);
+          });
+          const sizes = shadows.map(shadow => shadow.mapSize.clone());
+          try {
+            for (const shadow of shadows) shadow.mapSize.set(16, 16);
+            pipeline.render(0);
+          } finally {
+            shadows.forEach((shadow, i) => {
+              shadow.dispose();
+              shadow.map = null;
+              shadow.mapSize.copy(sizes[i]);
+            });
+          }
+          park?.();
+          pipeline.setSize(innerWidth, innerHeight);
+        } finally { r.setRenderTarget(target); }
+      });
+      await this.coldBatch(signal, () => {
+        const target = r.getRenderTarget();
+        try { pipeline.render(0); }
+        finally { r.setRenderTarget(target); }
+      });
+      await this.waitForGpu(signal);
+      return { scene, mode, pipeline };
+    } catch (error) { pipeline.dispose(); throw error; }
+  }
+
+  // Give each cold batch the next free GPU slot. A synchronous uniform lookup must not
+  // sit behind another complete track frame. DOM animation and input continue meanwhile.
+  private coldBatch<T>(signal: AbortSignal, work: () => T) {
+    this.coldBatches++;
+    const batch = this.coldQueue.then(async () => {
+      signal.throwIfAborted();
+      await this.waitForGpu(signal);
+      return work();
+    });
+    this.coldQueue = batch.catch(() => {});
+    return batch.finally(() => { this.coldBatches--; });
+  }
+
+  private async waitForGpu(signal: AbortSignal) {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    if (fence) {
+      try {
+        while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) {
+          signal.throwIfAborted();
+          await new Promise(resolve => setTimeout(resolve, 8));
+        }
+      } finally { gl.deleteSync(fence); }
+    }
+    signal.throwIfAborted();
+  }
+
+  activateMenuScene({ scene, mode, pipeline }: PreparedMenuScene) {
+    this.setScene(scene, mode, pipeline);
+    pipeline.setMainCamera(this.camera);
+    this.present(pipeline.menuBuffer!);
+    pipeline.setSize(innerWidth, innerHeight);
+    this.renderer.domElement.dataset.ready = 'true';
+  }
+
+  private present(frame: THREE.WebGLRenderTarget) {
+    this.copy ??= new MenuCopyPass(this.renderer);
+    this.copy.render(this.renderer, frame, null, 0, false);
+  }
+
   setLaunchRush(strength: number) { this.composer?.setLaunchRush(strength); }
 
   invalidateContext() {
     // A fence from the lost context cannot be polled after restoration.
     this.inFlight = null;
+    this.pendingFrame = undefined;
     this.nextSoftwareFrame = 0;
     delete this.renderer.domElement.dataset.ready;
   }
@@ -95,13 +213,18 @@ export class RaceRenderer {
       if (status === gl.TIMEOUT_EXPIRED) return;
       gl.deleteSync(this.inFlight);
       this.inFlight = null;
-      if (status !== gl.WAIT_FAILED) canvas.dataset.ready = 'true';
+      if (status !== gl.WAIT_FAILED) {
+        if (this.pendingFrame) this.present(this.pendingFrame);
+        canvas.dataset.ready = 'true';
+      }
+      this.pendingFrame = undefined;
       if (this.software) {
         // 规格未指定：纯软件光栅化与物理争用 CPU，给输入和物理留出上一帧的绘制时间。
         const now = performance.now();
         this.nextSoftwareFrame = now + Math.min(500, now - this.submittedAt);
       }
     }
+    if (this.coldBatches && this.composer.menuBuffer) return;
     this.submittedAt = performance.now();
     if (this.software && this.submittedAt < this.nextSoftwareFrame) return;
     if (this.firstSoftwareFrame && canvas.dataset.ready) {
@@ -110,14 +233,21 @@ export class RaceRenderer {
     }
     this.renderer.info.reset();
     this.composer.render(dt);
+    this.pendingFrame = this.composer.menuBuffer;
+    if (this.pendingFrame) this.renderer.setRenderTarget(null);
     this.inFlight = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
-    if (!this.inFlight && !gl.isContextLost()) canvas.dataset.ready = 'true';
+    if (!this.inFlight && !gl.isContextLost()) {
+      if (this.pendingFrame) this.present(this.pendingFrame);
+      this.pendingFrame = undefined;
+      canvas.dataset.ready = 'true';
+    }
   }
 
   dispose() {
     window.removeEventListener('resize', this.resize);
     this.setScene();
+    this.copy?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

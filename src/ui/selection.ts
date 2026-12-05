@@ -1,3 +1,5 @@
+import { TRACKS } from '@/data';
+import { Track } from '@/track/track';
 import type { CarConfig } from '@/physics/types';
 import type { TrackData } from '@/track/types';
 import { button } from './components';
@@ -19,4 +21,14 @@ export function arrows(switchBy: (direction: -1 | 1) => void) {
 }
 export function tachSegments() {
   return h('div', { class:'tach-segments', 'aria-hidden':'true' }, Array.from({length:24}, () => h('i')));
+}
+
+const menuTracks = new Map<Track['data']['id'], Track>();
+export function menuTrack(id: Track['data']['id']) {
+  let track = menuTracks.get(id);
+  if (!track) {
+    track = new Track(TRACKS[id]);
+    menuTracks.set(id, track);
+  }
+  return track;
 }

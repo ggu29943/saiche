@@ -41,10 +41,12 @@ export class Menu {
   private readonly nav: MenuNav;
   private transitioning = false;
   private changes = Promise.resolve();
+  private carEntry?: Promise<void>;
 
   constructor(private readonly root: HTMLElement, private readonly change: (id: MenuId) => void,
     selection: Selection, showroom: () => Showroom | undefined, drive: () => DriveScene | undefined,
-    private readonly input: InputManager, private readonly audio: AudioEngine, private readonly touch: TouchOverlay) {
+    private readonly input: InputManager, private readonly audio: AudioEngine, private readonly touch: TouchOverlay,
+    private readonly prepareCarSelect: () => Promise<unknown>, private readonly requestScene: (id: MenuId) => void) {
     this.loading = new LoadingScreen(selection);
     this.carSelect = new CarSelect(selection, showroom, () => { void this.show('trackSelect'); }, () => { void this.show('mainMenu'); });
     const race = () => drive()?.race;
@@ -93,6 +95,11 @@ export class Menu {
       if (screen.id !== 'title') {
         if (action === 'confirm' || action === 'back') this.audio.play(action);
         else if (screen.id !== 'help') this.audio.play('move');
+      }
+      if (this.carEntry && action === 'back') {
+        this.carEntry = undefined;
+        if (screen.id === 'mainMenu') this.change('mainMenu');
+        return;
       }
       screen.onAction(action);
     }, window, action => !this.shell.inert && !this.transitioning &&
@@ -155,7 +162,25 @@ export class Menu {
 
   signal(count: number) { this.audio.play(count === 4 ? 'beepHigh' : 'beepLow'); }
 
-  show(id: MenuId) {
+  show(id: MenuId): Promise<void> {
+    if (id === 'carSelect' && this.id !== id) {
+      if (this.carEntry) return this.carEntry;
+      this.requestScene(id);
+      // Keep the current menu interactive while a slow first entry waits for its car.
+      const pending: Promise<void> = this.prepareCarSelect().then(() => {
+        if (this.carEntry === pending) return this.enqueue(id);
+      }).catch((error: unknown) => {
+        if (!(error instanceof DOMException && error.name === 'AbortError')) console.error(error);
+      }).finally(() => { if (this.carEntry === pending) this.carEntry = undefined; });
+      this.carEntry = pending;
+      return pending;
+    }
+    this.carEntry = undefined;
+    if (this.id !== id) this.requestScene(id);
+    return this.enqueue(id);
+  }
+
+  private enqueue(id: MenuId) {
     this.changes = this.changes.then(() => this.switchScreen(id)).catch(err => console.error(err));
     return this.changes;
   }

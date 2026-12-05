@@ -282,6 +282,16 @@
   }
   #ui[data-touch] .settings-panel .volume-range::-webkit-slider-thumb { width: 16px; height: 24px; }
   #ui[data-touch] .settings-panel .volume-range::-moz-range-thumb { width: 16px; height: 24px; }
+  /* 规格未指定：手机横屏的暂停页同样不随舞台缩小，按钮按手指大小排版。 */
+  #ui[data-touch] .pause-screen {
+    inset: 0; width: auto; height: auto; transform: none;
+    padding: calc(env(safe-area-inset-top) + 8px) env(safe-area-inset-right) calc(env(safe-area-inset-bottom) + 8px) env(safe-area-inset-left);
+    box-sizing: border-box;
+  }
+  #ui[data-touch] .pause-menu { width: min(440px, calc(100% - 32px)); }
+  #ui[data-touch] .pause-menu h1 { font-size: 28px; }
+  #ui[data-touch] .pause-actions { gap: 10px; margin: 14px 0; }
+  #ui[data-touch] .pause-choice { height: 50px; font-size: 18px; }
   #ui[data-touch] .hero-lockup { left: calc(var(--touch-left) + 14px); top: 23%; }
   #ui[data-touch] .hero-lockup > .stripe-group { top: -24px; --stripe-width: 34px; }
   #ui[data-touch] .hero-lockup .stripe { height: 6px; }

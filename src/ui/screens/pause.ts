@@ -21,7 +21,7 @@ export class PauseScreen implements Screen {
       [S.pause.settings, 'settings'], [S.pause.end, 'results'],
     ] as const;
     const choices = actions.map(([label, screen]) => button(label, () => this.choose(screen), 'main-menu-button pause-choice'));
-    this.root = h('main', { class: 'menu-stage menu-dialog', 'aria-labelledby': 'pause-title' }, [
+    this.root = h('main', { class: 'menu-stage menu-dialog pause-screen', 'aria-labelledby': 'pause-title' }, [
       h('section', { class: 'pause-menu' }, [
         h('header', { class: 'race-menu-header' }, [h('h1', { id: 'pause-title' }, [S.pause.title]), stripes()]),
         h('nav', { class: 'pause-actions', 'aria-labelledby': 'pause-title' }, choices),

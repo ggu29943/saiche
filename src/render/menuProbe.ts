@@ -5,8 +5,12 @@ export async function loadMenuProbe(id: 'coast' | 'valley' | 'showroom', signal:
   // The live PMREM generator remains the fallback on browsers without gzip decoding.
   if (typeof DecompressionStream === 'undefined') return null;
   try {
-    const response = await fetch(import.meta.env.BASE_URL + 'assets/env/menu-' + id + '.bin.gz', { signal });
-    if (!response.ok) return null;
+    // 安卓打包工具（AAPT）会把 .gz 资源解压并去掉后缀，APK 里只有未压缩的 .bin，所以找不到 .gz 时再找 .bin。
+    const base = import.meta.env.BASE_URL + 'assets/env/menu-' + id + '.bin';
+    const get = (url: string) => fetch(url, { signal }).then(r => (r.ok ? r : null), () => null);
+    const response = await get(base + '.gz') ?? await get(base);
+    signal.throwIfAborted();
+    if (!response) return null;
     let raw = await response.arrayBuffer();
     if (new Uint8Array(raw)[0] === 0x1f) {
       raw = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();

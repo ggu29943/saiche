@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 const current = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
+const [major, minor, patch] = current.split('.').map(Number);
+const nextPatch = `${major}.${minor}.${patch + 1}`;
 const apk = 'https://github.com/ggu29943/saiche/releases/download/latest-debug/apex-line-debug.apk';
 const api = /^https:\/\/api\.github\.com\/repos\/ggu29943\/saiche\/releases\/tags\/latest-debug$/;
 
@@ -43,7 +45,8 @@ test('announces a newer APK, remembers a dismissal and checks again on demand', 
   await page.goto('/?q=low&updatecheck');
 
   await expect(notice).toBeVisible({ timeout: 10000 });
-  await expect(notice).toContainText('发现新版本 v9.9.9');
+  await expect(notice).toContainText('检测到新版本 v9.9');
+  await expect(notice).not.toContainText('9.9.9');
   await expect(notice.getByRole('link', { name: '下载' })).toHaveAttribute('href', apk);
   await page.getByRole('button', { name: '轻触开始' }).tap();
   await page.waitForFunction(() => window.__apex.state().screen === 'mainMenu', undefined, { polling: 50 });
@@ -56,7 +59,7 @@ test('announces a newer APK, remembers a dismissal and checks again on demand', 
   const check = version.getByRole('button', { name: '检查更新', exact: true });
   const status = version.locator('.update-status');
   await check.tap();
-  await expect(status).toContainText('发现新版本 v9.9.9');
+  await expect(status).toContainText('检测到新版本 v9.9');
   await expect(status.getByRole('link', { name: '下载' })).toHaveAttribute('href', apk);
   reply = { status: 200, version: current };
   await check.tap();
@@ -77,7 +80,8 @@ test('announces a newer APK, remembers a dismissal and checks again on demand', 
   await expect.poll(requests, { timeout: 10000 }).toBeGreaterThan(before);
   await page.waitForTimeout(500);
   await expect(notice).toBeHidden();
-  reply = { status: 200, version: '9.9.10' };
+  reply = { status: 200, version: nextPatch };
   await page.reload();
-  await expect(notice).toContainText('发现新版本 v9.9.10', { timeout: 10000 });
+  await expect(notice).toContainText('检测到新的补丁', { timeout: 10000 });
+  await expect(notice).not.toContainText(nextPatch);
 });

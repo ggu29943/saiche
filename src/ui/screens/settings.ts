@@ -3,6 +3,7 @@ import { button, keyHint, panel, segments, stripes } from '../components';
 import { FocusList, h, type MenuAction } from '../dom';
 import { APP_VERSION, checkForUpdate, updatesEnabled } from '@/platform/update';
 import { menuStrings, S, touchEditorStrings, updateStrings } from '../strings';
+import { updateText } from '../updateNotice';
 import { readTouchLayout, saveTouchLayout, type SteerMode, type TouchLayout } from '../touchLayout';
 import type { Screen } from './screen';
 
@@ -105,7 +106,7 @@ export class SettingsScreen implements Screen {
         void checkForUpdate().then(result => {
           check.disabled = false;
           if (result.status === 'update') {
-            status.replaceChildren(updateStrings.found(result.info.version), ' ',
+            status.replaceChildren(updateText(result.info.version), ' ',
               h('a', { class: 'update-download', href: result.info.url, target: '_blank', rel: 'noopener' }, [updateStrings.download]));
           } else status.replaceChildren(result.status === 'latest' ? updateStrings.latest : updateStrings.failed);
         });

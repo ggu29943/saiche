@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { APK_NAME, RELEASE_API, checkForUpdate, compareVersions, parseRelease } from '@/platform/update';
+import { APK_NAME, RELEASE_API, checkForUpdate, compareVersions, parseRelease, releaseName, updateKind } from '@/platform/update';
+import { updateText } from '@/ui/updateNotice';
 
 const apk = 'https://github.com/ggu29943/saiche/releases/download/latest-debug/apex-line-debug.apk';
 const release = (name: string, assets = [{ name: APK_NAME, browser_download_url: apk }]) => ({ name, assets });
@@ -40,4 +41,16 @@ test('gives up after the timeout', async () => {
     init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
   })) as typeof fetch;
   expect(await checkForUpdate('1.1.1', hanging, 20)).toEqual({ status: 'error' });
+});
+
+test('tells a patch (z only) from a new version (x or y)', () => {
+  expect(updateKind('1.1.4', '1.1.3')).toBe('patch');
+  expect(updateKind('1.1.9', '1.1.3')).toBe('patch');
+  expect(updateKind('1.2.0', '1.1.3')).toBe('release');
+  expect(updateKind('1.2.1', '1.1.3')).toBe('release');
+  expect(updateKind('2.0.0', '1.9.9')).toBe('release');
+  expect(releaseName('1.2.0')).toBe('1.2');
+  expect(updateText('1.1.4', '1.1.3')).toBe('检测到新的补丁');
+  expect(updateText('1.2.1', '1.1.3')).toBe('检测到新版本 v1.2');
+  expect(updateText('2.0.0', '1.1.3')).toBe('检测到新版本 v2.0');
 });

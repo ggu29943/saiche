@@ -53,11 +53,12 @@ export const touchEditorStrings = {
 } as const;
 
 export const updateStrings = {
-  available: (version: string) => `发现新版本 v${version}`,
+  // 只有 z 变：不显示版本号；x 或 y 变：显示 vX.Y。
+  patch: '检测到新的补丁', release: (name: string) => `检测到新版本 v${name}`,
   download: '下载', close: '关闭此提示',
   title: '版本', current: (version: string) => `当前版本 v${version}`,
   check: '检查更新', checking: '正在检查…', latest: '已是最新版本',
-  found: (version: string) => `发现新版本 v${version}`, failed: '检查失败，请确认网络后重试',
+  failed: '检查失败，请确认网络后重试',
 } as const;
 
 export const statsStrings = {

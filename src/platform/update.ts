@@ -10,6 +10,8 @@ export const APP_VERSION = currentVersion;
 const DISMISSED_KEY = STORAGE_PREFIX + 'update.dismissed';
 
 export interface UpdateInfo { version: string; url: string }
+/** patch：只有 z 变；release：x 或 y 变。 */
+export type UpdateKind = 'patch' | 'release';
 export type UpdateResult = { status: 'latest' } | { status: 'update'; info: UpdateInfo } | { status: 'error' };
 
 /** 只有安卓 APK 需要检查；网页版打开就是最新的。地址带 ?updatecheck 时在浏览器里也启用，方便测试。 */
@@ -32,6 +34,17 @@ export function compareVersions(a: string, b: string) {
 
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+/** newer 比 current 新时，判断是补丁（只有 z 变）还是新版本（x 或 y 变）。 */
+export function updateKind(newer: string, current: string): UpdateKind {
+  const a = parts(newer), b = parts(current);
+  return a && b && a[0] === b[0] && a[1] === b[1] ? 'patch' : 'release';
+}
+
+/** 提示里显示的版本号：新版本只显示 x.y。 */
+export function releaseName(version: string) {
+  return version.split('.').slice(0, 2).join('.');
 }
 
 /** 从发行版 JSON 里取版本号和 APK 下载地址；APK 还没上传完时视为没有可用版本。 */

@@ -87,8 +87,18 @@ test('the shipped Meshopt grandstand fits its footprint and budgets and is share
   expect(second[0]).not.toBe(first[0]);
   const materials = new Set<THREE.Material>();
   let triangles = 0;
+  let darkest = 1, brightest = 0, maxTint = 0;
   for (const [i, mesh] of first.entries()) {
     expect(mesh.material).toBeInstanceOf(THREE.MeshStandardMaterial);
+    expect((mesh.material as THREE.MeshStandardMaterial).vertexColors).toBe(true);
+    const colors = mesh.geometry.getAttribute('color');
+    expect(colors.count).toBe(mesh.geometry.getAttribute('position').count);
+    for (let v = 0; v < colors.count; v++) {
+      const shade = colors.getX(v);
+      darkest = Math.min(darkest, shade);
+      brightest = Math.max(brightest, shade);
+      maxTint = Math.max(maxTint, Math.abs(shade - colors.getY(v)), Math.abs(shade - colors.getZ(v)));
+    }
     materials.add(mesh.material as THREE.Material);
     triangles += (mesh.geometry.index ?? mesh.geometry.getAttribute('position')).count / 3;
     expect(second[i].geometry).toBe(mesh.geometry);
@@ -98,7 +108,11 @@ test('the shipped Meshopt grandstand fits its footprint and budgets and is share
   expect(materials.size).toBe(first.length);
   expect(materials.size).toBeLessThanOrEqual(5);
   expect(triangles).toBeGreaterThan(12);
-  expect(triangles).toBeLessThanOrEqual(15_000);
+  expect(triangles).toBeLessThanOrEqual(14_485); // count before the vertex AO bake
+  expect(maxTint).toBe(0);
+  expect(darkest).toBeGreaterThanOrEqual(0.55);
+  expect(darkest).toBeLessThan(brightest);
+  expect(brightest).toBe(1);
 });
 
 test('a missing grandstand file retains the original grey box', async () => {

@@ -207,7 +207,60 @@ for (const letter of lettering) {
   part(silver, letter.translate(0,signY-0.27,signZ-0.146));
 }
 
+// 规格未指定：沿顶点法线的余弦加权半球采 64 条射线，12 m 外的遮挡不参与烘焙。
+function makeOcclusionBaker() {
+  const radius = 12, sampleCount = 64;
+  const directions = Array.from({ length: sampleCount }, (_, i) => {
+    const r = Math.sqrt((i + 0.5) / sampleCount);
+    const angle = i * Math.PI * (3 - Math.sqrt(5));
+    return new THREE.Vector3(r * Math.cos(angle), Math.sqrt(1 - r * r), r * Math.sin(angle));
+  });
+  const blockers = [];
+  const doubleSided = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  for (const pieces of finishes.values()) {
+    for (const piece of pieces) {
+      piece.computeBoundingBox();
+      blockers.push(new THREE.Mesh(piece, doubleSided));
+    }
+  }
+  const raycaster = new THREE.Raycaster();
+  raycaster.near = 0.001;
+  raycaster.far = radius;
+  const up = new THREE.Vector3(0, 1, 0), rotation = new THREE.Quaternion();
+  const position = new THREE.Vector3(), normal = new THREE.Vector3();
+  const hits = [], cache = new Map();
+  return geometry => {
+    const positions = geometry.getAttribute('position'), normals = geometry.getAttribute('normal');
+    const colors = new Uint8Array(positions.count * 3);
+    for (let i = 0; i < positions.count; i++) {
+      position.fromBufferAttribute(positions, i);
+      normal.fromBufferAttribute(normals, i).normalize();
+      const key = [...position.toArray(), ...normal.toArray()].join(',');
+      let shade = cache.get(key);
+      if (shade === undefined) {
+        rotation.setFromUnitVectors(up, normal);
+        raycaster.ray.origin.copy(position).addScaledVector(normal, 0.003);
+        const nearby = blockers.filter(blocker =>
+          blocker.geometry.boundingBox.distanceToPoint(raycaster.ray.origin) <= radius);
+        let blocked = 0;
+        for (const direction of directions) {
+          raycaster.ray.direction.copy(direction).applyQuaternion(rotation);
+          raycaster.intersectObjects(nearby, false, hits);
+          if (hits.length) blocked += 1 - (hits[0].distance / radius) ** 2;
+          hits.length = 0;
+        }
+        // Round up so even the 8-bit packed colour preserves the 55% floor.
+        shade = Math.ceil(255 * Math.max(0.55, 1 - 0.8 * blocked / sampleCount));
+        cache.set(key, shade);
+      }
+      colors.fill(shade, 3 * i, 3 * i + 3);
+    }
+    return colors;
+  };
+}
+
 const bounds = new THREE.Box3();
+const bakeOcclusion = makeOcclusionBaker();
 for (const [material, pieces] of finishes) {
   const geometry = mergeGeometries(pieces);
   geometry.computeBoundingBox();
@@ -217,6 +270,8 @@ for (const [material, pieces] of finishes) {
     primitive.setAttribute(semantic, doc.createAccessor().setBuffer(buffer).setType('VEC3')
       .setArray(geometry.getAttribute(attr).array));
   }
+  primitive.setAttribute('COLOR_0', doc.createAccessor().setBuffer(buffer).setType('VEC3')
+    .setArray(bakeOcclusion(geometry)).setNormalized(true));
   mesh.addPrimitive(primitive);
 }
 // Centre the footprint and seat the decoded plinth on y=0. Meshopt maps each

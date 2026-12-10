@@ -44,6 +44,9 @@ interface TerrainSection {
 
 // 规格未指定：每段取 8 条连续的小线段，包围盒按赛道实例缓存，末段接回第 0 点。
 const EDGES_PER_SECTION = 8;
+// 规格未指定：草坡附近偏重最近路段，在距中心线约 52 m 的折返弯前完成过渡，单位米。
+const SIGMA_NEAR = 0.5, SIGMA_FAR = 4;
+const TRANSITION_START = 34, TRANSITION_END = 50;
 const sectionCache = new WeakMap<Track, TerrainSection[]>();
 
 function terrainSections(track: Track) {
@@ -68,7 +71,8 @@ function terrainSections(track: Track) {
       minY = Math.min(minY, y);
     }
     // Outside this box the weight is zero AND the road-clearance cap exceeds every possible height.
-    const pad = maxWidth + shoulderWidth + Math.max(blendDistance, maxHeight - (minY - edgeDrop - 0.6));
+    const reach = maxWidth + shoulderWidth + Math.max(blendDistance, maxHeight - (minY - edgeDrop - 0.6));
+    const pad = Math.max(reach, TRANSITION_END);
     sections.push({ first, end, minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad });
   }
   sectionCache.set(track, sections);
@@ -80,8 +84,10 @@ export function terrainHeight(track: Track, x: number, z: number) {
   const shoulderWidth = track.data.runoffWidth + vergeWidth;
   const edgeDrop = vergeDrop + shoulderWidth * DRAIN_SLOPE;
   const farY = farField(track, x, z);
-  let totalWeight = 0, weightedHeight = 0, ceiling = Infinity;
+  let minDistance = Infinity, ceiling = Infinity;
+  const samples: { distance: number; weight: number; height: number }[] = [];
   for (const section of terrainSections(track)) {
+    // The padded boxes extend beyond TRANSITION_END. A skipped section cannot affect sigma.
     if (x < section.minX || x > section.maxX || z < section.minZ || z > section.maxZ) continue;
     let best = Infinity, edge = 0, edgeY = 0;
     for (let i = section.first; i < section.end; i++) {
@@ -99,14 +105,22 @@ export function terrainHeight(track: Track, x: number, z: number) {
       }
     }
     const distance = Math.sqrt(best);
+    minDistance = Math.min(minDistance, distance);
     ceiling = Math.min(ceiling, edgeY - 0.6 + Math.max(0, distance - edge));
     const fade = smoothstep(edge, edge + blendDistance, distance);
-    const weight = 1 - fade;
+    if (fade === 1) continue;
     const height = distance <= edge ? edgeY - 0.6 : lerp(edgeY - 0.2, farY, fade);
-    weightedHeight += weight * height;
+    samples.push({ distance, weight: 1 - fade, height });
+  }
+  if (samples.length === 0) return Math.min(farY, ceiling);
+  const sigma = lerp(SIGMA_NEAR, SIGMA_FAR, smoothstep(TRANSITION_START, TRANSITION_END, minDistance));
+  let totalWeight = 0, weightedHeight = 0;
+  for (const sample of samples) {
+    const weight = sample.weight * Math.exp(-(sample.distance - minDistance) / sigma);
+    weightedHeight += weight * sample.height;
     totalWeight += weight;
   }
-  return Math.min(totalWeight > 0 ? weightedHeight / totalWeight : farY, ceiling);
+  return Math.min(weightedHeight / totalWeight, ceiling);
 }
 
 export function buildTerrain(track: Track, quality: Quality, mats: Pick<TrackMaterials, 'terrain'>, heights?: Float32Array) {

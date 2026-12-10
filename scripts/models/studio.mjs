@@ -5,6 +5,19 @@ import { CARS } from '../../src/data';
 import { CarView } from '../../src/render/carView';
 
 async function loadParkedModel(id, assets, scene) {
+  if (id === 'grandstand') {
+    const stand = await assets.loadScenery(id);
+    if (!stand) throw new Error('Studio could not load grandstand.glb');
+    stand.traverse(node => {
+      if (node.isMesh) node.castShadow = node.receiveShadow = true;
+    });
+    // The track-facing side is -Z. Fit the model under the existing studio lights.
+    const rig = new THREE.Group().add(stand);
+    rig.rotation.y = Math.PI;
+    const width = new THREE.Box3().setFromObject(stand, true).getSize(new THREE.Vector3()).x;
+    rig.scale.setScalar(4.8 / width);
+    return rig;
+  }
   const car = await CarView.load(CARS[id], 'valley', assets);
   if (car.source !== 'glb') throw new Error('Studio could not load the GLB for ' + id);
   car.setPaintEnvironment(scene);
@@ -89,7 +102,8 @@ export async function createStudio(id, fleet) {
     for (const z of [frame.min.z, frame.max.z]) corners.push(new THREE.Vector3(x, y, z));
   }
   const directions = {
-    front: [0.94, 0.46, 1.12], 'head-on': [0, 0, 1], rear: [0.82, 0.32, -1.16],
+    front: id === 'grandstand' ? [0.78, 0.32, 1.18] : [0.94, 0.46, 1.12],
+    'head-on': [0, 0, 1], rear: [0.82, 0.32, -1.16],
     back: [0, 0, -1], side: [1, 0, 0], top: [0, 1, 0],
   };
   return view => {

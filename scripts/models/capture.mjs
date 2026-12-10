@@ -10,10 +10,11 @@ const output = join(root, 'docs/screenshots');
 const allViews = ['front', 'head-on', 'rear', 'back', 'side', 'top'];
 const { positionals: models, values } = parseArgs({ allowPositionals: true,
   options: { views: { type: 'string' }, lineup: { type: 'boolean' } } });
-const views = values.views?.split(',') ?? (values.lineup ? ['head-on','front','side'] : allViews);
+const stand = models.length === 1 && models[0] === 'grandstand';
+const views = values.views?.split(',') ?? (stand ? ['front', 'head-on'] : values.lineup ? ['head-on','front','side'] : allViews);
 if (!models.length) models.push('hatch', 'coupe', 'rally');
-if (models.some(id => !['hatch', 'coupe', 'rally'].includes(id)) || views.some(view => !allViews.includes(view))) {
-  throw new Error('Usage: node scripts/models/capture.mjs [--lineup] [--views=' + allViews.join(',') + '] [hatch|coupe|rally ...]');
+if ((stand ? values.lineup : models.some(id => !['hatch', 'coupe', 'rally'].includes(id))) || views.some(view => !allViews.includes(view))) {
+  throw new Error('Usage: node scripts/models/capture.mjs [--lineup] [--views=' + allViews.join(',') + '] [hatch|coupe|rally ...] or grandstand');
 }
 await mkdir(output, { recursive: true });
 const server = await createServer({
@@ -25,7 +26,8 @@ try {
   await server.listen();
   const url = server.resolvedUrls.local[0];
   browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const page = await browser.newPage({ viewport: { width: 1120, height: 700 }, deviceScaleFactor: 1 });
+  const viewport = stand ? { width: 1280, height: 600 } : { width: 1120, height: 700 };
+  const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   let fleet;
   const rows = new Map(views.map(view => [view, []]));
   for (const id of models) {
@@ -40,7 +42,7 @@ try {
       const canvas = page.locator('canvas');
       if (values.lineup) rows.get(view).push(await canvas.evaluate(el => el.toDataURL()));
       if (!values.lineup || view === 'side') {
-        const file = 'car-' + id + '-' + view + '.png';
+        const file = (stand ? '' : 'car-') + id + '-' + view + '.png';
         await canvas.screenshot({ path: join(output, file) });
         console.log(file);
       }

@@ -8,9 +8,9 @@ import { v3, mix, clamp, smooth, steps, profile, patch, bead } from './geometry.
 // Each row specifies the design hardpoints in metres, from tail (-Z) to nose.
 const designs = {
   hatch: {
-    tailZ: -1.905, rearTipZ: -2.00263524, frontTipZ: 2.26055336, bodyWidth: 1.80, height: 1.44, sill: .145,
+    tailZ: -1.905, rearTipZ: -2.00263524, frontTipZ: 2.26055336, bodyWidth: 1.80, height: 1.468, seatTop: 1.27, sill: .145,
     waistY: .98, axleY: .90, noseY: .75, edgeHeight: .84, bumperUpperY: .52, rakeDeg: 7,
-    cabin: [-1.794,-1.68,.33,1.12], roofWidth:.62, roofCrown:.08, doorSplit:.46,
+    cabin: [-1.794,-1.68,.33,1.12], roofWidth:.62, roofCrown:.015, doorSplit:.46,
   },
   coupe: {
     tailZ: -1.895, rearTipZ: -2.10021687, frontTipZ: 2.34371090, bodyWidth: 1.87, height: 1.30, sill: .115,

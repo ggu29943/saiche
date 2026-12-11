@@ -9,8 +9,8 @@ const { Document, NodeIO } = fromCLI('@gltf-transform/core');
 const { KHRMaterialsClearcoat } = fromCLI('@gltf-transform/extensions');
 const { MeshoptSimplifier } = meshopt;
 MeshoptSimplifier.useExperimentalFeatures = true;
-// These centre sections carry the specified roof, hood, rake and overhang.
-const dimensionedPanels = new Set(['bonnet', 'hood_scoop', 'scoop_lip', 'crowned_roof_panel',
+// Keep the centre rows defining the roof, windscreen transition, hood and bumper profiles.
+const dimensionedPanels = new Set(['bonnet', 'hood_scoop', 'scoop_lip', 'crowned_roof_panel', 'windscreen_header_seal',
   'front_bumper', 'front_upper_fascia', 'front_splitter', 'rear_deck', 'rear_bumper', 'roof_spoiler_extension']);
 
 // Preserve the roof and bumper seams for inspection of the finished bodywork.

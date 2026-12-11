@@ -1,10 +1,11 @@
 import * as T from 'three';
 import { v3, mix, clamp, profile, smooth, steps, patch, bead, oval, mesh } from './geometry.mjs';
 
+const rearGlassSlope = Math.tan(Math.PI / 6); // 30° from vertical on the hatch
+
 export function cabinFrame(car, f) {
   const [, backRoof, frontRoof] = f.cabin;
   const hatch = car.id === 'hatch';
-  const rearGlassSlope = Math.tan(Math.PI / 6); // 30° from vertical
   // t runs from the C pillar to the A pillar; the hatch peaks near the B pillar.
   const tailRoll = t => hatch ? 1 - smooth(t / f.doorSplit) : 0;
   const roofHalfWidth = t => f.roofWidth * (.955 + .045*Math.sin(Math.PI*t)) - .028*tailRoll(t);
@@ -144,7 +145,8 @@ export function buildCabin(body, car, f, m) {
     // Match the hatch seals to the curved glass, including the tight corners of the rear aperture.
     const sealSections = hatch ? 48 : 12;
     tile('screen_gasket',m.rubber,at,normal,-clear,clear,0,bottom,sealSections);
-    tile('screen_gasket',m.rubber,at,normal,-clear,clear,top,1,sealSections);
+    const header = hatch && front ? 'windscreen_header_seal' : 'screen_gasket';
+    tile(header,m.rubber,at,normal,-clear,clear,top,1,sealSections);
     tile(front ? 'windscreen' : 'rear_windscreen',m.glass,at,normal,-clear,clear,bottom,top,32,20);
     if (!front) {
       // The printed heater traces sit on the inside of the curved rear pane.
@@ -171,16 +173,18 @@ export function buildCabin(body, car, f, m) {
         steps(10).map(t => onGlass(mix(-.52,.095,t),.15+.012*Math.sin(Math.PI*t))),.011,8);
     }
   }
-  const roof = (u,t) => {
+  const roof = (u,t,crown = f.roofCrown) => {
     const aft = panePoint(false,u,1), fore = panePoint(true,u,1);
     const p = aft.clone().lerp(fore,t);
-    p.y = roofRailHeight(t) + f.roofCrown * (1-u*u);
+    p.y = roofRailHeight(t) + crown * (1-u*u);
     if (hatch) {
       // Spread the crown into the shoulders. The correction vanishes at the
       // centreline, rails and both screen seams, including the spoiler root.
       const across = u*u;
       const betweenScreens = smooth(t/.12) * smooth((1-t)/.12);
-      p.y += .46 * f.roofCrown * across * (1-across) * betweenScreens;
+      p.y += .46 * crown * across * (1-across) * betweenScreens;
+      // The liner keeps its own crown and meets the sloped rear glass at its own height.
+      p.z += (1-t) * (crown-f.roofCrown) * (1-across) * rearGlassSlope;
     }
     p.x = roofHalfWidth(t)*u;
     return p;
@@ -202,7 +206,7 @@ export function buildCabin(body, car, f, m) {
   }
 
   patch(body, 'headliner', m.textile, range(-1,1,18), steps(16), (u,t) => {
-    const p = roof(.995*u, t);
+    const p = roof(.995*u, t, f.headlinerCrown);
     p.y -= .018;
     return p;
   }, v3(0,-1,0));

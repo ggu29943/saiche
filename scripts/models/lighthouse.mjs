@@ -105,14 +105,18 @@ const openings = [
   { face: 0, sill: 10.74, spring: 11.76, width: 0.66 },
   { face: 11, sill: 12.42, spring: 13.38, width: 0.62 },
   { face: 18, sill: 18.57, spring: 19.58, width: 0.60 },
-  { face: 5, sill: 18.94, spring: 19.91, width: 0.60 },
+  { face: 5, sill: 18.94, spring: 19.91, width: 0.60, insetTrim: true },
 ];
+const trimContour = ({ width, sill, spring }) => arch(width + 0.16, sill - 0.055, spring);
 function fitOpening(angle, opening) {
   const { width, sill, spring, door } = opening, inset = door ? 0.30 : 0.27;
-  const hole = arch(width, sill, spring), surround = arch(width + 0.16, sill - 0.055, spring);
-  faceWithHoles(plaster, angle, surround, [hole], -0.065);
-  reveal(plaster, angle, surround, -0.065, 0.005, false);
-  reveal(plaster, angle, hole, -0.065, inset, true);
+  const hole = arch(width, sill, spring), surround = trimContour(opening);
+  // 规格未指定：上层侧窗的石框退入墙面 24 mm，窗洞的下侧面兼作内窗台。
+  const trimDepth = opening.insetTrim ? 0.024 : -0.065;
+  faceWithHoles(plaster, angle, surround, [hole], trimDepth);
+  if (opening.insetTrim) reveal(plaster, angle, surround, 0, trimDepth, true);
+  else reveal(plaster, angle, surround, trimDepth, 0.005, false);
+  reveal(plaster, angle, hole, trimDepth, inset, true);
   faceWithHoles(iron, angle, hole, [], inset + 0.025);
   const top = spring + width / 2, middle = (sill + top) / 2;
   if (door) {
@@ -124,7 +128,7 @@ function fitOpening(angle, opening) {
     const r = planeRadius(middle) - inset + 0.026;
     boxAt(iron, angle, r, middle, 0.043, top - sill, 0.055);
     boxAt(iron, angle, r, middle-0.05, width, 0.048, 0.06);
-    boxAt(plaster, angle, planeRadius(sill)+0.035, sill-0.055, width+0.24, 0.11, 0.21);
+    if (!opening.insetTrim) boxAt(plaster, angle, planeRadius(sill)+0.035, sill-0.055, width+0.24, 0.11, 0.21);
   }
 }
 
@@ -140,7 +144,8 @@ for (let side = 0; side < faces; side++) {
     const lo = cuts[i-1], hi = cuts[i];
     const outer = [[-halfWidth(lo),lo],[halfWidth(lo),lo],[halfWidth(hi),hi],[-halfWidth(hi),hi]]
       .map(([x,y]) => new THREE.Vector2(x,y));
-    const holes = local.filter(o => o.sill>lo && o.spring+o.width/2<hi).map(o => arch(o.width,o.sill,o.spring));
+    const holes = local.filter(o => o.sill>lo && o.spring+o.width/2<hi)
+      .map(o => o.insetTrim ? trimContour(o) : arch(o.width,o.sill,o.spring));
     const daymark = (lo >= 7 && hi <= 9) || (lo >= 15 && hi <= 17);
     faceWithHoles(daymark ? red : plaster, angle, outer, holes, 0, true);
   }

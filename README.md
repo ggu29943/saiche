@@ -98,7 +98,6 @@ T55 的桌面加载时间超出 4000 ms 门槛，等待用户决定。见 [加�
 - `scenery/tree_c.glb`
 - `scenery/rock_a.glb`
 - `scenery/rock_b.glb`
-- `scenery/lighthouse.glb`
 
 ## 素材出处
 

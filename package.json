@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "android:sync": "npm run build && npx cap sync android",
+    "android:sync": "tsc --noEmit && vite build --mode android && npx cap sync android",
     "preview": "vite preview --port 4173",
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run",

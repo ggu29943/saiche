@@ -14,6 +14,12 @@ export class TouchOverlay {
     for (const id of TOUCH_IDS) this.bind(this.pads.controls[id], id);
     this.bind(this.pads.leftKey, 'steerLeft');
     this.bind(this.pads.rightKey, 'steerRight');
+    // 正常情况下每根手指的 pointerup 先于 touchend 到达；最后一根手指离开时若还有按着的键，说明抬起消息丢了。
+    const allUp = (event: TouchEvent) => {
+      if (event.touches.length === 0 && this.input.releaseAll()) this.draw();
+    };
+    window.addEventListener('touchend', allUp, { capture: true, passive: true });
+    window.addEventListener('touchcancel', allUp, { capture: true, passive: true });
     window.addEventListener('resize', () => {
       if (this.element.hidden) return;
       this.input.clear();

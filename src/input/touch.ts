@@ -54,6 +54,15 @@ export class TouchInput {
     return events;
   }
 
+  // 兜底：浏览器漏发手指抬起时（iPad Safari 偶发），所有手指离开屏幕就松开全部按键。
+  // 按取消处理，不触发暂停、视角、重置。
+  releaseAll() {
+    if (this.fingers.size === 0) return false;
+    this.fingers.clear();
+    this.bar = undefined;
+    return true;
+  }
+
   clear = () => {
     this.bar = undefined;
     this.fingers.clear();

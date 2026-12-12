@@ -96,6 +96,30 @@ test('claims touchstart on both pedals and the uncovered track during driving', 
   expect(await events.jsonValue()).toEqual([['throttle', true], ['brake', true], ['CANVAS', true]]);
 });
 
+test('releases a held pedal when the last finger lifts but the pointerup was lost', async ({ page }) => {
+  await page.goto('/?view=drive&track=coast&car=coupe&q=low');
+  await expect(page.locator('#game canvas')).toHaveAttribute('data-ready', 'true', { timeout: 30000 });
+  const overlay = page.locator('.touch-overlay');
+  const throttle = control(overlay, 'throttle');
+  const brake = control(overlay, 'brake');
+  const finger = { pointerId: 31, pointerType: 'touch' };
+  await throttle.dispatchEvent('pointerdown', finger);
+  await brake.dispatchEvent('pointerdown', { pointerId: 32, pointerType: 'touch' });
+  await expect(throttle).toHaveClass(/\bheld\b/);
+  // 另一根手指还在屏幕上：不松开。
+  await page.evaluate(() => {
+    const t = new Touch({ identifier: 1, target: document.body, clientX: 10, clientY: 10 });
+    window.dispatchEvent(new TouchEvent('touchend', { touches: [t], changedTouches: [] }));
+  });
+  await expect(throttle).toHaveClass(/\bheld\b/);
+  // 模拟 iPad Safari 漏发 pointerup：只收到最后一根手指离开的 touchend。
+  await page.evaluate(() => window.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [] })));
+  await expect(throttle).not.toHaveClass(/\bheld\b/);
+  await expect(brake).not.toHaveClass(/\bheld\b/);
+  await throttle.dispatchEvent('pointerdown', { pointerId: 33, pointerType: 'touch' });
+  await expect(throttle).toHaveClass(/\bheld\b/);
+});
+
 test('uses the landscape menus, holds the accelerator and pauses in portrait', async ({ page }, info) => {
   const ipad = info.project.name === 'ipad';
   await page.addInitScript(() => {

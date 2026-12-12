@@ -40,3 +40,15 @@ test('steers with either button and cancels opposing inputs', () => {
   touch.release(2, true);
   expect(touch.steering).toBe(0);
 });
+
+test('releases every held control when the browser drops the final pointerup', () => {
+  const touch = new TouchInput();
+  expect(touch.releaseAll()).toBe(false);
+  touch.press('steer', 1, { x: 117, center: 160, range: 86 });
+  touch.press('throttle', 2);
+  touch.press('pause', 3);
+  expect(touch.releaseAll()).toBe(true);
+  expect(touch.intent()).toMatchObject({ steer: 0, throttle: 0, brake: 0 });
+  expect(touch.consumeEvents()).toEqual([]);
+  expect(touch.press('throttle', 4)).toBe(true);
+});

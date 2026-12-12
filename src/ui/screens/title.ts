@@ -10,14 +10,14 @@ import type { Screen } from './screen';
 type IntroState = 'loading' | 'ready' | 'reveal';
 
 // 游戏名至少浮现这么久才变成提示，防止缓存命中时一闪而过。
-const MIN_INTRO_MS = 900;
+const MIN_INTRO_MS = 1400;
 const INTRO_SCALE = 1.12;
 // 居中时游戏名中心落在舞台高度的这个比例处，下方留给进度条和提示。
 const INTRO_CENTER_Y = .44;
 const PROMPT_GAP = .14;
-// 提示文字展开到可读后才接受点按（条收拢 350 ms 延迟 + 120 ms 错开）。
-const ARM_DELAY_MS = 600;
-const REVEAL_MS = 900;
+// 提示文字展开到可读后才接受点按（条收拢 500 ms 延迟 + 250 ms 错开）。
+const ARM_DELAY_MS = 1000;
+const REVEAL_MS = 1500;
 const REDUCED_REVEAL_MS = 220;
 
 export class Title implements Screen {

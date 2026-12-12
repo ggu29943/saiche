@@ -47,7 +47,7 @@ async function measure() {
     await page.waitForFunction(() => window.__apex?.state().screen === 'title');
     // 先过启动开场：等提示出现后按键，黑底扩开结束后再开始测
     await page.waitForSelector('.boot-intro[data-state="ready"]', { timeout: 60000 });
-    await page.waitForTimeout(700);
+    await page.waitForTimeout(1100);
     await page.keyboard.press('Enter');
     await page.waitForSelector('.boot-intro', { state: 'detached' });
     await page.waitForTimeout(1000);

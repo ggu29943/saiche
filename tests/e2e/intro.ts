@@ -4,7 +4,7 @@ import { expect, type Page } from '@playwright/test';
 export async function passIntro(page: Page) {
   const intro = page.locator('.boot-intro');
   await expect(intro).toHaveAttribute('data-state', 'ready', { timeout: 60000 });
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(1100);
   await page.keyboard.press('Enter');
   await expect(intro).toHaveCount(0, { timeout: 10000 });
 }

@@ -1,5 +1,5 @@
 import { HalfFloatType, type Camera, type Scene, type WebGLRenderer } from 'three';
-import { BloomEffect, BrightnessContrastEffect, HueSaturationEffect, EffectComposer, EffectPass, FXAAEffect, RenderPass, SMAAEffect, SMAAPreset,
+import { BloomEffect, BrightnessContrastEffect, HueSaturationEffect, EffectComposer, EffectPass, RenderPass, SMAAEffect, SMAAPreset,
   ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import { QUALITY, type Quality } from './quality';
 import { RadialRushEffect } from './radialRush';
@@ -20,7 +20,8 @@ export function createPostFX(renderer: WebGLRenderer, scene: Scene, camera: Came
       new HueSaturationEffect({ saturation: .15 }), new BrightnessContrastEffect({ contrast: .08 })));
   }
   const preset = quality === 'high' ? SMAAPreset.HIGH : SMAAPreset.MEDIUM;
-  const aa = new EffectPass(camera, low ? new FXAAEffect() : new SMAAEffect({ preset }));
+  // 1.1.6：低画质也用 SMAA（原为 FXAA），远处细边缘更干净。
+  const aa = new EffectPass(camera, new SMAAEffect({ preset }));
   composer.addPass(aa);
   const rush = (mode === true || mode === 'race') && new RadialRushEffect();
   const pass = rush && new EffectPass(camera,rush);

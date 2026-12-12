@@ -134,7 +134,7 @@ function expectRoundedOutline(splitter: Mesh, halfWidth: number, radius: number)
 }
 
 const dimensions = [
-  { id: 'hatch', length: 4.263189, width: 1.80, bumper: 1.743817, roof: 1.24, height: 1.44, hood: [1.178, 1.425], edge: .84, glass: .93790, exposure: .10 },
+  { id: 'hatch', length: 4.263189, width: 1.80, bumper: 1.743817, roof: 1.24, height: 1.498, hood: [1.178, 1.425], edge: .84, glass: .93790, exposure: .10 },
   { id: 'rally', length: 4.658799, width: 1.84, bumper: 1.743239, roof: 1.26, height: 1.47, hood: [1.219, 1.238], edge: .84, glass: .98439, exposure: .15 },
   { id: 'coupe', length: 4.443928, width: 1.87, bumper: 1.806020, roof: 1.22, height: 1.30, hood: [1.107, 1.150], edge: .73, glass: .87096, exposure: .15 },
 ] as const;

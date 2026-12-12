@@ -6,6 +6,7 @@ const screenSill = .060;
 const hatchGlassTop = .91;
 const hatchHeaderStart = .92;
 const hatchHeaderDepth = .060;
+const aPillarStart = .949;
 
 export function cabinFrame(car, f) {
   const [, backRoof, frontRoof] = f.cabin;
@@ -69,9 +70,9 @@ export function cabinFrame(car, f) {
   };
   const rail = (t,h,sign) => {
     const p = sideRail(t,h,sign);
-    if (hatch && t > .949) {
+    if (hatch && t > aPillarStart) {
       // Close the painted A pillar on the exact edge shared with the glass/header.
-      p.addScaledVector(hatchFront(sign,h).sub(sideRail(1,h,sign)), smooth((t-.949)/.051));
+      p.addScaledVector(hatchFront(sign,h).sub(sideRail(1,h,sign)), smooth((t-aPillarStart)/(1-aPillarStart)));
     }
     return p;
   };
@@ -115,19 +116,41 @@ export function buildCabin(body, car, f, m) {
     const sidePane = (name, material, u0,u1,h0,h1) => tile(name,material,at,normal,u0,u1,h0,h1);
     sidePane('side_window_sill',m.paint,0,1,0,.054);
     sidePane('side_window_seal',m.rubber,0,1,.054,.065);
-    if (hatch) {
-      patch(body,'upper_roof_rail',m.paint,range(0,1,12),[.9,hatchGlassTop,...returnRows],at,normal);
-    } else {
+    if (!hatch) {
       sidePane('upper_roof_rail',m.paint,0,1,.9,1);
+      sidePane('roof_seal',m.rubber,0,1,.86,.9);
     }
-    sidePane('roof_seal',m.rubber,0,1,.86,.9);
-    sidePane('C_pillar',m.paint,0,pillarEnd,.065,.86);
-    sidePane('C_pillar_gasket',m.rubber,pillarEnd,pillarEnd+sideSeal,.065,.86);
-    sidePane(sign > 0 ? 'quarter_glass_L' : 'quarter_glass_R',m.glass,pillarEnd+sideSeal,f.doorSplit-.017,.065,.86);
-    sidePane('B_pillar',m.dark,f.doorSplit-.017,f.doorSplit+.026,.065,.86);
-    sidePane(sign > 0 ? 'door_glass_L' : 'door_glass_R',m.glass,f.doorSplit+.026,.933,.065,.86);
-    sidePane('A_pillar_gasket',m.rubber,.933,.949,.065,.86);
-    sidePane('A_pillar',m.paint,.949,1,.065,.86);
+    const windowRows = range(.065,.86,6);
+    const windowEdge = [0];
+    function sideWindow(name, material, start, end) {
+      const columns = range(start,end,12);
+      patch(body,name,material,columns,windowRows,at,normal);
+      if (hatch) windowEdge.push(...columns.slice(1));
+    }
+    sideWindow('C_pillar',m.paint,0,pillarEnd);
+    sideWindow('C_pillar_gasket',m.rubber,pillarEnd,pillarEnd+sideSeal);
+    sideWindow(sign > 0 ? 'quarter_glass_L' : 'quarter_glass_R',m.glass,pillarEnd+sideSeal,f.doorSplit-.017);
+    sideWindow('B_pillar',m.dark,f.doorSplit-.017,f.doorSplit+.026);
+    sideWindow(sign > 0 ? 'door_glass_L' : 'door_glass_R',m.glass,f.doorSplit+.026,.933);
+    sideWindow('A_pillar_gasket',m.rubber,.933,aPillarStart);
+    if (hatch) {
+      // Stop the seal at the A-pillar gasket. Use the window's exact top edge
+      // and carry the pillar through the matching rows to the painted roof.
+      const sealRows = range(.86,.9,6);
+      const railRows = [.9,hatchGlassTop,...returnRows];
+      // 规格未指定：胶条末端搭入 A 柱约 1 mm，防止不同材质独立量化后露缝。
+      const sealPoint = (u,v) => {
+        const p = at(u,v);
+        if (u > aPillarStart) p.x -= sign*.0005;
+        return p;
+      };
+      patch(body,'roof_seal',m.rubber,[...windowEdge,aPillarStart+.0006],sealRows,sealPoint,normal);
+      patch(body,'upper_roof_rail',m.paint,windowEdge,railRows,at,normal);
+      const pillarRows = [...windowRows,...sealRows.slice(1),...railRows.slice(1)];
+      patch(body,'A_pillar',m.paint,range(aPillarStart,1,12),pillarRows,at,normal);
+    } else {
+      sidePane('A_pillar',m.paint,aPillarStart,1,.065,.86);
+    }
     bead(body,'window_belt_trim',m.dark, steps(25).map(t=>rail(t,.03,sign)), .008);
 
     const doorLine = (fraction, sweep) => {
@@ -176,8 +199,21 @@ export function buildCabin(body, car, f, m) {
       patch(body,name,material,range(lo,hi,12),jambRows,at,normal);
     jamb('painted_screen_pillar',m.paint,-1,-metal);
     jamb('painted_screen_pillar',m.paint,metal,1);
-    jamb('screen_gasket',m.rubber,-metal,-clear);
-    jamb('screen_gasket',m.rubber,clear,metal);
+    for (const sign of [-1,1]) {
+      const [lo,hi] = sign < 0 ? [-metal,-clear] : [clear,metal];
+      if (hatch && front) {
+        // Tuck each edge of the upper weatherstrip beneath the glass and paint.
+        const sealPoint = (u,v) => {
+          const lip = smooth((v-.75)/.1);
+          const p = at(mix(lo,hi,u) + (2*u-1)*.002*lip,v);
+          if (u === 0 || u === 1) p.addScaledVector(normal,-.00015*lip);
+          return p;
+        };
+        patch(body,'screen_gasket',m.rubber,steps(12),jambRows,sealPoint,normal);
+      } else {
+        jamb('screen_gasket',m.rubber,lo,hi);
+      }
+    }
     // Match the hatch seals to the curved glass, including the tight corners of the rear aperture.
     const sealSections = hatch ? 48 : 12;
     tile('screen_gasket',m.rubber,at,normal,-clear,clear,0,bottom,sealSections);

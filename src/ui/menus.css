@@ -53,7 +53,7 @@
 @keyframes promptBreath { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
 .prompt-en { font: 700 13px/1 var(--font); letter-spacing: .2em; color: var(--text-dim); }
 /* 启动开场（只在启动时演一次）：见 title.ts。 */
-.menu-layer.intro-layer { animation: none; }
+.screen-enter.intro-layer { animation: none; }
 @property --intro-r { syntax: '<length>'; inherits: false; initial-value: 0px; }
 .boot-intro {
   position: absolute; inset: 0; background: #000; cursor: progress;

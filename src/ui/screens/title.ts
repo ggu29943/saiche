@@ -82,7 +82,7 @@ export class Title implements Screen {
     this.intro = 'loading';
     this.armed = false;
     this.mountedAt = performance.now();
-    // 开场自己负责入场，黑底不跟着菜单层的横向滑入。
+    // 开场自己负责入场。标记随本层保留到卸载，否则移除遮罩时会重新触发 screen-enter。
     root.classList.add('intro-layer');
     this.overlay = h('div', { class: 'boot-intro', 'aria-hidden': 'true' });
     // 宽屏时舞台两侧露出的黑底也要能点。
@@ -159,7 +159,6 @@ export class Title implements Screen {
     if (!reduced && typeof CSS.registerProperty !== 'function') this.overlay!.classList.add('fade-only');
     this.later(() => {
       window.removeEventListener('resize', this.placeIntro);
-      this.element?.parentElement?.classList.remove('intro-layer');
       this.overlay?.remove();
       this.overlay = undefined;
       this.focus?.remove();

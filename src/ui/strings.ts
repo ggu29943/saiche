@@ -68,6 +68,7 @@ export const statsStrings = {
 
 export const menuStrings = {
   pressAnyKeyEn: 'PRESS ANY KEY',
+  startupLoading: (percent: number) => `加载中 ${percent}%`, startupLoadingEn: 'LOADING',
   tracksAndCars: '2 TRACKS · 3 CARS',
   timeAttack: 'TIME ATTACK',
   move: '选择',

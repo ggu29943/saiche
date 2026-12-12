@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import { RaceRenderer, type PreparedMenuScene } from './render/renderer';
 import { CameraRig } from './render/cameraRig';
 import { menuIdle, MenuPreload } from './game/menuPreload';
+import { StartupProgress, type StartupStep } from './game/startupProgress';
 import { buildTrackScene } from './render/trackScene';
 import { TrackViewer } from './render/trackViewer';
 import { Track } from './track/track';
@@ -39,6 +40,8 @@ const menuDrives: Record<TrackId, { cfg: CarConfig; paintIndex: number; demo: De
       fov: 57, speedFov: 5, left: 3.2, lookLeft: 2.75 } } },
 };
 
+const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
+
 export class App {
   private drive?: DriveScene;
   private viewer?: TrackViewer;
@@ -68,6 +71,8 @@ export class App {
     valley: new MenuPreload(signal => this.prepareBackdrop('valley', signal)),
   };
   private readonly selection: Selection = { carId: 'hatch', trackId: 'valley' };
+  // 标题页等这几样后台准备完成再开放「开始」，避免点了以后菜单边加载边卡。
+  private readonly startup = new StartupProgress();
   private readonly input = new InputManager();
   private readonly touch = new TouchOverlay(this.input.touch, this.input.activateTouch);
   private readonly rotate = new RotateScreen();
@@ -102,6 +107,8 @@ export class App {
     } else {
       this.menu = this.createMenu();
       void this.menu.show('title');
+      // 规格未指定：20 s 仍未准备完（WebGL 丢失、加载失败等）就放行，不把玩家挡在标题页。
+      window.setTimeout(() => this.startup.finish(), 20000);
     }
     let defaultCamera = saved.camera;
     settings.onChange(next => {
@@ -148,7 +155,7 @@ export class App {
 
   private createMenu() {
     return new Menu(this.ui, this.changeMenu, this.selection, () => this.showroom, () => this.drive,
-      this.input, this.audio, this.touch, () => this.prepareRoom(), id => {
+      this.input, this.audio, this.touch, this.startup, () => this.prepareRoom(), id => {
         if (id === 'mainMenu') this.backgrounds.coast.cancel();
         if (id === 'carSelect') {
           this.backgrounds.valley.cancel();
@@ -373,10 +380,10 @@ export class App {
     menuIdle(() => {
       if (this.menu?.id !== id || !this.graphicsStatus.hidden) return;
       if (id === 'title') {
-        void this.prepareRoom().catch(this.preloadError);
+        this.preloadStartup('showroom', () => this.prepareRoom());
         this.audio.prepareMenuAudio();
         for (const track of ['coast', 'valley'] as const) menuTrack(track);
-        if (this.drive?.track.data.id === 'coast' && !this.parked.valley) void this.backgrounds.valley.get().catch(this.preloadError);
+        if (this.drive?.track.data.id === 'coast') this.preloadValley();
       }
       if (id === 'mainMenu') void this.prepareRoom().catch(this.preloadError);
     });
@@ -389,7 +396,10 @@ export class App {
       if (generation !== this.generation) return;
       if (id === 'title' && !this.display) await new Promise<void>(resolve => menuIdle(resolve));
       if (generation !== this.generation) return;
-      if (this.restoreBackdrop(trackId)) return;
+      if (this.restoreBackdrop(trackId)) {
+        if (trackId === 'coast') this.startup.mark('backdrop');
+        return;
+      }
       const { level, view, dispose } = await this.backgrounds[trackId].take();
       if (generation !== this.generation) { dispose(); return; }
       this.parkBackdrop();
@@ -399,20 +409,36 @@ export class App {
       display.activateMenuScene(view);
       this.demo = true;
       this.drive = new DriveScene(display, level, this.input, menuDrives[trackId].demo);
-      if (trackId === 'coast') menuIdle(() => {
-        if (this.menu?.id === 'title' && this.graphicsStatus.hidden && !this.parked.valley) {
-          void this.backgrounds.valley.get().catch(this.preloadError);
-        }
-      });
+      if (trackId === 'coast') {
+        this.startup.mark('backdrop');
+        menuIdle(() => {
+          if (this.menu?.id === 'title' && this.graphicsStatus.hidden) this.preloadValley();
+        });
+      }
       this.previous = performance.now();
       this.previousRender = undefined;
       this.intervals.length = 0;
       this.syncPresentation();
-    }).catch(this.preloadError);
+    }).catch(error => {
+      this.preloadError(error);
+      if (trackId === 'coast' && !isAbort(error)) this.startup.mark('backdrop');
+    });
   };
 
+  private preloadValley() {
+    this.preloadStartup('valley', () => this.parked.valley ? Promise.resolve() : this.backgrounds.valley.get());
+  }
+
+  /** 后台准备一项启动内容；失败也算完成，之后按需现场构建，不把玩家挡在标题页。 */
+  private preloadStartup(step: StartupStep, load: () => Promise<unknown>) {
+    void load().then(() => this.startup.mark(step), error => {
+      this.preloadError(error);
+      if (!isAbort(error)) this.startup.mark(step);
+    });
+  }
+
   private preloadError = (error: unknown) => {
-    if (!(error instanceof DOMException && error.name === 'AbortError')) console.warn('[menu scene]', error);
+    if (!isAbort(error)) console.warn('[menu scene]', error);
   };
 
   private clearPreloads() {

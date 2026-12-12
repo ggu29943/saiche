@@ -45,7 +45,9 @@ async function measure() {
     });
     await page.goto('http://localhost:4173/?q=medium');
     await page.waitForFunction(() => window.__apex?.state().screen === 'title');
-    await page.waitForTimeout(3000);
+    // 标题页等后台预载完成（「轻触开始」出现）后再开始测
+    await page.waitForFunction(() => !document.querySelector('.title-start.is-loading'), undefined, { timeout: 60000 });
+    await page.waitForTimeout(1000);
     const outcomes = [], windows = [];
     for (const [, key, wait, screen, car, backdrop] of actions) {
       const start = await page.evaluate(() => window.uiJank.mark());

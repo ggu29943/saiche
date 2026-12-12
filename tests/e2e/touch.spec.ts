@@ -83,7 +83,8 @@ test('uses the landscape menus, holds the accelerator and pauses in portrait', a
   expect(landscape).toEqual(ipad ? { width: 1180, height: 820 } : { width: 863, height: 360 });
 
   const start = page.getByRole('button', { name: '轻触开始' });
-  await expect(start).toBeVisible();
+  // 后台预载完成前按钮显示加载进度
+  await expect(start).toBeVisible({ timeout: 60000 });
   await fits(page, '.hero-lockup, .hero-prompt, .title-version, .title-details');
   await start.tap();
 

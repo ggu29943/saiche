@@ -15,6 +15,7 @@ import { LoadingScreen } from './screens/loading';
 import { CarSelect } from './screens/carSelect';
 import type { Selection } from './selection';
 import type { Showroom } from '@/render/showroom';
+import type { StartupProgress } from '@/game/startupProgress';
 import { Title } from './screens/title';
 import { MENU_HEIGHT, MENU_WIDTH, SpeedLines } from './speedLines';
 import { TouchEditor } from './touchEditor';
@@ -49,7 +50,7 @@ export class Menu {
   constructor(private readonly root: HTMLElement, private readonly change: (id: MenuId) => void,
     selection: Selection, showroom: () => Showroom | undefined, drive: () => DriveScene | undefined,
     private readonly input: InputManager, private readonly audio: AudioEngine, private readonly touch: TouchOverlay,
-    private readonly prepareCarSelect: () => Promise<unknown>, private readonly requestScene: (id: MenuId) => void) {
+    startup: StartupProgress, private readonly prepareCarSelect: () => Promise<unknown>, private readonly requestScene: (id: MenuId) => void) {
     this.loading = new LoadingScreen(selection);
     this.carSelect = new CarSelect(selection, showroom, () => { void this.show('trackSelect'); }, () => { void this.show('mainMenu'); });
     const race = () => drive()?.race;
@@ -74,7 +75,7 @@ export class Menu {
         this.audio.unlock();
         this.audio.play('confirm');
         void this.show('mainMenu');
-      }),
+      }, startup),
       mainMenu: new MainMenu(id => { void this.show(id === 'drive' ? 'carSelect' : id); }),
       carSelect: this.carSelect,
       trackSelect: new TrackSelect(selection, () => { void this.show('loading'); }, () => { void this.show('carSelect'); }),

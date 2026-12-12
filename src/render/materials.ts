@@ -13,10 +13,10 @@ export type TrackMaterials = {
   concrete: MeshStandardMaterial;
   terrain: MeshStandardMaterial;
 };
-function solidTexture(hex: number) {
+function solidTexture(hex: number, srgb = true) {
   const rgba = new Uint8Array([hex >> 16, (hex >> 8) & 255, hex & 255, 255]);
   const tex = new THREE.DataTexture(rgba, 1, 1);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.needsUpdate = true;
   return tex;
@@ -32,7 +32,7 @@ export function terrainMaterial(grassAlbedo: THREE.Texture, rockAlbedo: THREE.Te
     material.onBeforeRender = () => { shoreTime.value = (performance.now() - start) / 1000; };
   }
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.rockMap = { value: rockAlbedo };          // 占位时为 1×1 纯色 DataTexture '#6E6A63'
+    shader.uniforms.rockMap = { get value() { return material.userData.rockMap; } };
     if (seaLevel !== undefined) {
       shader.uniforms.seaLevel = { value: seaLevel };
       shader.uniforms.shoreTime = shoreTime;
@@ -85,10 +85,52 @@ export function terrainMaterial(grassAlbedo: THREE.Texture, rockAlbedo: THREE.Te
 type Surface = keyof Manifest['track'];
 type SurfaceMaps = Awaited<ReturnType<typeof loadMaps>>;
 
-async function loadMaps(assets: AssetManager, manifest: Manifest, name: Surface) {
+type MapSlot = 'map' | 'normalMap' | 'roughnessMap';
+type LoadMap = (materials: TrackMaterials, stale: () => boolean) => Promise<void>;
+const surfaceColors = { grass: 0x4E6B34, rock: 0x6E6A63, gravel: 0x8C8270, concrete: 0x9E9E98 };
+
+// 规格未指定：触屏网页版菜单先准备路面、赛车和景物，GPU 预热期间按可见面积依次补齐地形和细节。
+export class MenuTextures {
+  readonly terrain: LoadMap[] = [];
+  readonly details: LoadMap[] = [];
+
+  async load(materials: TrackMaterials, stale: () => boolean) {
+    for (const batch of [this.terrain, this.details]) {
+      if (stale()) return;
+      await Promise.all(batch.map(load => load(materials, stale)));
+    }
+  }
+}
+
+function configureTexture(tex: THREE.Texture, anisotropy: number) {
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = anisotropy;
+  tex.needsUpdate = true;
+}
+
+async function loadMaps(assets: AssetManager, manifest: Manifest, name: Surface, queue?: MenuTextures) {
   const entry = manifest.track[name];
+  function texture(path: string | undefined, slot: MapSlot) {
+    const color = slot === 'map';
+    if (!path || !queue || name === 'asphalt') return assets.loadTexture(path, color);
+    // 保留着色器的贴图槽，原图到达时无需重新编译。
+    const fallback = color ? surfaceColors[name] : slot === 'normalMap' ? 0x8080FF : 0xD9D9D9;
+    const preview = solidTexture(fallback, color);
+    const terrain = color && (name === 'grass' || name === 'rock');
+    const batch = terrain ? queue.terrain : queue.details;
+    batch.push(async (materials, stale) => {
+      const tex = await assets.loadTexture(path, color);
+      if (!tex || stale()) return;
+      configureTexture(tex, preview.anisotropy);
+      if (name === 'rock') materials.terrain.userData.rockMap = tex;
+      else materials[name][slot] = tex;
+      if (name === 'grass' && color) materials.terrain.map = tex;
+      preview.dispose();
+    });
+    return preview;
+  }
   const [map, normalMap, roughnessMap] = await Promise.all([
-    assets.loadTexture(entry?.albedo, true), assets.loadTexture(entry?.normal), assets.loadTexture(entry?.rough),
+    texture(entry?.albedo, 'map'), texture(entry?.normal, 'normalMap'), texture(entry?.rough, 'roughnessMap'),
   ]);
   return { map, normalMap, roughnessMap };
 }
@@ -100,41 +142,37 @@ export function setTrackAnisotropy(materials: TrackMaterials, anisotropy: number
       if (tex instanceof THREE.Texture) textures.add(tex);
     }
   }
-  for (const tex of textures) {
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = anisotropy;
-    tex.needsUpdate = true;
-  }
+  for (const tex of textures) configureTexture(tex, anisotropy);
 }
 
 function buildMaterials(quality: Quality, seaLevel?: number, maps?: Partial<Record<Surface, SurfaceMaps>>): TrackMaterials {
-  const standard = (name: Surface, fallback: string, roughness: number) => {
+  const standard = (name: Surface, fallback: number, roughness: number) => {
     const textures = maps?.[name];
     return new MeshStandardMaterial({ ...textures, color: textures?.map ? 0xffffff : fallback,
       roughness: textures?.roughnessMap ? 1 : roughness, metalness: 0 });
   };
-  const asphalt = standard('asphalt', '#3A3C3F', .9);
+  const asphalt = standard('asphalt', 0x3A3C3F, .9);
   asphalt.normalScale.set(.8, .8);
   const anisotropy = QUALITY[quality].anisotropy;
   const materials = {
     asphalt,
     kerb: new MeshStandardMaterial({ map: kerbTexture(anisotropy), roughness: .55 }),
-    grass: standard('grass', '#4E6B34', 1),
-    gravel: standard('gravel', '#8C8270', 1),
-    concrete: standard('concrete', '#9E9E98', .85),
-    terrain: terrainMaterial(maps?.grass?.map ?? solidTexture(0x4E6B34), maps?.rock?.map ?? solidTexture(0x6E6A63), seaLevel),
+    grass: standard('grass', surfaceColors.grass, 1),
+    gravel: standard('gravel', surfaceColors.gravel, 1),
+    concrete: standard('concrete', surfaceColors.concrete, .85),
+    terrain: terrainMaterial(maps?.grass?.map ?? solidTexture(surfaceColors.grass), maps?.rock?.map ?? solidTexture(surfaceColors.rock), seaLevel),
   };
   setTrackAnisotropy(materials, anisotropy);
   return materials;
 }
 
 export function createMaterials(assets: null, quality: Quality, seaLevel?: number): TrackMaterials;
-export function createMaterials(assets: AssetManager, quality: Quality, seaLevel?: number): Promise<TrackMaterials>;
-export function createMaterials(assets: AssetManager | null, quality: Quality, seaLevel?: number) {
+export function createMaterials(assets: AssetManager, quality: Quality, seaLevel?: number, queue?: MenuTextures): Promise<TrackMaterials>;
+export function createMaterials(assets: AssetManager | null, quality: Quality, seaLevel?: number, queue?: MenuTextures) {
   if (!assets) return buildMaterials(quality, seaLevel);
   return assets.loadManifest().then(async manifest => {
     const surfaces = ['asphalt', 'grass', 'gravel', 'concrete', 'rock'] as const;
-    const entries = await Promise.all(surfaces.map(async name => [name, await loadMaps(assets, manifest, name)] as const));
+    const entries = await Promise.all(surfaces.map(async name => [name, await loadMaps(assets, manifest, name, queue)] as const));
     return buildMaterials(quality, seaLevel, Object.fromEntries(entries));
   });
 }

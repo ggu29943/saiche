@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { AssetManager } from '@/assets/assetManager';
+import { streamMenuAssets } from '@/game/menuPreload';
 import { CAR_IDS, CARS } from '@/data';
 import { mulberry32 } from '@/math/rng';
 import type { CarConfig } from '@/physics/types';
@@ -77,17 +78,26 @@ export class Showroom {
 
   async load(assets: AssetManager, signal: AbortSignal, initial: CarConfig['id'], paint: number) {
     const manifest = await assets.loadManifest();
-    const [hdr, cars] = await Promise.all([
-      assets.loadHDR(manifest.env.valley?.hdri),
+    // 网页清单已知没有 HDR 时，展厅反射贴图可与三辆车同时下载。
+    const hdri = manifest.env.valley?.hdri;
+    const [hdr, cars, probe] = await Promise.all([
+      assets.loadHDR(hdri),
       Promise.all(CAR_IDS.map(id => CarView.load(CARS[id],'valley',assets))),
+      streamMenuAssets() && !hdri ? loadMenuProbe('showroom', signal) : undefined,
     ]);
     for (const car of cars) {
       this.cars.set(car.cfg.id, car);
       this.pivot.add(car.carRoot);
     }
-    if (signal.aborted) hdr?.dispose();
+    if (signal.aborted) {
+      hdr?.dispose();
+      probe?.dispose();
+    }
     signal.throwIfAborted();
-    this.reflection = !hdr ? await loadMenuProbe('showroom', signal) ?? undefined : undefined;
+    if (!hdr) {
+      // null 指探针已尝试但不可用，直接走原来的场景烘焙。
+      this.reflection = (probe === undefined ? await loadMenuProbe('showroom', signal) : probe) ?? undefined;
+    }
     if (!this.reflection) {
       const pmrem = new THREE.PMREMGenerator(this.display.renderer);
       if (hdr) {

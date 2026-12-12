@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { streamMenuAssets } from '@/game/menuPreload';
 import { buildBarriers } from '@/track/barriers';
 import { buildProps } from '@/track/props';
 import { placeScenery } from '@/track/scenery';
@@ -8,7 +9,7 @@ import type { Track } from '@/track/track';
 import { buildTrackMeshes } from '@/track/trackMesh';
 import { disposeScene } from './disposeScene';
 import { QUALITY, type Quality } from './quality';
-import { createMaterials, setTrackAnisotropy } from './materials';
+import { createMaterials, MenuTextures, setTrackAnisotropy } from './materials';
 import type { RaceRenderer } from './renderer';
 import type { AssetManager } from '@/assets/assetManager';
 import { menuLandscape } from './menuLandscape';
@@ -20,12 +21,17 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
   const scene = new THREE.Scene();
   scene.name = track.data.id;
   const { renderer } = display;
+  // 只有菜单预热传入 signal。比赛、赛道查看器和本地 APK 仍等待完整贴图。
+  const queue = signal && streamMenuAssets() ? new MenuTextures() : undefined;
   const [environment, mats, water, landscape] = await Promise.all([
-    setupEnvironment(scene, renderer, track, assets, quality, signal), createMaterials(assets, quality, track.data.environment.sea?.level),
+    setupEnvironment(scene, renderer, track, assets, quality, signal),
+    createMaterials(assets, quality, track.data.environment.sea?.level, queue),
     buildWater(scene, track.data, assets, quality),
     signal && menuLandscape(track.data, quality, signal),
   ]);
+  let disposed = false;
   function dispose() {
+    disposed = true;
     water?.dispose();
     environment.dispose();
     disposeScene(scene, Object.values(mats));
@@ -55,6 +61,7 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
       buildProps(track, heightAt, assets), placeScenery(track, heightAt, quality, assets, environment.canopy, landscape?.scenery),
     ]);
     scene.add(props, scenery);
+    if (queue && signal) void queue.load(mats, () => disposed || signal.aborted);
     function setQuality(next: Quality) {
       environment.setQuality(next);
       water?.setQuality(next);

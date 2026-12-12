@@ -37,6 +37,11 @@ export class MenuPreload<T extends { dispose(): void }> {
   }
 }
 
+// 规格未指定：触屏网页版优先下载两张菜单的首帧素材，本地 APK 不走网络调度。
+export function streamMenuAssets() {
+  return import.meta.env.MODE !== 'android' && matchMedia('(pointer: coarse)').matches;
+}
+
 export function menuIdle(work: () => void) {
   requestAnimationFrame(() => {
     if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(work, { timeout: 250 });

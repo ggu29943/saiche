@@ -1,7 +1,7 @@
 import type * as THREE from 'three';
 import { RaceRenderer, type PreparedMenuScene } from './render/renderer';
 import { CameraRig } from './render/cameraRig';
-import { menuIdle, MenuPreload } from './game/menuPreload';
+import { menuIdle, MenuPreload, streamMenuAssets } from './game/menuPreload';
 import { StartupProgress, type StartupStep } from './game/startupProgress';
 import { buildTrackScene } from './render/trackScene';
 import { TrackViewer } from './render/trackViewer';
@@ -390,7 +390,8 @@ export class App {
         this.preloadStartup('showroom', () => this.prepareRoom());
         this.audio.prepareMenuAudio();
         for (const track of ['coast', 'valley'] as const) menuTrack(track);
-        if (this.drive?.track.data.id === 'coast') this.preloadValley();
+        // 复用同一个预加载任务，山谷的下载无需等待海岸画面编译完成。
+        if (streamMenuAssets() || this.drive?.track.data.id === 'coast') this.preloadValley();
       }
       if (id === 'mainMenu') void this.prepareRoom().catch(this.preloadError);
     });
@@ -418,7 +419,7 @@ export class App {
       this.drive = new DriveScene(display, level, this.input, menuDrives[trackId].demo);
       if (trackId === 'coast') {
         this.startup.mark('backdrop');
-        menuIdle(() => {
+        if (!streamMenuAssets()) menuIdle(() => {
           if (this.menu?.id === 'title' && this.graphicsStatus.hidden) this.preloadValley();
         });
       }

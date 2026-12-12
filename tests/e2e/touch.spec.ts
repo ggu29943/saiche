@@ -476,3 +476,40 @@ test('uses a compact touch HUD and resizes the lap and speed panels in the layou
   await closeEditorAndResume();
   expect(await box(hud.locator('.hud-lap'))).toEqual({ left: 24, top: 14, width: 228, height: 52 });
 });
+
+test('touch menus show a preview before the first frame and keep driving while terrain downloads', async ({ page }) => {
+  let allowRoad!: () => void, allowGrass!: () => void;
+  const road = new Promise<void>(resolve => { allowRoad = resolve; });
+  const grass = new Promise<void>(resolve => { allowGrass = resolve; });
+  let grassRequested = false;
+  await page.route('**/track/asphalt_albedo.jpg', async route => {
+    await road;
+    await route.continue();
+  });
+  await page.route('**/track/grass_albedo.jpg', async route => {
+    grassRequested = true;
+    await grass;
+    await route.continue();
+  });
+  const shell = page.locator('.menu-shell');
+  try {
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(shell).toHaveCSS('background-image', /load-coast\.webp/);
+    allowRoad();
+    await passIntro(page);
+    for (const track of ['coast', 'valley']) {
+      if (track === 'valley') await page.locator('.title-start').tap();
+      await page.waitForFunction(id => {
+        const state = window.__apex.state();
+        return state.trackId === id && state.carModel === 'glb' && state.speedKmh > 20;
+      }, track, { timeout: 30000 });
+      await expect(page.locator('#game canvas')).toHaveAttribute('data-ready', 'true', { timeout: 30000 });
+      await expect(shell).toHaveCSS('background-image', 'none');
+      expect(grassRequested).toBe(true);
+    }
+  } finally {
+    allowRoad();
+    allowGrass();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});

@@ -4,13 +4,17 @@ import { smoothstep } from '@/math/scalar';
 import { QUALITY, type Quality } from '@/render/quality';
 import { nearestSample } from './terrain';
 import { bakeCanopyShadows, distantTrees, type TreePoint } from './forest';
+import { insideFootprints, propFootprints, type PropFootprint } from './propPlacement';
 import { assignTreeScales } from './treeScales';
 import type { Track } from './track';
 
 type Kind = 'trees' | 'rocks';
 export interface Candidate extends TreePoint { fromBarrier: number }
 
-function candidates(track: Track, heightAt: (x: number, z: number) => number, kind: Kind) {
+const propClearance = 5.5; // Metres on each side, including the largest tree crown.
+
+function candidates(track: Track, heightAt: (x: number, z: number) => number, kind: Kind,
+  footprints: readonly PropFootprint[]) {
   const { seed } = track.data.scenery;
   const cfg = track.data.scenery[kind];
   const baseDensity = kind === 'trees' ? { valley: .85, coast: .45 }[track.data.id] : cfg.density;
@@ -33,7 +37,7 @@ function candidates(track: Track, heightAt: (x: number, z: number) => number, ki
       const fromBarrier = distance - track.barrierOffset(index);
       if (fromBarrier < cfg.minFromBarrier || fromBarrier > cfg.maxFromBarrier) continue;
       const density = baseDensity * (1 - 0.6 * smoothstep(cfg.minFromBarrier, cfg.maxFromBarrier, fromBarrier));
-      if (r >= density) continue;
+      if (r >= density || insideFootprints(footprints, x, z, propClearance)) continue;
       const ground = heightAt(x, z);
       if (sea && ground < sea.level + 1) continue;
       const variant = hash2(Math.round(x * 10), Math.round(z * 10), seed);
@@ -46,10 +50,12 @@ function candidates(track: Track, heightAt: (x: number, z: number) => number, ki
 }
 
 export function planScenery(track: Track, heightAt: (x: number, z: number) => number, quality: Quality) {
-  const trees = candidates(track, heightAt, 'trees').slice(0, QUALITY[quality].maxTrees);
+  const footprints = propFootprints(track);
+  const trees = candidates(track, heightAt, 'trees', footprints).slice(0, QUALITY[quality].maxTrees);
+  const rocks = candidates(track, heightAt, 'rocks', footprints).slice(0, QUALITY[quality].maxRocks);
   const forest = distantTrees(track, heightAt, quality);
   const treesOnTerrain = [...trees, ...forest];
   assignTreeScales(treesOnTerrain, track.data.scenery.seed);
   bakeCanopyShadows(treesOnTerrain, track, heightAt);
-  return { trees, forest, rocks: candidates(track, heightAt, 'rocks').slice(0, QUALITY[quality].maxRocks) };
+  return { trees, forest, rocks };
 }

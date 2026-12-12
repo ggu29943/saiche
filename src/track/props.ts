@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AssetManager } from '@/assets/assetManager';
 import { lerp, pmod } from '@/math/scalar';
+import { propPose } from './propPlacement';
 import type { Track } from './track';
 
 function canvasMap(width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void) {
@@ -94,18 +95,8 @@ export async function buildProps(track: Track, heightAt: (x: number, z: number) 
   const group = new THREE.Group();
   group.name = 'track-props';
   const props = await Promise.all(track.data.props.map(async prop => {
-    let x: number, z: number, y: number, yaw: number;
-    const i = pmod(Math.round(('s' in prop ? prop.s : track.data.startS) / track.step), track.count);
-    if ('s' in prop) {
-      x = track.pos[i][0] + prop.d * track.left[i][0];
-      z = track.pos[i][2] + prop.d * track.left[i][2];
-      y = track.height(x, z) ?? heightAt(x, z);
-      yaw = Math.atan2(track.tan[i][0], track.tan[i][2]) + THREE.MathUtils.degToRad(prop.yawOffsetDeg);
-    } else {
-      ({ x, z } = prop);
-      y = heightAt(x, z);
-      yaw = THREE.MathUtils.degToRad(prop.yawDeg);
-    }
+    const { index, x, z, yaw } = propPose(track, prop);
+    const y = 's' in prop ? track.height(x, z) ?? heightAt(x, z) : heightAt(x, z);
     const model = await assets.loadScenery(prop.model);
     let object: THREE.Object3D;
     if (model) {
@@ -113,7 +104,7 @@ export async function buildProps(track: Track, heightAt: (x: number, z: number) 
       object = new THREE.Group().add(model);
     } else {
       switch (prop.model) {
-        case 'start_gantry': object = gantry(track.hw[i]); break;
+        case 'start_gantry': object = gantry(track.hw[index]); break;
         case 'lighthouse': object = lighthouse(); break;
         case 'grandstand': {
           const stand = new THREE.Mesh(new THREE.BoxGeometry(30, 8, 12),

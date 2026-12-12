@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
 import manifest from '../../public/assets/manifest.json';
 import { EMPTY_MANIFEST } from '@/assets/manifest';
 import { AssetManager } from '@/assets/assetManager';
 import { TRACKS } from '@/data';
+import { QUALITY } from '@/render/quality';
+import type { TreePoint } from '@/track/forest';
 import { buildProps } from '@/track/props';
+import { planScenery } from '@/track/sceneryPlan';
+import { buildTerrain } from '@/track/terrain';
 import { Track } from '@/track/track';
 
 beforeEach(() => {
@@ -65,6 +70,55 @@ test('both valley grandstands have their local -z edge facing the circuit', asyn
     }
     expect(edgeDistance(bounds.min.z)).toBeLessThan(edgeDistance(bounds.max.z));
   }
+});
+
+const qualities = ['low', 'medium', 'high'] as const;
+
+test.each(qualities)('valley %s keeps trees and rocks clear of both grandstands', async quality => {
+  const { track, stands } = await valleyProps();
+  const { heightAt } = buildTerrain(track, quality, { terrain: new THREE.MeshStandardMaterial() });
+  const { trees, forest, rocks } = planScenery(track, heightAt, quality);
+  const local = new THREE.Vector3();
+  for (const stand of stands) {
+    // Check against the actual rendered transform, independently of the scatterer's rotation math.
+    const intruders = [...trees, ...forest, ...rocks].filter(({ x, y, z }) => {
+      stand.worldToLocal(local.set(x, y, z));
+      return Math.abs(local.x) <= 14.90 + 5.5 && Math.abs(local.z) <= 5.85 + 5.5;
+    });
+    expect(intruders).toEqual([]);
+  }
+  expect(trees.length).toBeGreaterThan(0);
+  expect(rocks.length).toBeGreaterThan(0);
+  if (quality !== 'high') expect(trees).toHaveLength(QUALITY[quality].maxTrees);
+});
+
+test('a rotated stand excludes a rock near a padded corner before applying the rock cap', () => {
+  const flat = () => 0;
+  const rock = planScenery(new Track(TRACKS.valley), flat, 'low').rocks[0];
+  // The valley seed has no rocks at the two real stands. Place one stand at 45° around a known rock.
+  const offset = new THREE.Vector3(20, 0, 11).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4);
+  const track = new Track({ ...TRACKS.valley, props: [
+    { model: 'grandstand', x: rock.x - offset.x, z: rock.z - offset.z, yawDeg: 45 },
+  ] });
+  const { rocks } = planScenery(track, flat, 'low');
+  expect(rocks).not.toContainEqual(rock);
+  expect(rocks).toHaveLength(QUALITY.low.maxRocks);
+});
+
+// Ordered, unrounded [x, y, z, model, scale] tuples captured on release-1.1.7 at 30b0de4.
+const coastBefore = {
+  low: '320efb55b414419f0d12ddacbabf076c711c3a2b1169c64744889f969c0db427',
+  medium: '2e4b3cd319d5ceaab5cefb7049fe8400084979a0a1cf5f3d8567ba0b5c11d6dd',
+  high: '44135ac1d109e3a9b035f447fa83be050b9e82a559c5b0f92716fdf0ec52464f',
+};
+
+test.each(qualities)('coast %s preserves every tree and rock in order', quality => {
+  const track = new Track(TRACKS.coast);
+  const { heightAt } = buildTerrain(track, quality, { terrain: new THREE.MeshStandardMaterial() });
+  const { trees, forest, rocks } = planScenery(track, heightAt, quality);
+  const tuple = ({ x, y, z, model, scale }: TreePoint) => [x, y, z, model, scale];
+  const placements = { trees: trees.map(tuple), forest: forest.map(tuple), rocks: rocks.map(tuple) };
+  expect(createHash('sha256').update(JSON.stringify(placements)).digest('hex')).toBe(coastBefore[quality]);
 });
 
 test('the shipped Meshopt grandstand fits its footprint and budgets and is shared by both placements', async () => {

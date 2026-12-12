@@ -64,7 +64,7 @@
 .boot-intro[data-state="ready"] { cursor: pointer; }
 .boot-intro[data-state="reveal"] { --intro-r: 75vmax; transition: --intro-r 900ms cubic-bezier(.65, 0, .35, 1); }
 .boot-intro.fade-only[data-state="reveal"] { opacity: 0; transition: opacity 900ms cubic-bezier(.65, 0, .35, 1); }
-.hero-lockup.intro-lockup { transition: transform 900ms cubic-bezier(.65, 0, .35, 1); }
+.title-screen[data-intro="reveal"] .hero-lockup.intro-lockup { transition: transform 900ms cubic-bezier(.65, 0, .35, 1); }
 .title-screen[data-intro] .hero-lockup {
   transform: translate(var(--intro-x, 0px), var(--intro-y, 0px)) scale(1.12);
 }
@@ -238,7 +238,7 @@
   .menu-scrim::after, .switch-track, .switch-thumb { transition: none; }
   /* 开场只保留淡入淡出：游戏名直接跳到原位，黑底直接淡出。 */
   .title-screen[data-intro="loading"] .hero-title { animation: screenFadeIn 200ms both; }
-  .hero-lockup.intro-lockup, .intro-bar, .intro-bar > i { transition: none; }
+  .title-screen[data-intro="reveal"] .hero-lockup.intro-lockup, .intro-bar, .intro-bar > i { transition: none; }
   .title-screen[data-intro] .intro-text { clip-path: none; letter-spacing: .2em; margin-right: -.2em; animation: none; transition: opacity 200ms; }
   .boot-intro[data-state="reveal"] { --intro-r: 0px; opacity: 0; transition: opacity 200ms; }
   .title-screen[data-intro="reveal"] :is(.hero-lockup > .stripe-group, .hero-name-en, .hero-prompt, .title-version, .title-details) {

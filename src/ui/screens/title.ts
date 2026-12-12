@@ -65,7 +65,10 @@ export class Title implements Screen {
     if (this.introPending) this.mountIntro(root, lockup);
     root.append(this.element);
     if (this.intro) {
-      this.placeFrame = requestAnimationFrame(this.placeIntro);
+      // 网页字体加载前后游戏名宽度不同，等字体就绪再量，否则居中位置会偏。
+      void document.fonts.ready.then(() => {
+        if (this.intro) this.placeFrame = requestAnimationFrame(this.placeIntro);
+      });
       window.addEventListener('resize', this.placeIntro);
     }
     this.element.addEventListener('click', this.begin);

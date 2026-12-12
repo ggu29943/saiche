@@ -38,4 +38,4 @@
 .result-actions { display: flex; justify-content: flex-end; gap: 18px; }
 .result-choice { width: 176px; min-width: 0; height: 46px; font-size: 17px; }
 .result-choice > .unskew { display: block; text-align: center; }
-.result-choice:is(.is-focused, :focus-visible) { transform: skewX(var(--skew)); }
+.result-choice:is(.is-focused, :focus-visible):not([data-nav="touch"] *) { transform: skewX(var(--skew)); }

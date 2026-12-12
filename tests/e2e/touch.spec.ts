@@ -96,6 +96,23 @@ test('claims touchstart on both pedals and the uncovered track during driving', 
   expect(await events.jsonValue()).toEqual([['throttle', true], ['brake', true], ['CANVAS', true]]);
 });
 
+test('hides the keyboard selection highlight after touch taps and restores it for keys', async ({ page }) => {
+  await page.goto('/?q=low');
+  await passIntro(page);
+  await page.getByRole('button', { name: '轻触开始' }).tap();
+  const settings = page.getByRole('button', { name: /设置/ });
+  await settings.tap();
+  await expect(page.locator('.settings-panel')).toBeVisible();
+  await page.locator('.dialog-back').first().tap();
+  await expect(settings).toHaveClass(/is-focused/);
+  // 触屏点过「设置」再返回：按钮不保持高亮。
+  expect(await settings.evaluate(el => getComputedStyle(el).backgroundImage)).toBe('none');
+  await page.keyboard.press('ArrowUp');
+  const drive = page.getByRole('button', { name: /开始驾驶/ });
+  await expect(drive).toBeFocused();
+  expect(await drive.evaluate(el => getComputedStyle(el).backgroundImage)).toContain('gradient');
+});
+
 test('releases a held pedal when the last finger lifts but the pointerup was lost', async ({ page }) => {
   await page.goto('/?view=drive&track=coast&car=coupe&q=low');
   await expect(page.locator('#game canvas')).toHaveAttribute('data-ready', 'true', { timeout: 30000 });

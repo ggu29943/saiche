@@ -97,7 +97,14 @@ export class Menu {
       settings: settingsScreen,
       help: this.help,
     };
+    // 触屏操作时不显示键盘/手柄的「当前选中」高亮，否则点过的按钮看起来像按下去弹不回来；
+    // 一用键盘或手柄（MenuNav 只接收这两种输入）就恢复高亮。
+    root.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'touch') root.dataset.nav = 'touch';
+      else delete root.dataset.nav;
+    }, { capture: true });
     this.nav = new MenuNav(action => {
+      delete root.dataset.nav;
       if (this.touchEditor.isOpen) {
         if (action === 'back') this.touchEditor.finish();
         return;

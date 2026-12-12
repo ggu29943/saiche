@@ -58,15 +58,24 @@
 .boot-intro {
   position: absolute; inset: 0; background: #000; cursor: progress;
   --intro-r: 0px;
-  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent var(--intro-r), #000 calc(var(--intro-r) + 2px));
-  mask-image: radial-gradient(circle at 50% 50%, transparent var(--intro-r), #000 calc(var(--intro-r) + 2px));
+  /* 软边：半径 60% 以内全透，往外渐变到全黑。 */
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent calc(var(--intro-r) * .6), #000 var(--intro-r));
+  mask-image: radial-gradient(circle at 50% 50%, transparent calc(var(--intro-r) * .6), #000 var(--intro-r));
+}
+/* 对焦：圆洞里的画面先糊，随圆洞扩开逐渐清晰，与圆洞同时结束。只在扩开时才生效，加载期间不占显卡。 */
+.intro-focus { position: absolute; inset: 0; display: none; pointer-events: none; }
+.intro-focus[data-state="reveal"] { display: block; animation: introFocus 1500ms cubic-bezier(.3, .3, .45, 1) both; }
+@keyframes introFocus {
+  from { -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+  to { -webkit-backdrop-filter: blur(0px); backdrop-filter: blur(0px); }
 }
 .boot-intro[data-state="ready"] { cursor: pointer; }
-/* 圆洞终点半径刚好盖到屏幕四角（title.ts 写入 --intro-end），与游戏名同时到位；
+/* 圆洞终点半径让软边的全透部分刚好盖到屏幕四角（title.ts 写入 --intro-end）；
    面积随半径平方增长，用温和的先快后慢曲线，避免前半段憋着、后半段猛扩。 */
 .boot-intro[data-state="reveal"] { --intro-r: var(--intro-end, 75vmax); transition: --intro-r 1500ms cubic-bezier(.3, .3, .45, 1); }
 .boot-intro.fade-only[data-state="reveal"] { opacity: 0; transition: opacity 1500ms cubic-bezier(.65, 0, .35, 1); }
-.title-screen[data-intro="reveal"] .hero-lockup.intro-lockup { transition: transform 1500ms cubic-bezier(.65, 0, .35, 1); }
+/* 游戏名与圆洞同时起步，晚 0.3 秒落位。 */
+.title-screen[data-intro="reveal"] .hero-lockup.intro-lockup { transition: transform 1800ms cubic-bezier(.65, 0, .35, 1); }
 .title-screen[data-intro] .hero-lockup {
   transform: translate(var(--intro-x, 0px), var(--intro-y, 0px)) scale(1.12);
 }
@@ -74,17 +83,17 @@
 .title-screen[data-intro="reveal"] .hero-lockup { transform: none; }
 .title-screen[data-intro="loading"] .hero-title { animation: introRise 1000ms var(--ease) both; }
 @keyframes introRise { from { opacity: 0; filter: blur(10px); } to { opacity: 1; filter: none; } }
-/* 开场期间标题页其余元素透明；归位最后约 500 ms 依次淡入。 */
+/* 开场期间标题页其余元素透明；游戏名落位前约 550 ms 起依次淡入。 */
 .title-screen :is(.hero-lockup > .stripe-group, .hero-name-en, .hero-prompt, .title-version, .title-details) {
   transition: opacity 450ms var(--ease);
 }
 .title-screen[data-intro] :is(.hero-lockup > .stripe-group, .hero-name-en, .hero-prompt, .title-version, .title-details) { opacity: 0; }
 .title-screen[data-intro="reveal"] :is(.hero-lockup > .stripe-group, .hero-name-en, .hero-prompt, .title-version, .title-details) { opacity: 1; }
-.title-screen[data-intro="reveal"] .hero-lockup > .stripe-group { transition-delay: 1000ms; }
-.title-screen[data-intro="reveal"] .hero-name-en { transition-delay: 1080ms; }
-.title-screen[data-intro="reveal"] .hero-prompt { transition-delay: 1160ms; }
-.title-screen[data-intro="reveal"] .title-version { transition-delay: 1240ms; }
-.title-screen[data-intro="reveal"] .title-details { transition-delay: 1320ms; }
+.title-screen[data-intro="reveal"] .hero-lockup > .stripe-group { transition-delay: 1250ms; }
+.title-screen[data-intro="reveal"] .hero-name-en { transition-delay: 1330ms; }
+.title-screen[data-intro="reveal"] .hero-prompt { transition-delay: 1410ms; }
+.title-screen[data-intro="reveal"] .title-version { transition-delay: 1490ms; }
+.title-screen[data-intro="reveal"] .title-details { transition-delay: 1570ms; }
 .intro-prompt {
   position: absolute; left: 0; right: 0; top: var(--intro-prompt-top, 70%); height: 24px;
   display: grid; place-items: center; pointer-events: none;
@@ -243,6 +252,7 @@
   .title-screen[data-intro="reveal"] .hero-lockup.intro-lockup, .intro-bar, .intro-bar > i { transition: none; }
   .title-screen[data-intro] .intro-text { clip-path: none; letter-spacing: .2em; margin-right: -.2em; animation: none; transition: opacity 200ms; }
   .boot-intro[data-state="reveal"] { --intro-r: 0px; opacity: 0; transition: opacity 200ms; }
+  .intro-focus[data-state="reveal"] { display: none; }
   .title-screen[data-intro="reveal"] :is(.hero-lockup > .stripe-group, .hero-name-en, .hero-prompt, .title-version, .title-details) {
     transition: opacity 200ms; transition-delay: 0ms;
   }

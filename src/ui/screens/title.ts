@@ -17,13 +17,15 @@ const INTRO_CENTER_Y = .44;
 const PROMPT_GAP = .14;
 // 提示文字展开到可读后才接受点按（条收拢 500 ms 延迟 + 250 ms 错开）。
 const ARM_DELAY_MS = 1000;
-const REVEAL_MS = 1500;
+// 游戏名归位 1800 ms，圆洞和对焦 1500 ms，同时起步。
+const REVEAL_MS = 1800;
 const REDUCED_REVEAL_MS = 220;
 
 export class Title implements Screen {
   readonly id = 'title';
   private element?: HTMLElement;
   private overlay?: HTMLElement;
+  private focus?: HTMLElement;
   private leaving = false;
   private introPending = true;
   private intro?: IntroState;
@@ -85,7 +87,8 @@ export class Title implements Screen {
     this.overlay = h('div', { class: 'boot-intro', 'aria-hidden': 'true' });
     // 宽屏时舞台两侧露出的黑底也要能点。
     this.overlay.addEventListener('click', this.begin);
-    root.append(this.overlay);
+    this.focus = h('div', { class: 'intro-focus', 'aria-hidden': 'true' });
+    root.append(this.focus, this.overlay);
     this.element!.append(h('div', { class: 'intro-prompt' }, [
       this.progress,
       h('span', { class: 'intro-text' }, [
@@ -126,6 +129,7 @@ export class Title implements Screen {
     this.intro = state;
     this.element!.dataset.intro = state;
     this.overlay!.dataset.state = state;
+    this.focus!.dataset.state = state;
   }
 
   private later(callback: () => void, ms: number) {
@@ -148,8 +152,8 @@ export class Title implements Screen {
   };
 
   private reveal() {
-    // 圆洞终点半径 = 屏幕对角线的一半，刚好在游戏名落位时盖满四角。
-    this.overlay!.style.setProperty('--intro-end', `${Math.ceil(Math.hypot(innerWidth, innerHeight) / 2) + 2}px`);
+    // 软边从 60% 半径开始变黑，所以终点半径 = 对角线一半 ÷ 0.6，圆洞结束时四角刚好全透。
+    this.overlay!.style.setProperty('--intro-end', `${Math.ceil(Math.hypot(innerWidth, innerHeight) / 2 / .6) + 2}px`);
     this.setIntro('reveal');
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!reduced && typeof CSS.registerProperty !== 'function') this.overlay!.classList.add('fade-only');
@@ -158,6 +162,8 @@ export class Title implements Screen {
       this.element?.parentElement?.classList.remove('intro-layer');
       this.overlay?.remove();
       this.overlay = undefined;
+      this.focus?.remove();
+      this.focus = undefined;
       this.intro = undefined;
       if (this.element) delete this.element.dataset.intro;
       this.element?.querySelector('.intro-prompt')?.remove();
@@ -200,5 +206,7 @@ export class Title implements Screen {
     this.element = undefined;
     this.overlay?.remove();
     this.overlay = undefined;
+    this.focus?.remove();
+    this.focus = undefined;
   }
 }

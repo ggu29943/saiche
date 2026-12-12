@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { passIntro } from './intro';
 
 const defaultControls = {
   throttle: [700, 178, 100, 166],
@@ -79,12 +80,12 @@ test('uses the landscape menus, holds the accelerator and pauses in portrait', a
     localStorage.setItem('apex.touchLayout.v1', JSON.stringify({ version: 1, steerMode: 'bar' }));
   });
   await page.goto('/?q=low');
+  await passIntro(page);
   const landscape = page.viewportSize()!;
   expect(landscape).toEqual(ipad ? { width: 1180, height: 820 } : { width: 863, height: 360 });
 
   const start = page.getByRole('button', { name: '轻触开始' });
-  // 后台预载完成前按钮显示加载进度
-  await expect(start).toBeVisible({ timeout: 60000 });
+  await expect(start).toBeVisible();
   await fits(page, '.hero-lockup, .hero-prompt, .title-version, .title-details');
   await start.tap();
 

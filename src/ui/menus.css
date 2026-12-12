@@ -52,15 +52,72 @@
 .title-start:focus-visible, .title-start:hover { outline: 1px solid var(--accent); outline-offset: 3px; }
 @keyframes promptBreath { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
 .prompt-en { font: 700 13px/1 var(--font); letter-spacing: .2em; color: var(--text-dim); }
-/* 启动加载：在「开始」按钮里显示真实进度，就绪后换回提示。 */
-.title-loading-label { display: none; }
-.title-progress { display: none; position: relative; height: 3px; margin-top: 9px; background: rgba(255, 255, 255, .14); }
-.title-progress > i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent); transition: width .35s var(--ease); }
-#ui .title-start.is-loading { cursor: progress; }
-#ui .title-start.is-loading :is(.title-key-label, .title-touch-label) { display: none; }
-#ui .title-start.is-loading .title-loading-label { display: inline-block; }
-#ui .title-start.is-loading .title-progress { display: block; }
-#ui .title-start.is-loading > .unskew { animation: none; }
+/* 启动开场（只在启动时演一次）：见 title.ts。 */
+.menu-layer.intro-layer { animation: none; }
+@property --intro-r { syntax: '<length>'; inherits: false; initial-value: 0px; }
+.boot-intro {
+  position: absolute; inset: 0; background: #000; cursor: progress;
+  --intro-r: 0px;
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent var(--intro-r), #000 calc(var(--intro-r) + 2px));
+  mask-image: radial-gradient(circle at 50% 50%, transparent var(--intro-r), #000 calc(var(--intro-r) + 2px));
+}
+.boot-intro[data-state="ready"] { cursor: pointer; }
+.boot-intro[data-state="reveal"] { --intro-r: 75vmax; transition: --intro-r 900ms cubic-bezier(.65, 0, .35, 1); }
+.boot-intro.fade-only[data-state="reveal"] { opacity: 0; transition: opacity 900ms cubic-bezier(.65, 0, .35, 1); }
+.hero-lockup.intro-lockup { transition: transform 900ms cubic-bezier(.65, 0, .35, 1); }
+.title-screen[data-intro] .hero-lockup {
+  transform: translate(var(--intro-x, 0px), var(--intro-y, 0px)) scale(1.12);
+}
+.title-screen[data-intro]:not([data-placed]) .hero-lockup { visibility: hidden; }
+.title-screen[data-intro="reveal"] .hero-lockup { transform: none; }
+.title-screen[data-intro="loading"] .hero-title { animation: introRise 600ms var(--ease) both; }
+@keyframes introRise { from { opacity: 0; filter: blur(10px); } to { opacity: 1; filter: none; } }
+/* 开场期间标题页其余元素透明；归位最后 300 ms 依次淡入。 */
+.title-screen :is(.hero-lockup > .stripe-group, .hero-name-en, .hero-prompt, .title-version, .title-details) {
+  transition: opacity 300ms var(--ease);
+}
+.title-screen[data-intro] :is(.hero-lockup > .stripe-group, .hero-name-en, .hero-prompt, .title-version, .title-details) { opacity: 0; }
+.title-screen[data-intro="reveal"] :is(.hero-lockup > .stripe-group, .hero-name-en, .hero-prompt, .title-version, .title-details) { opacity: 1; }
+.title-screen[data-intro="reveal"] .hero-lockup > .stripe-group { transition-delay: 600ms; }
+.title-screen[data-intro="reveal"] .hero-name-en { transition-delay: 660ms; }
+.title-screen[data-intro="reveal"] .hero-prompt { transition-delay: 720ms; }
+.title-screen[data-intro="reveal"] .title-version { transition-delay: 780ms; }
+.title-screen[data-intro="reveal"] .title-details { transition-delay: 840ms; }
+.intro-prompt {
+  position: absolute; left: 0; right: 0; top: var(--intro-prompt-top, 70%); height: 24px;
+  display: grid; place-items: center; pointer-events: none;
+}
+.intro-prompt > * { grid-area: 1 / 1; }
+.intro-bar {
+  position: relative; width: 320px; height: 3px; overflow: hidden;
+  background: rgba(255, 255, 255, .14); transition: transform 320ms cubic-bezier(.55, 0, .45, 1) 350ms;
+}
+.intro-bar > i {
+  position: absolute; inset: 0; background: var(--accent);
+  transform: scaleX(0); transform-origin: left center; transition: transform 350ms var(--ease);
+}
+.intro-text {
+  color: #fff; font: 700 20px/1.2 var(--font); letter-spacing: .6em; margin-right: -.6em; white-space: nowrap;
+  opacity: 0; clip-path: inset(0 50%);
+  transition: opacity 520ms cubic-bezier(.2, .8, .2, 1) 470ms, clip-path 520ms cubic-bezier(.2, .8, .2, 1) 470ms,
+    letter-spacing 520ms cubic-bezier(.2, .8, .2, 1) 470ms, margin-right 520ms cubic-bezier(.2, .8, .2, 1) 470ms;
+}
+.intro-touch-label { display: none; }
+#ui[data-touch] .intro-key-label { display: none; }
+#ui[data-touch] .intro-touch-label { display: inline; }
+@media (orientation: landscape) and (max-height: 650px) {
+  #ui[data-touch] .intro-bar { width: 200px; }
+  #ui[data-touch] .intro-text { font-size: 16px; }
+}
+.title-screen[data-intro="ready"] .intro-bar { transform: scaleX(0); }
+.title-screen[data-intro="ready"] .intro-text {
+  opacity: 1; clip-path: inset(0 -1em); letter-spacing: .2em; margin-right: -.2em;
+  animation: promptBreath 1.6s ease-in-out 1.4s infinite;
+}
+.title-screen[data-intro="reveal"] .intro-bar { opacity: 0; transform: scaleX(0); }
+.title-screen[data-intro="reveal"] .intro-text {
+  opacity: 0; clip-path: inset(0 -1em); letter-spacing: .2em; margin-right: -.2em; transition: opacity 150ms ease-out;
+}
 .title-version { position: absolute; left: 96px; bottom: 49px; color: var(--text-faint); font: 600 12px/1 var(--font); }
 .title-details {
   position: absolute; right: 65px; bottom: 49px; display: grid; gap: 9px;
@@ -179,6 +236,14 @@
 @media (prefers-reduced-motion: reduce) {
   .title-start > .unskew, .main-menu-button::after { animation: none !important; }
   .menu-scrim::after, .switch-track, .switch-thumb { transition: none; }
+  /* 开场只保留淡入淡出：游戏名直接跳到原位，黑底直接淡出。 */
+  .title-screen[data-intro="loading"] .hero-title { animation: screenFadeIn 200ms both; }
+  .hero-lockup.intro-lockup, .intro-bar, .intro-bar > i { transition: none; }
+  .title-screen[data-intro] .intro-text { clip-path: none; letter-spacing: .2em; margin-right: -.2em; animation: none; transition: opacity 200ms; }
+  .boot-intro[data-state="reveal"] { --intro-r: 0px; opacity: 0; transition: opacity 200ms; }
+  .title-screen[data-intro="reveal"] :is(.hero-lockup > .stripe-group, .hero-name-en, .hero-prompt, .title-version, .title-details) {
+    transition: opacity 200ms; transition-delay: 0ms;
+  }
 }
 
 /* 新版本提示：只在标题页和主菜单显示，位于右上角。 */

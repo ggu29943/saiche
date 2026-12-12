@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
+import { passIntro } from './intro';
 
 async function selectCircuit(page: Page) {
   await page.goto('/');
+  await passIntro(page);
   await page.waitForFunction(() => window.__apex?.state().screen === 'title');
-  // 标题页先完成后台预载，计时只从确认赛道开始
-  await expect(page.locator('.title-start')).not.toHaveClass(/is-loading/, { timeout: 60000 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: '开始驾驶', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');

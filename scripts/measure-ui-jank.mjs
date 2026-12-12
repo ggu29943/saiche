@@ -45,8 +45,11 @@ async function measure() {
     });
     await page.goto('http://localhost:4173/?q=medium');
     await page.waitForFunction(() => window.__apex?.state().screen === 'title');
-    // 标题页等后台预载完成（「轻触开始」出现）后再开始测
-    await page.waitForFunction(() => !document.querySelector('.title-start.is-loading'), undefined, { timeout: 60000 });
+    // 先过启动开场：等提示出现后按键，黑底扩开结束后再开始测
+    await page.waitForSelector('.boot-intro[data-state="ready"]', { timeout: 60000 });
+    await page.waitForTimeout(700);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.boot-intro', { state: 'detached' });
     await page.waitForTimeout(1000);
     const outcomes = [], windows = [];
     for (const [, key, wait, screen, car, backdrop] of actions) {

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { passIntro } from './intro';
 
 test('drives both circuits from the title without browser errors', async ({ page }, info) => {
   const errors: string[] = [];
@@ -12,6 +13,7 @@ test('drives both circuits from the title without browser errors', async ({ page
   });
 
   await page.goto('/');
+  await passIntro(page);
   const screen = (id: string) => page.waitForFunction(id => window.__apex?.state().screen === id, id, { polling: 50 });
   await screen('title');
   expect(await page.evaluate(() => window.__apex.state().screen)).toBe('title');

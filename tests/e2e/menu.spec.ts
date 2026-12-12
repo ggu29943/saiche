@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { passIntro } from './intro';
 
 async function screen(page: Page, name: string) {
   await page.waitForFunction(name => window.__apex?.state().screen === name, name, { polling: 30 });
@@ -23,6 +24,7 @@ test('drives both backgrounds and saves keyboard settings across reloads', async
   const errors = browserErrors(page);
 
   await page.goto('/');
+  await passIntro(page);
   await screen(page, 'title');
   await movingBackdrop(page, 'coast');
   await page.keyboard.press('Enter');
@@ -77,6 +79,7 @@ test('drives both backgrounds and saves keyboard settings across reloads', async
   await screen(page, 'mainMenu');
 
   await page.reload();
+  await passIntro(page);
   await screen(page, 'title');
   await page.keyboard.press('Enter');
   await screen(page, 'mainMenu');
@@ -110,6 +113,7 @@ test('the full three-second start holds first gear and position', async ({ page 
 test('drives the full keyboard menu flow on coast and returns from results', async ({ page }) => {
   const errors = browserErrors(page);
   await page.goto('/');
+  await passIntro(page);
   await screen(page, 'title');
   await page.keyboard.press('Enter');
   await screen(page, 'mainMenu');
@@ -218,6 +222,7 @@ test('rebuilds the race after WebGL restoration and keeps the current session pa
     };
   });
   await page.goto('/?q=low');
+  await passIntro(page);
   await screen(page, 'title');
   await page.keyboard.press('Enter');
   await screen(page, 'mainMenu');
@@ -271,6 +276,7 @@ test('rebuilds the race after WebGL restoration and keeps the current session pa
 
 test('a failed transition releases the menu queue and the next action works', async ({ page }) => {
   await page.goto('/?q=low');
+  await passIntro(page);
   await screen(page, 'title');
   await page.keyboard.press('Enter');
   await screen(page, 'mainMenu');
@@ -296,6 +302,7 @@ test('a failed transition releases the menu queue and the next action works', as
 test('car select keeps the main menu backdrop and the showroom for instant returns', async ({ page }) => {
   const errors = browserErrors(page);
   await page.goto('/?q=low');
+  await passIntro(page);
   await screen(page, 'title');
   await page.keyboard.press('Enter');
   await screen(page, 'mainMenu');
@@ -333,6 +340,7 @@ test('car select keeps the main menu backdrop and the showroom for instant retur
 test('switching between title and main menu reuses both backdrops', async ({ page }) => {
   const errors = browserErrors(page);
   await page.goto('/?q=low');
+  await passIntro(page);
   await screen(page, 'title');
   await movingBackdrop(page, 'coast');
   await page.keyboard.press('Enter');

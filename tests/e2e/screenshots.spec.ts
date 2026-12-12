@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { passIntro } from './intro';
 
 test('captures the release screens for this device', async ({ page }, info) => {
   const errors: string[] = [];
@@ -45,6 +46,7 @@ test('captures the release screens for this device', async ({ page }, info) => {
     return;
   }
 
+  await passIntro(page);
   await page.waitForFunction(() => window.__apex.state().trackId === 'coast');
   await capture('title');
   await page.keyboard.press('Enter');

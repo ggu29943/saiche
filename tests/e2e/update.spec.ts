@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { passIntro } from './intro';
 
 const current = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
 const [major, minor, patch] = current.split('.').map(Number);
@@ -30,6 +31,7 @@ async function openSettings(page: Page) {
 test('the web build never checks for updates', async ({ page }) => {
   const requests = await mockRelease(page, () => ({ status: 200, version: '9.9.9' }));
   await page.goto('/?q=low');
+  await passIntro(page);
   await page.getByRole('button', { name: '轻触开始' }).tap();
   await page.waitForTimeout(4000);
   expect(requests()).toBe(0);
@@ -43,6 +45,7 @@ test('announces a newer APK, remembers a dismissal and checks again on demand', 
   const requests = await mockRelease(page, () => reply);
   const notice = page.locator('.update-notice');
   await page.goto('/?q=low&updatecheck');
+  await passIntro(page);
 
   await expect(notice).toBeVisible({ timeout: 10000 });
   await expect(notice).toContainText('检测到新版本 v9.9');

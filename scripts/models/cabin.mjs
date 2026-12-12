@@ -2,6 +2,10 @@ import * as T from 'three';
 import { v3, mix, clamp, profile, smooth, steps, patch, bead, oval, mesh } from './geometry.mjs';
 
 const rearGlassSlope = Math.tan(Math.PI / 6); // 30° from vertical on the hatch
+const screenSill = .060;
+const hatchGlassTop = .91;
+const hatchHeaderStart = .92;
+const hatchHeaderDepth = .060;
 
 export function cabinFrame(car, f) {
   const [, backRoof, frontRoof] = f.cabin;
@@ -25,37 +29,64 @@ export function cabinFrame(car, f) {
     const seal = (f.waistY - bottom) / (roofRailHeight(t) - bottom);
     return h < .065 ? seal*h/.065 : mix(seal,1,(h-.065)/.935);
   };
-  // 规格未指定：雨燕风挡上部 14% 绕一段二次贝塞尔曲线过渡到车顶。
-  // The original screen/roof intersection is the control point; the glass
-  // reaches the horizontal roof tangent 60 mm aft of that intersection.
-  const headerDepth = hatch ? .060 : 0;
-  const headerProgress = s => hatch ? clamp((s - .86) / .14) : 0;
-  const headerRise = q => .14 * q * (1-q);
-  // A wider belt and a narrower roof create tumblehome. Windscreen corners
-  // recede relative to its centre and all four panes curve in two directions.
-  const rail = (t,h,sign) => {
+  // The original cowl was formed against a 1.32 m A-pillar rail and an
+  // 80 mm crown. The bonnet uses this same lower edge across its full width.
+  const lowerCornerY = hatch ? f.belt(1,1).y : 0;
+  function hatchFront(u,h) {
+    const foot = f.belt(u,1), crown = 1-u*u;
+    const sealFraction = (f.waistY-lowerCornerY) / (1.32-lowerCornerY);
+    const s = sealFraction * Math.min(h,screenSill) / .065;
+    const bow = .012*Math.sin(Math.PI*s);
+    const railX = roofHalfWidth(1)*u, apexZ = frontRoof + .07*crown;
+    const sill = v3(mix(foot.x,railX,s) + u*bow,
+      mix(foot.y,1.32 + .080*crown,s) + bow*crown, mix(foot.z,apexZ,s));
+    if (h <= screenSill) return sill;
+
+    const apex = v3(railX,roofRailHeight(1) + f.roofCrown*crown,apexZ);
+    // 规格未指定：漆面从理论交线下方 12 mm（两角）至 26 mm（中线）开始包边。
+    const drop = .012 + .014*crown;
+    const lip = sill.clone().lerp(apex,1-drop/(apex.y-sill.y));
+    if (h <= hatchHeaderStart) {
+      return sill.lerp(lip,(h-screenSill)/(hatchHeaderStart-screenSill));
+    }
+    // Only the painted return follows this quadratic. Its lower tangent is
+    // the straight glass/seal line; its upper tangent points back along the roof.
+    const q = (h-hatchHeaderStart)/(1-hatchHeaderStart);
+    const back = apex.clone();
+    back.z -= hatchHeaderDepth*q;
+    return lip.lerp(apex,q).lerp(back,q);
+  }
+  // The narrower roof pulls the top of the side glazing inwards.
+  const sideRail = (t,h,sign) => {
     const foot = f.belt(sign,t);
     const topZ = mix(rearRoofZ(sign),frontRoof,t);
     const roofX = sign * roofHalfWidth(t);
     const roofY = roofRailHeight(t);
-    const linear = sideHeightFraction(t,h), q = headerProgress(linear);
-    const s = linear + t*headerRise(q);
+    const linear = sideHeightFraction(t,h), q = hatch ? clamp((linear - .86)/.14) : 0;
+    const s = linear + t*(.14*q*(1-q));
     return v3(mix(foot.x,roofX,s) + sign*.012*Math.sin(Math.PI*s),
-      mix(foot.y,roofY,s), mix(foot.z,topZ,s) - headerDepth*t*q*q);
+      mix(foot.y,roofY,s), mix(foot.z,topZ,s) - hatchHeaderDepth*t*q*q);
+  };
+  const rail = (t,h,sign) => {
+    const p = sideRail(t,h,sign);
+    if (hatch && t > .949) {
+      // Close the painted A pillar on the exact edge shared with the glass/header.
+      p.addScaledVector(hatchFront(sign,h).sub(sideRail(1,h,sign)), smooth((t-.949)/.051));
+    }
+    return p;
   };
   const panePoint = (front,u,h) => {
+    if (hatch && front) return hatchFront(u,h);
     const end = front ? 1 : 0;
     const foot = f.belt(u,end);
     const corner = rail(end,1,1);
     const crown = 1-u*u;
     const edgeHeight = sideHeightFraction(end,h);
-    const linear = !front && (hatch || car.id === 'rally') ? mix(h,edgeHeight,u*u) : edgeHeight;
-    const q = front ? headerProgress(linear) : 0;
-    const s = linear + headerRise(q);
+    const s = !front && (hatch || car.id === 'rally') ? mix(h,edgeHeight,u*u) : edgeHeight;
     const bow = .012*Math.sin(Math.PI*s);
     const y = mix(foot.y,corner.y + f.roofCrown*crown,s) + bow*crown;
     const z = !front && hatch ? foot.z + (y - foot.y)*rearGlassSlope
-      : mix(foot.z,front ? corner.z + headerDepth + .07*crown : rearRoofZ(u),s) - headerDepth*q*q;
+      : mix(foot.z,front ? corner.z + .07*crown : rearRoofZ(u),s);
     return v3(mix(foot.x,corner.x*u,s) + u*bow, y, z);
   };
   return { rail, panePoint, roofRailHeight, roofHalfWidth };
@@ -69,6 +100,8 @@ export function buildCabin(body, car, f, m) {
   const rearAperture = rearMetal - .015;
   const { rail, panePoint, roofRailHeight, roofHalfWidth } = f.frame;
   const range = (a,b,n)=>steps(n).map(t=>mix(a,b,t));
+  const returnRows = range(hatchHeaderStart,1,16);
+  const frontMetal = .936, frontClear = .915;
   const tile = (name, material, at, outward, left, right, low, high, nx = 12, ny = 6) =>
     patch(body, name, material, range(left,right,nx), range(low,high,ny), at, outward);
   for (const sign of [-1,1]) {
@@ -82,7 +115,11 @@ export function buildCabin(body, car, f, m) {
     const sidePane = (name, material, u0,u1,h0,h1) => tile(name,material,at,normal,u0,u1,h0,h1);
     sidePane('side_window_sill',m.paint,0,1,0,.054);
     sidePane('side_window_seal',m.rubber,0,1,.054,.065);
-    sidePane('upper_roof_rail',m.paint,0,1,.9,1);
+    if (hatch) {
+      patch(body,'upper_roof_rail',m.paint,range(0,1,12),[.9,hatchGlassTop,...returnRows],at,normal);
+    } else {
+      sidePane('upper_roof_rail',m.paint,0,1,.9,1);
+    }
     sidePane('roof_seal',m.rubber,0,1,.86,.9);
     sidePane('C_pillar',m.paint,0,pillarEnd,.065,.86);
     sidePane('C_pillar_gasket',m.rubber,pillarEnd,pillarEnd+sideSeal,.065,.86);
@@ -128,13 +165,12 @@ export function buildCabin(body, car, f, m) {
   for (const front of [false,true]) {
     const at = (u,v)=>panePoint(front,u,v);
     const normal = v3(0,.6,front?1:-1);
-    const metal = front ? .936 : rearMetal, clear = front ? .915 : rearAperture;
-    const bottom = !front && hatch ? .018 : .060, top = hatch ? (front ? .982 : .985) : .948;
-    // Both edges of the curved A-pillar must follow the glass and side rail.
-    // A single chord across the rounded header would leave the sky visible between them.
+    const metal = front ? frontMetal : rearMetal, clear = front ? frontClear : rearAperture;
+    const bottom = !front && hatch ? .018 : screenSill, top = hatch ? (front ? hatchGlassTop : .985) : .948;
+    const headerEnd = hatch && front ? hatchHeaderStart : 1;
+    // Match the jambs to the glass, upper seal and adjacent side rail.
     const jambRows = hatch && front ? [...new Set([
-      ...range(0,bottom,6), ...range(bottom,top,20), ...range(top,1,6),
-      ...range(.86,.9,6), ...range(.9,1,6),
+      ...range(0,bottom,6), ...range(bottom,top,20), ...range(top,headerEnd,6), ...range(.86,.9,6),
     ])].sort((a,b)=>a-b) : steps(6);
     const jamb = (name,material,lo,hi) =>
       patch(body,name,material,range(lo,hi,12),jambRows,at,normal);
@@ -146,7 +182,7 @@ export function buildCabin(body, car, f, m) {
     const sealSections = hatch ? 48 : 12;
     tile('screen_gasket',m.rubber,at,normal,-clear,clear,0,bottom,sealSections);
     const header = hatch && front ? 'windscreen_header_seal' : 'screen_gasket';
-    tile(header,m.rubber,at,normal,-clear,clear,top,1,sealSections);
+    tile(header,m.rubber,at,normal,-clear,clear,top,headerEnd,hatch && front ? 32 : sealSections);
     tile(front ? 'windscreen' : 'rear_windscreen',m.glass,at,normal,-clear,clear,bottom,top,32,20);
     if (!front) {
       // The printed heater traces sit on the inside of the curved rear pane.
@@ -178,19 +214,29 @@ export function buildCabin(body, car, f, m) {
     const p = aft.clone().lerp(fore,t);
     p.y = roofRailHeight(t) + crown * (1-u*u);
     if (hatch) {
-      // Spread the crown into the shoulders. The correction vanishes at the
-      // centreline, rails and both screen seams, including the spoiler root.
+      // The 45 mm outer crown rolls off to zero transverse curvature at the
+      // rails. Keep the liner's independent profile and both screen seams.
       const across = u*u;
       const betweenScreens = smooth(t/.12) * smooth((1-t)/.12);
-      p.y += .46 * crown * across * (1-across) * betweenScreens;
+      const shoulder = crown === f.roofCrown ? -.20 : .46;
+      p.y += shoulder * crown * across * (1-across) * betweenScreens;
       // The liner keeps its own crown and meets the sloped rear glass at its own height.
       p.z += (1-t) * (crown-f.roofCrown) * (1-across) * rearGlassSlope;
     }
     p.x = roofHalfWidth(t)*u;
     return p;
   };
-  const sections = range(-1,1,26), stations = steps(26);
-  const panel = patch(body,'crowned_roof_panel',m.paint,sections,stations,roof,v3(0,1,0));
+  // Share transverse samples with the jambs and upper seal. The last rows
+  // continue the same paint mesh down to the rubber, with no overlapping lip.
+  const sections = hatch ? [
+    ...range(-1,-frontMetal,12), ...range(-frontMetal,-frontClear,12).slice(1),
+    ...range(-frontClear,frontClear,32).slice(1), ...range(frontClear,frontMetal,12).slice(1),
+    ...range(frontMetal,1,12).slice(1),
+  ] : range(-1,1,26);
+  const stations = steps(26);
+  if (hatch) stations.push(...returnRows.slice(0,-1).reverse().map(h=>2-h));
+  const skin = (u,t) => t <= 1 ? roof(u,t) : panePoint(true,u,2-t);
+  const panel = patch(body,'crowned_roof_panel',m.paint,sections,stations,skin,v3(0,1,0));
   if (hatch) {
     // Use the loft tangents for clearcoat reflections, including on the centre
     // row. Shading then follows the panel independently of its triangulation.
@@ -198,8 +244,8 @@ export function buildCabin(body, car, f, m) {
     const h = .0001;
     let i = 0;
     for (const t of stations) for (const u of sections) {
-      const lateral = roof(Math.min(1,u+h),t).sub(roof(Math.max(-1,u-h),t));
-      const fore = roof(u,Math.min(1,t+h)).sub(roof(u,Math.max(0,t-h)));
+      const lateral = skin(Math.min(1,u+h),t).sub(skin(Math.max(-1,u-h),t));
+      const fore = skin(u,Math.min(stations.at(-1),t+h)).sub(skin(u,Math.max(0,t-h)));
       const normal = fore.cross(lateral).normalize();
       normals.setXYZ(i++,normal.x,normal.y,normal.z);
     }

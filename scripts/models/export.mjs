@@ -52,9 +52,8 @@ function compactSurface(batch, key) {
 
 // A sampled panel may converge to a single point at its tip. Keep only the
 // vertices used by nondegenerate faces, with a valid normal at every pole.
-function appendGeometry(batch, part) {
+function appendGeometry(batch, part, keepCenter) {
   const geometry = part.geometry.clone().applyMatrix4(part.matrixWorld);
-  const keepCenter = dimensionedPanels.has(part.name);
   const positions = geometry.getAttribute('position');
   const normals = geometry.getAttribute('normal');
   const indices = geometry.index?.array ?? Uint32Array.from({ length: positions.count }, (_, i) => i);
@@ -127,7 +126,9 @@ export async function writeCar(filename, body, wheels, calipers, config) {
       if (child.name === 'inlaid_rear_optic' && material.name === 'weatherstrip') key = 'tail_lamp_seal';
       if (child.name === 'headlamp_gasket') key = 'headlamp_seal';
       if (!batches.has(key)) batches.set(key, { material, positions: [], normals: [], indices: [], locked: [] });
-      appendGeometry(batches.get(key), child);
+      // Keep the hatch glass rake and its fixed lower edge through decimation.
+      const keepCenter = dimensionedPanels.has(child.name) || (config.id === 'hatch' && child.name === 'windscreen');
+      appendGeometry(batches.get(key), child, keepCenter);
     });
     return Array.from(batches, ([key, batch]) => {
       const label = name + '_' + key;

@@ -148,6 +148,8 @@ export class Title implements Screen {
   };
 
   private reveal() {
+    // 圆洞终点半径 = 屏幕对角线的一半，刚好在游戏名落位时盖满四角。
+    this.overlay!.style.setProperty('--intro-end', `${Math.ceil(Math.hypot(innerWidth, innerHeight) / 2) + 2}px`);
     this.setIntro('reveal');
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!reduced && typeof CSS.registerProperty !== 'function') this.overlay!.classList.add('fade-only');

@@ -62,7 +62,9 @@
   mask-image: radial-gradient(circle at 50% 50%, transparent var(--intro-r), #000 calc(var(--intro-r) + 2px));
 }
 .boot-intro[data-state="ready"] { cursor: pointer; }
-.boot-intro[data-state="reveal"] { --intro-r: 75vmax; transition: --intro-r 1500ms cubic-bezier(.65, 0, .35, 1); }
+/* 圆洞终点半径刚好盖到屏幕四角（title.ts 写入 --intro-end），与游戏名同时到位；
+   面积随半径平方增长，用温和的先快后慢曲线，避免前半段憋着、后半段猛扩。 */
+.boot-intro[data-state="reveal"] { --intro-r: var(--intro-end, 75vmax); transition: --intro-r 1500ms cubic-bezier(.3, .3, .45, 1); }
 .boot-intro.fade-only[data-state="reveal"] { opacity: 0; transition: opacity 1500ms cubic-bezier(.65, 0, .35, 1); }
 .title-screen[data-intro="reveal"] .hero-lockup.intro-lockup { transition: transform 1500ms cubic-bezier(.65, 0, .35, 1); }
 .title-screen[data-intro] .hero-lockup {

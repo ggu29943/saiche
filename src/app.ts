@@ -148,6 +148,13 @@ export class App {
     window.__apex = debug;
     window.addEventListener('resize', this.syncPresentation);
     window.addEventListener('touchstart', this.syncPresentation, { passive: true });
+    // Chromium 等待触摸手势判定时会推迟 WebGLSync 的状态更新，导致 draw() 连续跳帧。
+    // 规格未指定：驾驶时接管按键和空白赛道的 touchstart，单独取消 pointerdown 无效。
+    const claimDrivingTouch = (event: TouchEvent) => {
+      if (!this.touch.element.hidden && event.cancelable) event.preventDefault();
+    };
+    this.touch.element.addEventListener('touchstart', claimDrivingTouch, { passive: false });
+    this.game.addEventListener('touchstart', claimDrivingTouch, { passive: false });
     this.previous = performance.now();
     requestAnimationFrame(this.frame);
   }

@@ -73,6 +73,29 @@ async function fits(page: Page, selectors: string) {
   expect(problems).toEqual([]);
 }
 
+test('claims touchstart on both pedals and the uncovered track during driving', async ({ page }) => {
+  await page.goto('/?view=drive&track=coast&car=coupe&q=low');
+  await expect(page.locator('#game canvas')).toHaveAttribute('data-ready', 'true', { timeout: 30000 });
+  const events = await page.evaluateHandle(() => {
+    const touches: [string, boolean][] = [];
+    window.addEventListener('touchstart', event => {
+      const target = event.target as HTMLElement;
+      touches.push([target.closest<HTMLElement>('[data-control]')?.dataset.control ?? target.tagName,
+        event.defaultPrevented]);
+    }, { passive: true });
+    return touches;
+  });
+  const overlay = page.locator('.touch-overlay');
+  for (const id of ['throttle', 'brake'] as const) {
+    const pedal = control(overlay, id);
+    await pedal.tap();
+    await expect(pedal).not.toHaveClass(/\bheld\b/);
+  }
+  const { width, height } = page.viewportSize()!;
+  await page.touchscreen.tap(width / 2, height / 2);
+  expect(await events.jsonValue()).toEqual([['throttle', true], ['brake', true], ['CANVAS', true]]);
+});
+
 test('uses the landscape menus, holds the accelerator and pauses in portrait', async ({ page }, info) => {
   const ipad = info.project.name === 'ipad';
   await page.addInitScript(() => {

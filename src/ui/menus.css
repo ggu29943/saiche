@@ -3,9 +3,9 @@
 }
 
 #ui > .menu-shell { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-/* 慢网下若开场已放行而首帧尚未就绪，复用对应赛道的加载图。首帧提交后自动退场。 */
-#game:not(:has(canvas[data-ready])) ~ #ui[data-touch] .menu-shell:is(.is-front, .is-dialog):not(.is-race-dialog) {
-  background: var(--menu-preview, url('/assets/ui/load-valley.webp')) center / cover no-repeat;
+/* 慢网开场或结算返回时若需重建菜单场景，先用赛道预览挡住旧帧。 */
+#game:not(:has(canvas[data-ready])) ~ #ui .menu-shell:is(.is-front, .is-dialog):not(.is-race-dialog) {
+  background: #07090c var(--menu-preview, url('/assets/ui/load-valley.webp')) center / cover no-repeat;
 }
 .menu-shell:has(.title-screen) { --menu-preview: url('/assets/ui/load-coast.webp'); }
 .menu-speed-lines, .menu-scrim, .menu-layer { position: absolute; inset: 0; }

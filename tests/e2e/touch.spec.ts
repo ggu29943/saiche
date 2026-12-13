@@ -543,6 +543,42 @@ test('keeps the intro title and prompt in the visible landscape viewport', async
   await check(0, 402);
 });
 
+test('leaving results drops the race frame even when the menu scene is not cached', async ({ page }) => {
+  await page.goto('/?q=low');
+  // 直接进比赛，绕过主菜单。暂停山谷背景的下载，检查第一帧之前的状态。
+  await page.evaluate(async () => {
+    await window.__apex.startRace('valley', 'coupe');
+    window.__apex.skipCountdown();
+  });
+  await waitForScreen(page, 'racing');
+  await page.getByRole('button', { name: '暂停', exact: true }).tap();
+  await waitForScreen(page, 'paused');
+  await page.getByRole('button', { name: '结束练习' }).tap();
+  await waitForScreen(page, 'results');
+  const canvas = page.locator('#game canvas');
+  const shell = page.locator('.menu-shell');
+  await expect(canvas).toHaveAttribute('data-ready', 'true', { timeout: 30000 });
+  let resume!: () => void;
+  const road = new Promise<void>(resolve => { resume = resolve; });
+  await page.route('**/track/asphalt_albedo.jpg', async route => {
+    await road;
+    await route.continue();
+  });
+  try {
+    await page.getByRole('button', { name: '返回主菜单' }).tap();
+    await waitForScreen(page, 'mainMenu');
+    expect(await page.evaluate(() => window.__apex.state())).toMatchObject({ lap: 0, carId: null });
+    expect(await canvas.getAttribute('data-ready')).toBeNull();
+    await expect(shell).toHaveCSS('background-image', /load-valley\.webp/);
+  } finally {
+    resume();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+  await expect(canvas).toHaveAttribute('data-ready', 'true', { timeout: 30000 });
+  await expect(shell).toHaveCSS('background-image', 'none');
+  expect(await page.evaluate(() => window.__apex.state())).toMatchObject({ carId: 'rally', lap: 0 });
+});
+
 test('touch menus show a preview before the first frame and keep driving while terrain downloads', async ({ page }) => {
   let allowRoad!: () => void, allowGrass!: () => void;
   const road = new Promise<void>(resolve => { allowRoad = resolve; });

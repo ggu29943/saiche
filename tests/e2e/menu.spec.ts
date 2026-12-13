@@ -121,6 +121,7 @@ test('drives the full keyboard menu flow on coast and returns from results', asy
   await screen(page, 'title');
   await page.keyboard.press('Enter');
   await screen(page, 'mainMenu');
+  await movingBackdrop(page, 'valley');
   await expect(page.getByRole('button', { name: '开始驾驶' })).toBeFocused();
   await page.keyboard.press('Enter');
   await screen(page, 'carSelect');
@@ -152,6 +153,8 @@ test('drives the full keyboard menu flow on coast and returns from results', asy
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await screen(page, 'mainMenu');
+  // 首次回到主菜单就应该是暂存的山谷，不能继续显示刚结束的海岸练习。
+  expect(await page.evaluate(() => window.__apex.state())).toMatchObject({ trackId: 'valley', lap: 0 });
   await movingBackdrop(page, 'valley');
   expect(errors).toEqual([]);
 });

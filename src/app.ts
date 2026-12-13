@@ -282,8 +282,8 @@ export class App {
     await this.raceLoading;
   }
 
-  private unloadTrack(keepParked = false) {
-    if (!keepParked) this.disposeParked();
+  /** 只释放当前画面，暂存的菜单场景由 disposeParked 单独管理。 */
+  private unloadTrack() {
     this.audio.endRace();
     this.stepsSinceRender = 0;
     window.clearTimeout(this.cycleTimer);
@@ -348,6 +348,8 @@ export class App {
       this.syncAudioPause();
       return;
     }
+    // 离开结算页就释放比赛，避免旧画布的 data-ready 盖过山谷首帧前的预览。
+    if (id === 'mainMenu' && this.drive?.race) this.unloadTrack();
     this.syncAudioPause();
     if (id === 'loading') {
       this.clearPreloads();
@@ -380,7 +382,7 @@ export class App {
         if (id === 'carSelect') await this.enterShowroom(generation);
         else {
           this.parkShowroom();
-          this.unloadTrack(true);
+          this.unloadTrack();
         }
       }).catch(this.preloadError);
       return;
@@ -414,7 +416,7 @@ export class App {
       if (generation !== this.generation) { dispose(); return; }
       this.parkBackdrop();
       this.parkShowroom();
-      this.unloadTrack(true);
+      this.unloadTrack();
       const display = this.display!;
       display.activateMenuScene(view);
       this.demo = true;
@@ -514,7 +516,7 @@ export class App {
     }
     this.parkBackdrop();
     this.parkShowroom();
-    this.unloadTrack(true);
+    this.unloadTrack();
     // 展厅改过共享摄像机（视角、焦距），恢复成暂存时的样子，避免第一帧跳动。
     const camera = display.camera;
     camera.position.copy(parked.pose.position);
@@ -558,8 +560,9 @@ export class App {
     return this.roomPreload.get();
   }
 
-  private disposeParked() {
+  private disposeParked(keep?: TrackId) {
     for (const id of ['coast', 'valley'] as const) {
+      if (id === keep) continue;
       const parked = this.parked[id];
       delete this.parked[id];
       if (parked) this.releaseParked(parked);
@@ -577,7 +580,7 @@ export class App {
     const room = this.takeParkedRoom() ?? await this.roomPreload.take();
     if (generation !== this.generation) { room.dispose(); return; }
     this.parkBackdrop();
-    this.unloadTrack(true);
+    this.unloadTrack();
     room.activate();
     this.showroom = room;
     const id = this.selection.carId;
@@ -599,6 +602,8 @@ export class App {
 
   private async loadTrack(trackId: TrackId, generation: number, selection?: DriveSelection,
     progress?: LoadProgress) {
+    // 规格未指定：进比赛时只保留已经暂停的主菜单山谷，结算返回时直接恢复它的画面和自动驾驶。
+    this.disposeParked(progress ? 'valley' : undefined);
     if (!selection?.demo || !this.demo) this.unloadTrack();
     const quality = this.targetQuality();
     const display = this.getDisplay(quality, !this.forced && settings.get().quality === 'auto');

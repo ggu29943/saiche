@@ -7,7 +7,8 @@ import { decodeGhost } from './ghost';
 import { cleanName, decodeSharedGhost, encodeSharedGhost, fromBase64, readSharedMeta, toBase64, type SharedGhostMeta } from './ghostShare';
 import { bestRecordKey, getJSON, getString, setJSON, setString, type BestRecord } from './storage';
 
-export const GHOST_API = 'https://apex-ghost-share.apex-ghost-share.workers.dev';
+import { onlineBase } from '@/net/endpoint';
+
 export const SHARE_PAGE = 'https://ggu29943.github.io/saiche/';
 export const CODE_PATTERN = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
 
@@ -60,7 +61,7 @@ export async function friendFrames(ghost: FriendGhost) {
 
 async function request(path: string, init?: RequestInit): Promise<Response | GhostError> {
   try {
-    const response = await fetch(GHOST_API + path, { ...init, signal: AbortSignal.timeout(15000) });
+    const response = await fetch(onlineBase() + path, { ...init, signal: AbortSignal.timeout(15000) });
     if (response.status === 404) return 'not_found';
     if (response.status === 429) return 'rate_limited';
     if (response.status === 413) return 'too_large';

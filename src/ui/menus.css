@@ -322,3 +322,33 @@
 .ghost-action:is(.is-focused, :focus-visible):not([data-nav="touch"] *) {
   background: var(--accent); color: #090b10; outline-color: transparent;
 }
+
+/* 联机（1.3.0）：单人/多人选择、多人大厅、房间。弹窗沿用设置页的排版。 */
+.play-mode-panel { width: 560px; }
+.play-mode-choices { display: grid; gap: 14px; padding: 10px 0 18px; }
+.play-mode-choice { width: 100%; height: 84px; }
+.play-mode-text { display: grid; gap: 6px; }
+.play-mode-text small { color: var(--text-dim); font: 500 13px/1.3 var(--font); }
+.main-menu-button:is(.is-focused, :focus-visible):not([data-nav="touch"] *) .play-mode-text small { color: rgba(255, 255, 255, .85); }
+.lobby-create { width: 100%; height: 40px; }
+.room-panel .dialog-header { gap: 14px; }
+.room-panel .dialog-header h1 { flex: 1; font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+.room-players { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.room-player {
+  display: grid; grid-template-columns: 10px auto auto auto 1fr auto; align-items: center; gap: 8px;
+  padding: 6px 10px; background: rgba(255, 255, 255, .04); font: 600 14px/1.2 var(--font);
+}
+.room-player.is-you { background: rgba(255, 77, 46, .12); }
+.room-player.is-offline { opacity: .5; }
+.room-dot { width: 10px; height: 10px; border-radius: 50%; }
+.room-tag { padding: 2px 6px; border: 1px solid var(--line); color: var(--text-dim); font: 700 11px/1 var(--font); }
+.room-tag.is-host { border-color: var(--amber); color: var(--amber); }
+.room-car { color: var(--text-dim); font-weight: 500; text-align: right; grid-column: 5; }
+.room-state { min-width: 52px; color: var(--text-faint); font: 700 12px/1 var(--font); text-align: right; }
+.room-state.is-ready { color: #6BE38A; }
+.room-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.segments.is-locked { opacity: .6; }
+.room-actions { display: flex; gap: 10px; justify-content: flex-end; padding-top: 10px; }
+.room-actions .ghost-action { min-width: 110px; height: 38px; font-size: 14px; }
+.room-start:not(:disabled) { background: var(--accent); color: #090b10; border-color: var(--accent); }
+.room-start:disabled { opacity: .45; cursor: default; }

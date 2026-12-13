@@ -4,6 +4,11 @@ import type { AudioEngine } from '@/audio/audioEngine';
 import type { InputManager } from '@/input/inputManager';
 import { h, MenuNav } from './dom';
 import { GhostsScreen } from './screens/ghosts';
+import { LobbyScreen } from './screens/lobby';
+import { PlayModeScreen } from './screens/playMode';
+import { RoomScreen } from './screens/room';
+import type { OnlineSession } from '@/game/onlineSession';
+import { get as settingsGet } from '@/game/settings';
 import { takeLinkedGhost } from '@/game/ghostLibrary';
 import { HelpScreen } from './screens/help';
 import { MainMenu } from './screens/mainMenu';
@@ -26,7 +31,7 @@ import type { TouchOverlay } from './touchOverlay';
 import { UpdateNotice } from './updateNotice';
 import { checkForUpdate, isDismissed, updatesEnabled } from '@/platform/update';
 
-export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'ghosts' | 'carSelect' | 'trackSelect' | 'loading' |
+export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'ghosts' | 'playMode' | 'lobby' | 'room' | 'carSelect' | 'trackSelect' | 'loading' |
   'countdown' | 'racing' | 'paused' | 'results';
 
 export class Menu {
@@ -50,13 +55,28 @@ export class Menu {
   private transitioning = false;
   private changes = Promise.resolve();
   private carEntry?: Promise<void>;
+  /** 当前所在的联机房间；不在房间里时为 undefined。 */
+  online?: OnlineSession;
+  /** 从房间点「选车」进的展厅：确认或返回都回房间。 */
+  private carForRoom = false;
 
   constructor(private readonly root: HTMLElement, private readonly change: (id: MenuId) => void,
     selection: Selection, showroom: () => Showroom | undefined, drive: () => DriveScene | undefined,
     private readonly input: InputManager, private readonly audio: AudioEngine, private readonly touch: TouchOverlay,
-    startup: StartupProgress, private readonly prepareCarSelect: () => Promise<unknown>, private readonly requestScene: (id: MenuId) => void) {
+    startup: StartupProgress, private readonly prepareCarSelect: () => Promise<unknown>, private readonly requestScene: (id: MenuId) => void,
+    private readonly onlineChanged: (session: OnlineSession | undefined) => void = () => {}) {
     this.loading = new LoadingScreen(selection);
-    this.carSelect = new CarSelect(selection, showroom, () => { void this.show('trackSelect'); }, () => { void this.show('mainMenu'); });
+    this.carSelect = new CarSelect(selection, showroom, () => {
+      if (this.carForRoom && this.online) {
+        this.carForRoom = false;
+        this.online.pick(selection.carId, settingsGet().paint[selection.carId]);
+        void this.show('room');
+      } else void this.show('trackSelect');
+    }, () => {
+      const room = this.carForRoom && this.online;
+      this.carForRoom = false;
+      void this.show(room ? 'room' : 'mainMenu');
+    });
     const race = () => drive()?.race;
     this.help = new HelpScreen(() => { void this.show('mainMenu'); });
     this.ghosts = new GhostsScreen(() => { void this.show('mainMenu'); });
@@ -85,7 +105,14 @@ export class Menu {
         if (code) this.ghosts.importOnOpen(code);
         void this.show(code ? 'ghosts' : 'mainMenu');
       }, startup),
-      mainMenu: new MainMenu(id => { void this.show(id === 'drive' ? 'carSelect' : id); }),
+      mainMenu: new MainMenu(id => { void this.show(id === 'drive' ? 'playMode' : id); }),
+      playMode: new PlayModeScreen(mode => { void this.show(mode === 'single' ? 'carSelect' : mode === 'multi' ? 'lobby' : 'mainMenu'); }),
+      lobby: new LobbyScreen(session => { this.setOnline(session); void this.show('room'); }, () => { void this.show('playMode'); }),
+      room: new RoomScreen(() => this.online, () => { this.carForRoom = true; void this.show('carSelect'); }, () => {
+        this.online?.leave();
+        this.setOnline(undefined);
+        void this.show('mainMenu');
+      }),
       carSelect: this.carSelect,
       trackSelect: new TrackSelect(selection, () => { void this.show('loading'); }, () => { void this.show('carSelect'); }),
       loading: this.loading,
@@ -145,6 +172,11 @@ export class Menu {
     });
     window.addEventListener('resize', this.resize);
     this.resize();
+  }
+
+  setOnline(session: OnlineSession | undefined) {
+    this.online = session;
+    this.onlineChanged(session);
   }
 
   get id() { return this.active?.screen.id; }
@@ -236,7 +268,7 @@ export class Menu {
       if (!this.shell.isConnected) this.root.prepend(this.shell);
       this.shell.classList.toggle('is-selection', id === 'carSelect' || id === 'trackSelect' || id === 'loading');
       this.shell.classList.toggle('is-live', id === 'countdown' || id === 'racing');
-      this.shell.classList.toggle('is-dialog', id === 'settings' || id === 'help' || id === 'ghosts');
+      this.shell.classList.toggle('is-dialog', ['settings', 'help', 'ghosts', 'playMode', 'lobby', 'room'].includes(id));
       this.shell.classList.toggle('is-front', id === 'title' || id === 'mainMenu');
       this.shell.classList.toggle('is-race-dialog', id === 'paused' || id === 'results' || (id === 'settings' && this.settingsReturn === 'paused'));
       const layer = h('div', { class: id === 'racing' ? 'menu-layer' : 'menu-layer screen-enter' });

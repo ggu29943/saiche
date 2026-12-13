@@ -1,6 +1,12 @@
-// 幽灵车分享服务。数据格式见游戏仓库 src/game/ghostShare.ts；这里只校验文件头，不解压帧数据。
+// 极限线在线服务。
+// 幽灵车分享（1.2.0）：数据格式见游戏仓库 src/game/ghostShare.ts；这里只校验文件头，不解压帧数据。
 //   POST /ghosts          body: 分享格式的字节（≤ 24 KB） → 201 { code, expiresAt }
 //   GET  /ghosts/:code    → 200 分享格式的字节；不存在或已过期 → 404
+// 联机房间（1.3.0）：协议见游戏仓库 src/net/protocol.ts，房间逻辑见 ./room.ts。
+//   POST /rooms           → 201 { code }
+//   GET  /rooms/:code/ws  → WebSocket
+import { ROOM_ALPHABET, ROOM_CODE } from '../../../src/net/protocol';
+export { RaceRoom } from './room';
 const MAX_BYTES = 24 * 1024;
 const TTL_SECONDS = 90 * 24 * 60 * 60;
 // 去掉 0/O、1/I/L 这类容易看错的字符，31 个字符取 6 位约 8.9 亿种组合。
@@ -100,11 +106,44 @@ async function fetchGhost(request: Request, env: Env, code: string, headers: Rec
   });
 }
 
+function newRoomCode() {
+  let code = '';
+  while (code.length < 5) {
+    for (const b of crypto.getRandomValues(new Uint8Array(10))) if (b < 248 && code.length < 5) code += ROOM_ALPHABET[b % 31];
+  }
+  return code;
+}
+
+async function createRoom(request: Request, env: Env, headers: Record<string, string>) {
+  const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
+  if (!(await env.ROOM_LIMIT.limit({ key: ip })).success) return json({ error: 'rate_limited' }, 429, headers);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = newRoomCode();
+    if (await env.ROOMS.getByName(code).create(code)) {
+      console.log(JSON.stringify({ event: 'room', code }));
+      return json({ code }, 201, headers);
+    }
+  }
+  return json({ error: 'busy' }, 503, headers);
+}
+
+function joinRoom(request: Request, env: Env, code: string) {
+  if (request.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
+  // 浏览器发起的 WebSocket 一定带 Origin：只接受网页版和 APK。
+  const origin = request.headers.get('Origin');
+  if (origin && !env.ALLOWED_ORIGINS.split(',').map(value => value.trim()).includes(origin)) return new Response('forbidden', { status: 403 });
+  if (!ROOM_CODE.test(code)) return new Response('not found', { status: 404 });
+  return env.ROOMS.getByName(code).fetch(request);
+}
+
 export default {
   async fetch(request, env): Promise<Response> {
     const headers = cors(request, env);
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+    if (url.pathname === '/rooms' && request.method === 'POST') return createRoom(request, env, headers);
+    const room = /^\/rooms\/([^/]+)\/ws$/.exec(url.pathname);
+    if (room && request.method === 'GET') return joinRoom(request, env, room[1].toUpperCase());
     if (url.pathname === '/ghosts' && request.method === 'POST') return upload(request, env, headers);
     const match = /^\/ghosts\/([^/]+)$/.exec(url.pathname);
     if (match && request.method === 'GET') return fetchGhost(request, env, match[1].toUpperCase(), headers);

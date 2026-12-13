@@ -3,5 +3,5 @@
     "target": "ES2022", "module": "ES2022", "moduleResolution": "Bundler", "strict": true, "noEmit": true,
     "lib": ["ES2022"], "types": ["./worker-configuration.d.ts"], "skipLibCheck": true
   },
-  "include": ["src", "worker-configuration.d.ts"]
+  "include": ["src", "worker-configuration.d.ts", "../../src/net/protocol.ts"]
 }

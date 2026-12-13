@@ -145,11 +145,12 @@ export class DriveScene {
   }
 
   dispose() {
-    this.online?.dispose();
     window.clearInterval(this.physicsTimer);
     this.input?.setEnabled(false);
     this.ghostView?.dispose();
+    // 场景统一释放实体车与本车共享的几何和贴图。
     this.level.dispose();
+    this.online?.dispose();
   }
 
   private physicsInput = (): DriveInput => {
@@ -185,6 +186,7 @@ export class DriveScene {
   private recover() {
     if (this.elapsedSteps < this.nextResetStep) return;
     resetToTrack(this.vehicle, this.track, this.progressS);
+    this.online?.recover();
     this.world.prev = { pos: [...this.vehicle.pos], q: [...this.vehicle.q] };
     this.camera.reset();
     this.shifts.length = 0;
@@ -229,7 +231,12 @@ export class DriveScene {
         if (event === 'shiftDown') this.shifts.push(-1);
       }
     }
-    return this.world.advance(dt, this.physicsInput, this.afterStep);
+    const online = this.online?.collisions ? this.online : undefined;
+    const steps = this.world.advance(dt, this.physicsInput, this.afterStep,
+      this.race?.phase === 'racing' && !this.race.finished ? online?.resolveContacts : undefined);
+    // 软件渲染时 RAF 可能很慢，碰撞数据随物理更新，仍受 STATE_HZ 限制。
+    if (online && this.race) online.sendState(this.vehicle, this.race);
+    return steps;
   }
 
   draw(dt: number) {

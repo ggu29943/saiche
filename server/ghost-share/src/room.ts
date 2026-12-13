@@ -152,8 +152,8 @@ export class RaceRoom extends DurableObject<Env> {
         break;
       case 'config':
         if (!isHost) return 'not_host';
-        if (room.phase !== 'lobby') return;
-        room.track = message.track; room.laps = message.laps;
+        if (room.phase !== 'lobby') return 'in_progress';
+        room.track = message.track; room.laps = message.laps; room.collisions = message.collisions;
         break;
       case 'start': {
         if (!isHost) return 'not_host';

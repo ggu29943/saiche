@@ -21,10 +21,11 @@ function inverseInertiaWorld(vehicle: Vehicle, torque: V3): V3 {
 }
 
 export function applyContact(vehicle: Vehicle, point: V3, normal: V3, penetration: number,
-  restitution: number, friction: number): number {
+  restitution: number, friction: number, surfaceVelocity?: V3): number {
   const inverseMass = 1 / vehicle.cfg.mass;
   const arm = sub(point, vehicle.pos);
-  const velocity = add(vehicle.vel, cross(vehicle.angvel, arm));
+  const contactVelocity = add(vehicle.vel, cross(vehicle.angvel, arm));
+  const velocity = surfaceVelocity ? sub(contactVelocity, surfaceVelocity) : contactVelocity;
   const normalSpeed = dot(velocity, normal);
   let normalImpulse = 0;
   if (normalSpeed < 0) {
@@ -42,7 +43,8 @@ export function applyContact(vehicle: Vehicle, point: V3, normal: V3, penetratio
     vehicle.vel = add(vehicle.vel, mul(impulse, inverseMass));
     vehicle.angvel = add(vehicle.angvel, inverseInertiaWorld(vehicle, cross(arm, impulse)));
   }
-  vehicle.pos = add(vehicle.pos, mul(normal, penetration * 0.8));
+  // 规格未指定：运动学车不会帮本车分担分离距离，沿最短轴完全分离。护栏和地面沿用原比例。
+  vehicle.pos = add(vehicle.pos, mul(normal, penetration * (surfaceVelocity ? 1 : 0.8)));
   return normalImpulse;
 }
 

@@ -143,10 +143,14 @@ export class App {
         speedKmh: this.drive?.vehicle.speedKmh() ?? 0,
         rpm: this.drive?.vehicle.rpm ?? 0, gear: this.drive?.vehicle.gear ?? 0,
         pos: this.drive ? [...this.drive.vehicle.pos] : [0,0,0],
+        renderFrame: this.display?.renderer.info.render.frame ?? 0,
+        peakCarImpact: this.drive?.online?.peakCarImpact ?? 0,
+        q: this.drive ? [...this.drive.vehicle.q] : [1,0,0,0],
         lap: this.drive?.race?.timer.lap ?? 0, lapTimeMs: Math.round((this.drive?.race?.timer.lapTime ?? 0)*1000),
         lastLapMs: this.drive?.race?.timer.laps.at(-1)?.timeMs ?? null, bestLapMs: this.drive?.race?.best?.lapMs ?? null,
         lapInvalid: this.drive?.race?.timer.invalid ?? this.drive?.lapInvalid ?? false, progressS: this.drive?.progressS ?? 0, fps: this.fps, quality: this.display?.quality ?? 'medium',
       }),
+      onlineCars: () => this.drive?.online?.inspectCars() ?? [],
       setPaint: index => {
         if (this.menu?.id === 'carSelect') this.menu.carSelect.paint(index);
         else this.drive?.car.setPaint(index);
@@ -727,7 +731,7 @@ export class App {
     }
   }
 
-  /** 其他玩家开的车（和自己不同的）各加载一份外形，给半透明车用。 */
+  /** 不同车型各加载一份外形，远端玩家共享模型几何。 */
   private async loadRemoteCars(session: OnlineSession, trackId: TrackId, own: CarId, assets: AssetManager) {
     const views = new Map<CarId, CarView>();
     const cars = new Set(session.room.players.filter(item => item.id !== session.you && item.status !== 'lobby').map(item => item.car));

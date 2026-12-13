@@ -1,8 +1,9 @@
-// 联机比赛（1.3.0）：发车格、发送自己的位置、显示其他玩家（延后插值，半透明）、实时名次。
-import type { Scene, Vector3 } from 'three';
+// 联机比赛（1.3.0）：发车格、发送自己的位置、显示其他玩家、碰撞、实时名次。
+import { Mesh, type Scene, type Vector3 } from 'three';
 import { qNorm, type Q } from '@/math/quat';
-import { lerp, pmod } from '@/math/scalar';
-import type { V3 } from '@/math/vec3';
+import { clamp, lerp, pmod, smoothstep } from '@/math/scalar';
+import { add, length, mul, sub, type V3 } from '@/math/vec3';
+import { resolveCarContact, type KinematicCar } from '@/physics/carCollision';
 import type { Vehicle } from '@/physics/vehicle';
 import type { CarView } from '@/render/carView';
 import { GhostView } from '@/render/ghostView';
@@ -14,8 +15,31 @@ import type { RaceController } from './raceController';
 
 /** 发车格：两列交错，左右各偏 1.6 m，每排相距 8 m。 */
 const ROW_SPACING = 8, LANE_OFFSET = 1.6;
-/** 超过这么久没收到某人的新位置，就先把他藏起来。 */
 const STALE_MS = 1500;
+const EXTRAPOLATE_MS = 250;
+const RESET_GRACE_MS = 3000;
+
+/** 碰撞使用最新包而非延后插值；到达上限后位置和接触面的速度一起冻结。 */
+export function predictCar(state: CarState, now: number): KinematicCar {
+  const age = now - state.t;
+  return {
+    pos: add(state.p, mul(state.w, clamp(age, 0, EXTRAPOLATE_MS) / 1000)),
+    q: qNorm(state.q),
+    vel: age > EXTRAPOLATE_MS ? [0, 0, 0] : state.w,
+  };
+}
+
+export function canCollide(now: number, status: PlayerStatus | undefined, latest: CarState, localReset?: number) {
+  return now >= 0 && status === 'racing' && now - latest.t <= STALE_MS &&
+    (localReset === undefined || now - localReset >= RESET_GRACE_MS) &&
+    (latest.resetAt === undefined || now - latest.resetAt >= RESET_GRACE_MS);
+}
+
+function blendRotation(a: Q, b: Q, k: number) {
+  // 四元数 nlerp：两端异号时先翻转，走短弧。
+  const sign = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0 ? -1 : 1;
+  return qNorm([0, 1, 2, 3].map(j => lerp(a[j], sign * b[j], k)) as Q);
+}
 
 export function gridPose(track: Track, slot: number) {
   const s = track.data.startS - track.data.spawnBehindStart - Math.floor(slot / 2) * ROW_SPACING;
@@ -37,36 +61,48 @@ export function sampleState(buffer: readonly CarState[], time: number): { pos: V
   if (hi <= 0) hi = 1;
   const a = buffer[hi - 1], b = buffer[hi], k = (time - a.t) / Math.max(1e-6, b.t - a.t);
   const pos: V3 = [lerp(a.p[0], b.p[0], k), lerp(a.p[1], b.p[1], k), lerp(a.p[2], b.p[2], k)];
-  // 四元数 nlerp：两端异号时先翻转，走短弧。
-  const sign = a.q[0] * b.q[0] + a.q[1] * b.q[1] + a.q[2] * b.q[2] + a.q[3] * b.q[3] < 0 ? -1 : 1;
-  const q = qNorm([0, 1, 2, 3].map(j => lerp(a.q[j], sign * b.q[j], k)) as Q);
+  const q = blendRotation(a.q, b.q, k);
   return { pos, q, state: k < .5 ? a : b };
 }
 
-interface Remote { id: string; name: string; color: string; view: GhostView; visible: boolean; pos: V3; lap: number; dist: number }
 export interface RemoteMarker { id: string; name: string; color: string; pos: V3 }
+interface Remote extends RemoteMarker {
+  view: GhostView;
+  solid?: CarView;
+  visible: boolean;
+  lap: number;
+  dist: number;
+}
 
 export class OnlineRace {
   private readonly remotes: Remote[] = [];
   private nextSend = 0;
+  private resetAt?: number;
+  readonly collisions: boolean;
+  /** 仅记录本场车车接触的最大冲量，供联机调试区分护栏撞击。 */
+  peakCarImpact = 0;
   /** 本场的服务器比赛编号；用来判断结果是不是这一场的。 */
   readonly race: number;
 
   constructor(readonly session: OnlineSession, readonly slot: number, readonly laps: number,
     private readonly views: ReadonlyMap<CarId, CarView>) {
     this.race = session.room.race;
+    this.collisions = session.room.collisions;
   }
 
-  /** 发车前在场景里为其他参赛者各建一辆半透明车。 */
+  /** 倒计时和保护期共用幽灵车，只有启用碰撞的房间才创建实体车。 */
   attach(scene: Scene, own: CarView) {
     this.dispose();
     const { room } = this.session;
+    if (this.collisions) own.setPaint(this.session.me?.paint ?? 0);
     room.players.forEach(player => {
       if (player.id === this.session.you || player.status === 'lobby') return;
       const color = playerColor(player.slot);
-      const view = new GhostView(this.views.get(player.car) ?? own, color);
+      const source = this.views.get(player.car) ?? own;
+      const view = new GhostView(source, color);
+      const solid = this.collisions ? source.opponent(scene, room.track, player.paint) : undefined;
       scene.add(view.root);
-      this.remotes.push({ id: player.id, name: player.name, color, view, visible: false, pos: [0, 0, 0], lap: 0, dist: -Infinity });
+      this.remotes.push({ id: player.id, name: player.name, color, view, solid, visible: false, pos: [0, 0, 0], lap: 0, dist: -Infinity });
     });
   }
 
@@ -78,26 +114,90 @@ export class OnlineRace {
     };
   }
 
-  /** 每帧调用：按服务器时间发自己的位置，并更新其他玩家的显示。 */
+  recover() {
+    if (this.collisions) this.resetAt = Math.max(0, Math.round(this.session.raceNow()));
+  }
+
+  sendState(vehicle: Vehicle, race: RaceController) {
+    const clock = performance.now();
+    if (clock < this.nextSend) return;
+    const t = Math.round(this.session.raceNow());
+    if (!Number.isFinite(t)) return;
+    this.nextSend = clock + 1000 / STATE_HZ;
+    // 复位时刻在整个保护期内重复发送，漏一包也不会提前恢复实体。
+    this.session.sendState({
+      t, p: [...vehicle.pos], q: [...vehicle.q], v: vehicle.speedKmh() / 3.6, w: [...vehicle.vel],
+      lap: race.timer.laps.length, dist: race.timer.lapDist,
+      ...(this.resetAt !== undefined && t >= 0 && t - this.resetAt < RESET_GRACE_MS
+        ? { resetAt: Math.min(t, this.resetAt) } : {}),
+    });
+  }
+
+  private get active() {
+    return this.collisions && this.session.room.phase === 'racing' && this.session.me?.status === 'racing';
+  }
+
+  /** 每个固定物理步只解算本车，不把预测结果写回网络缓冲。 */
+  resolveContacts = (vehicle: Vehicle, secondsBehind: number) => {
+    if (!this.active) return 0;
+    const now = this.session.raceNow() - secondsBehind * 1000;
+    let impact = 0;
+    for (const player of this.session.room.players) {
+      if (player.id === this.session.you) continue;
+      const latest = this.session.remote.get(player.id)?.at(-1);
+      if (!latest || !canCollide(now, player.status, latest, this.resetAt)) continue;
+      impact = Math.max(impact, resolveCarContact(vehicle, predictCar(latest, now)));
+    }
+    this.peakCarImpact = Math.max(this.peakCarImpact, impact);
+    return impact;
+  };
+
   update(vehicle: Vehicle, race: RaceController, player: Vector3) {
     const now = this.session.raceNow();
-    // 倒计时期间也发：发车前大家就能看到停在格子里的其他车。
-    if (performance.now() >= this.nextSend) {
-      this.nextSend = performance.now() + 1000 / STATE_HZ;
-      this.session.sendState({
-        t: Math.round(now), p: [...vehicle.pos] as V3, q: [...vehicle.q] as Q, v: vehicle.speedKmh() / 3.6,
-        lap: race.timer.laps.length, dist: race.timer.lapDist,
-      });
-    }
+    if (!this.collisions) this.sendState(vehicle, race);
+    const active = this.active && race.phase === 'racing' && !race.finished;
     const statuses = new Map(this.session.room.players.map(item => [item.id, item.status]));
     const target = now - REMOTE_DELAY_MS;
     for (const remote of this.remotes) {
       const status = statuses.get(remote.id);
-      const sample = status && status !== 'dnf' ? sampleState(this.session.remote.get(remote.id) ?? [], target) : null;
+      const buffer = this.session.remote.get(remote.id) ?? [];
+      const latest = buffer.at(-1);
+      // 关闭碰撞时仍按原逻辑隐藏 DNF 和过期的车。开启时保留最后的幽灵和昵称。
+      const sample = status && latest && (this.collisions || status !== 'dnf')
+        ? sampleState(buffer, this.collisions ? Math.min(target, latest.t) : target) : null;
+      const solid = active && latest && canCollide(now, status, latest, this.resetAt);
+      if (sample && latest && (solid || (this.collisions && now - latest.t > STALE_MS))) {
+        const predicted = predictCar(latest, now);
+        // 规格未指定：距任一位姿 12 m 内逐渐对准外推位置，6 m 内完全同步，覆盖盒子的最大接触距离。
+        const distance = Math.min(length(sub(sample.pos, vehicle.pos)), length(sub(predicted.pos, vehicle.pos)));
+        const k = solid ? 1 - smoothstep(6, 12, distance) : 1;
+        if (k === 1) {
+          sample.pos = predicted.pos;
+          sample.q = predicted.q;
+        } else if (k > 0) {
+          sample.pos = add(sample.pos, mul(sub(predicted.pos, sample.pos), k));
+          sample.q = blendRotation(sample.q, predicted.q, k);
+        }
+      }
       remote.visible = Boolean(sample);
-      remote.view.update(sample ? { pos: sample.pos, q: sample.q } : null, player);
+      remote.view.update(solid ? null : sample, player);
+      remote.solid?.updateOpponent(solid ? sample : null);
       if (sample) { remote.pos = sample.pos; remote.lap = sample.state.lap; remote.dist = sample.state.dist; }
     }
+  }
+
+  /** 调试时检查实际可见的网格和材质，不用房间开关代替渲染结果。 */
+  inspectCars() {
+    return this.remotes.map(({ id, solid, view }) => {
+      let meshes = 0, transparent = 0;
+      for (const root of [solid?.carRoot, view.root]) root?.traverseVisible(node => {
+        if (!(node instanceof Mesh)) return;
+        meshes++;
+        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        if (materials.some(m => m.transparent || m.opacity < 1)) transparent++;
+      });
+      return { id, meshes, transparent, paint: solid?.selectedPaint };
+    });
   }
 
   /** 其他玩家在地图和昵称标签上的位置。 */
@@ -119,7 +219,10 @@ export class OnlineRace {
   }
 
   dispose() {
-    for (const remote of this.remotes) remote.view.dispose();
+    for (const remote of this.remotes) {
+      remote.view.dispose();
+      remote.solid?.carRoot.removeFromParent();
+    }
     this.remotes.length = 0;
   }
 }

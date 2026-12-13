@@ -4,11 +4,13 @@ export interface DebugApi {
     trackId: string | null; carId: string | null;
     carModel: 'glb' | 'placeholder' | null; paint: number | null;
     speedKmh: number; rpm: number; gear: number;
-    pos: [number, number, number];
+    peakCarImpact: number;
+    pos: [number, number, number]; q: [number, number, number, number];
     lap: number; lapTimeMs: number; lastLapMs: number | null; bestLapMs: number | null;
     lapInvalid: boolean; progressS: number;
-    fps: number; quality: 'low' | 'medium' | 'high';
+    renderFrame: number; fps: number; quality: 'low' | 'medium' | 'high';
   };
+  onlineCars(): { id: string; meshes: number; transparent: number; paint?: number }[];
   startRace(trackId: 'valley' | 'coast', carId: 'hatch' | 'coupe' | 'rally'): Promise<void>; // 跳过菜单直接进入倒计时
   setPaint(index: number): void;
   setInputOverride(inp: { steer: number; throttle: number; brake: number; handbrake: number } | null): void; // 非 null 时替代真实输入

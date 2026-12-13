@@ -71,7 +71,9 @@ export class OnlineSession {
 
   pick(car: CarId, paint: number) { this.client.send({ type: 'pick', car, paint }); }
   ready(value: boolean) { this.client.send({ type: 'ready', value }); }
-  configure(track: TrackId, laps: RoomInfo['laps']) { this.client.send({ type: 'config', track, laps }); }
+  configure(track: TrackId, laps: RoomInfo['laps'], collisions = this.room.collisions) {
+    this.client.send({ type: 'config', track, laps, collisions });
+  }
   start() { this.client.send({ type: 'start' }); }
   loaded() { this.client.send({ type: 'loaded' }); }
   sendState(state: CarState) { this.client.send({ type: 'state', ...state }); }

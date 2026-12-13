@@ -1,15 +1,18 @@
+import { Scene } from 'three';
+import { CarView } from '@/render/carView';
+import type { OnlineSession } from '@/game/onlineSession';
 import { expect, test } from 'vitest';
 import { PHYSICS_DT } from '@/config/constants';
 import { CARS, TRACKS } from '@/data';
 import { menuDriveInput } from '@/game/menuDriver';
-import { gridPose, sampleState } from '@/game/onlineRace';
+import { canCollide, gridPose, OnlineRace, predictCar, sampleState } from '@/game/onlineRace';
 import { RaceController, startGridInput } from '@/game/raceController';
 import type { CarState } from '@/net/protocol';
 import { resolveBarriers, resolveBodyGround } from '@/physics/collision';
 import { Vehicle } from '@/physics/vehicle';
 import { Track } from '@/track/track';
 
-const state = (t: number, x: number, q: CarState['q'] = [0, 0, 0, 1]): CarState => ({ t, p: [x, 0, 0], q, v: 0, lap: 0, dist: x });
+const state = (t: number, x: number, q: CarState['q'] = [0, 0, 0, 1]): CarState => ({ t, p: [x, 0, 0], q, v: 0, w: [0, 0, 0], lap: 0, dist: x });
 
 test('remote cars interpolate between packets, take the short arc and hide when stale', () => {
   const buffer = [state(0, 0), state(100, 10), state(200, 20, [0, 0, 0, -1])];
@@ -56,4 +59,85 @@ test('an online race starts on the server clock and reports the finish after the
   // 冲线后继续开，不会重复报完成。
   for (let i = 0; i < 600; i++) step();
   expect(finished).toBe(1);
+});
+
+test('extrapolation follows all three velocity components for at most 250 ms', () => {
+  const latest = state(900, 5);
+  latest.w = [-20, 2, 4];
+  expect(predictCar(latest, 850).pos).toEqual(latest.p);
+  expect(predictCar(latest, 1000).pos).toEqual([3, .2, .4]);
+  expect(predictCar(latest, 1150).pos).toEqual([0, .5, 1]);
+  expect(predictCar(latest, 2200)).toEqual({ pos: [0, .5, 1], vel: [0, 0, 0], q: latest.q });
+  expect(latest.p).toEqual([5, 0, 0]);
+});
+
+test('countdown, stale packets, finished, DNF and either recovery block contacts', () => {
+  const packet = state(4000, 0);
+  expect(canCollide(-1, 'racing', state(-100, 0))).toBe(false);
+  for (const status of ['dnf', 'finished', 'loading', 'loaded', 'lobby'] as const) {
+    expect(canCollide(4000, status, packet)).toBe(false);
+  }
+  expect(canCollide(5500, 'racing', packet)).toBe(true);
+  expect(canCollide(5501, 'racing', packet)).toBe(false);
+  expect(canCollide(4000, 'racing', packet, 1001)).toBe(false);
+  expect(canCollide(4001, 'racing', packet, 1001)).toBe(true);
+  packet.resetAt = 1001;
+  expect(canCollide(4000, 'racing', packet)).toBe(false);
+  expect(canCollide(4001, 'racing', packet)).toBe(true);
+});
+
+test('the display and physics use the same near pose, with ghosts during protection and stale periods', () => {
+  const vehicle = new Vehicle(CARS.hatch), own = new CarView(CARS.hatch);
+  const track = new Track(TRACKS.valley);
+  const race = new RaceController(track, vehicle, () => {});
+  const me = { id: 'me', status: 'racing', paint: 0 };
+  const guest = { id: 'guest', name: 'Guest', status: 'racing', slot: 1, car: 'hatch', paint: 1 };
+  const room = { race: 1, track: 'valley', collisions: true, phase: 'countdown', players: [me, guest] };
+  let now = 1000;
+  const packet = state(900, 4, [1, 0, 0, 0]);
+  packet.p[1] = vehicle.pos[1];
+  packet.w = [-10, 0, 0];
+  const remote = new Map([[guest.id, [state(700, 6), packet]]]);
+  const sent: CarState[] = [];
+  const session = { room, you: me.id, me, remote, raceNow: () => now, sendState: (s: CarState) => sent.push(s) };
+  const online = new OnlineRace(session as unknown as OnlineSession, 0, 1, new Map());
+  const scene = new Scene();
+  online.attach(scene, own);
+  const draw = () => {
+    online.update(vehicle, race, own.carRoot.position);
+    const view = online.inspectCars()[0];
+    expect(view.meshes).toBeGreaterThan(0);
+    return view.transparent > 0 ? 'ghost' : 'solid';
+  };
+  expect(draw()).toBe('ghost');
+  room.phase = 'racing';
+  race.go();
+  expect(draw()).toBe('solid');
+  expect(online.markers()[0].pos[0]).toBeCloseTo(3);
+  expect(own.selectedPaint).toBe(0);
+  expect(online.inspectCars()[0].paint).toBe(1);
+  online.recover();
+  online.sendState(vehicle, race);
+  expect(sent[0].resetAt).toBe(1000);
+  now = 1130; // x = 1.7，外推盒已接触，保护期内不施加冲量。
+  expect(draw()).toBe('ghost');
+  expect(online.resolveContacts(vehicle, 0)).toBe(0);
+  now = 4000;
+  packet.t = now - 230;
+  expect(draw()).toBe('solid');
+  expect(online.resolveContacts(vehicle, 0)).toBeGreaterThan(0);
+  expect(vehicle.vel[0]).toBeLessThan(0);
+  now += 1600;
+  expect(draw()).toBe('ghost');
+  packet.t = now;
+  packet.resetAt = now;
+  expect(draw()).toBe('ghost');
+  delete packet.resetAt;
+  for (const status of ['finished', 'dnf']) {
+    guest.status = status;
+    expect(draw()).toBe('ghost');
+    expect(online.resolveContacts(vehicle, 0)).toBe(0);
+  }
+  online.dispose();
+  expect(scene.children).toHaveLength(0);
 });

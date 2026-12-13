@@ -28,7 +28,7 @@ export const S = {
     create: '创建房间', creating: '创建中…', join: '加入', joining: '加入中…', codePlaceholder: '输入 5 位房间码',
     room: (code: string) => `房间 ${code}`, copyCode: '复制房间码', copied: '已复制房间码',
     players: (n: number) => `玩家 ${n}/8`, host: '房主', you: '我', ready: '已准备', waiting: '未准备', offline: '断线',
-    track: '赛道', laps: '圈数', lapsValue: (n: number) => `${n} 圈`,
+    track: '赛道', laps: '圈数', collisions: '碰撞', off: '关', on: '开', lapsValue: (n: number) => `${n} 圈`,
     pickCar: '选车', readyUp: '准备', unready: '取消准备', start: '开始比赛', leave: '离开房间',
     needReady: '等待其他玩家准备', hostStarts: '等待房主开始比赛',
     inRace: '比赛进行中，等待本场结束…',

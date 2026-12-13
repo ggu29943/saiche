@@ -10,7 +10,7 @@ import type { Screen } from './screen';
 const copy = S.online;
 type Direction = -1 | 1;
 
-// 房间页：房间码、玩家列表、房主设置赛道和圈数、选车、准备、开始比赛、离开。
+// 房间页：房间码、玩家列表、房主设置赛道、圈数和碰撞、选车、准备、开始比赛、离开。
 export class RoomScreen implements Screen {
   readonly id = 'room';
   private root?: HTMLElement;
@@ -68,14 +68,16 @@ export class RoomScreen implements Screen {
         [!player.connected ? copy.offline : player.id === room.host ? '' : player.ready ? copy.ready : copy.waiting]),
     ]));
 
-    // 赛道和圈数：房主可改，其他人只看。
+    // 赛道、圈数和碰撞：房主可改，其他人只看。
     const hostOnly = !session.isHost || room.phase !== 'lobby';
     const trackLabels = Object.fromEntries(TRACK_IDS.map(id => [id, TRACKS[id].name])) as Record<TrackId, string>;
     const lapLabels = Object.fromEntries(LAP_CHOICES.map(n => [String(n), copy.lapsValue(n)])) as Record<string, string>;
     const track = segments(copy.track, trackLabels, () => session.room.track, value => session.configure(value, session.room.laps));
     const laps = segments(copy.laps, lapLabels, () => String(session.room.laps), value => session.configure(session.room.track, Number(value) as LapCount));
-    track.refresh(); laps.refresh();
-    for (const [group, key] of [[track, 'track'], [laps, 'laps']] as const) {
+    const collisions = segments(copy.collisions, { off: copy.off, on: copy.on }, () => session.room.collisions ? 'on' : 'off',
+      value => session.configure(session.room.track, session.room.laps, value === 'on'));
+    for (const [group, key] of [[track, 'track'], [laps, 'laps'], [collisions, 'collisions']] as const) {
+      group.refresh();
       group.element.classList.toggle('is-locked', hostOnly);
       group.element.toggleAttribute('inert', hostOnly);
       if (!hostOnly) { add(group.element, key); this.adjustments.set(group.element, group.adjust); }
@@ -109,7 +111,8 @@ export class RoomScreen implements Screen {
     ]));
     this.body.replaceChildren(
       group(copy.players(room.players.length), [h('ol', { class: 'room-players' }, players)]),
-      h('div', { class: 'room-settings' }, [group(copy.track, [track.element]), group(copy.laps, [laps.element])]),
+      h('div', { class: 'room-settings' }, [group(copy.track, [track.element]), group(copy.laps, [laps.element]),
+        group(copy.collisions, [collisions.element])]),
       h('div', { class: 'room-actions' }, actions),
     );
     this.body.scrollTop = keep;

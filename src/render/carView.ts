@@ -38,6 +38,7 @@ export class CarView {
   readonly paint: MeshPhysicalMaterial;
   readonly hoodMount: Vector3;
   readonly source: 'glb' | 'placeholder';
+  private readonly model: Group;
   private paintIndex = 0;
   private readonly brakeLights = new Set<MeshStandardMaterial>();
   private readonly nodes;
@@ -55,8 +56,9 @@ export class CarView {
     return new CarView(cfg, undefined, trackId);
   }
 
-  constructor(readonly cfg: CarConfig, loadedModel?: Group, trackId: TrackData['id'] = 'valley') {
+  constructor(readonly cfg: CarConfig, loadedModel?: Group, trackId: TrackData['id'] = 'valley', opaque = false) {
     const model = loadedModel ?? buildPlaceholderCar(cfg);
+    this.model = model;
     this.hoodMount = measureHoodMount(model);
     this.source = loadedModel ? 'glb' : 'placeholder';
     this.carRoot.name = 'carRoot';
@@ -70,19 +72,27 @@ export class CarView {
     });
     const glass = new MeshPhysicalMaterial({
       name: 'glass', color: '#0A0C10', metalness: 0, roughness: 0.05,
-      transparent: true, opacity: 0.45, envMapIntensity: 1.5,
+      transparent: !opaque, opacity: opaque ? 1 : 0.45, envMapIntensity: 1.5,
     });
-    const lamps = new Map<Material, MeshStandardMaterial>();
+    const copies = new Map<Material, MeshStandardMaterial>();
     const prepareMaterial = (material: Material): Material => {
       if (material.name === 'paint') return this.paint;
       if (material.name === 'glass') return glass;
       if (!(material instanceof MeshStandardMaterial)) return material;
-      const cached = lamps.get(material);
+      const cached = copies.get(material);
       if (cached) return cached;
+      // 远端实体车的透明灯罩也要单独复制，不能改变本车或同车型其他玩家的材质。
+      if (opaque && material.transparent) {
+        const cover = material.clone();
+        cover.transparent = false;
+        cover.opacity = 1;
+        cover.depthWrite = true;
+        copies.set(material, cover);
+        return cover;
+      }
       if (!['light_brake', 'light_head', 'light_tail'].includes(material.name)) return material;
-      // Clone only lights, whose settings belong to this car and its environment.
       const lamp = material.clone();
-      lamps.set(material, lamp);
+      copies.set(material, lamp);
       switch (lamp.name) {
         case 'light_brake':
           lamp.emissive.set('#FF1A1A');
@@ -111,6 +121,32 @@ export class CarView {
       const caliper = model.getObjectByName('caliper_' + id);
       return { wheel, rest: wheel.quaternion.clone(), caliper, caliperRest: caliper?.quaternion.clone() };
     });
+  }
+
+  /** 复用模型几何，每位车手独立设置涂装。 */
+  opponent(scene: Scene, track: TrackData['id'], paint: number) {
+    const car = new CarView(this.cfg, this.model.clone(true), track, true);
+    car.setPaint(paint);
+    car.setPaintEnvironment(scene);
+    car.carRoot.visible = false;
+    scene.add(car.carRoot);
+    return car;
+  }
+
+  /** 远端没有悬挂快照，按沿车头方向的实际位移滚动轮胎。 */
+  updateOpponent(pose: { pos: V3; q: Q } | null) {
+    const root = this.carRoot;
+    if (pose) {
+      const [w, x, y, z] = pose.q;
+      root.quaternion.set(x, y, z, w);
+      if (root.visible) {
+        const forward = new Vector3(0, 0, 1).applyQuaternion(root.quaternion);
+        const roll = new Vector3(...pose.pos).sub(root.position).dot(forward) / this.cfg.wheel.radius;
+        for (const { wheel } of this.nodes) wheel.rotateX(roll);
+      }
+      root.position.fromArray(pose.pos);
+    }
+    root.visible = !!pose;
   }
 
   setPaintEnvironment(scene: Scene) {

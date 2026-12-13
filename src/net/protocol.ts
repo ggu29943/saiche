@@ -52,8 +52,7 @@ export interface RoomInfo {
   host: string;
   track: TrackId;
   laps: LapCount;
-  /** 碰撞模式预留，本版恒为 false（之后由碰撞功能启用）。 */
-  collisions: false;
+  collisions: boolean;
   /** 第几场比赛，从 1 开始；每次开始比赛加 1。 */
   race: number;
   /** 服务器时间（ms）：绿灯亮起的时刻。倒计时和比赛期间有值。 */
@@ -69,6 +68,10 @@ export interface CarState {
   p: [number, number, number];
   q: [number, number, number, number];
   v: number;
+  /** 世界坐标速度（m/s）。 */
+  w: [number, number, number];
+  /** 复位保护期间重复携带复位时刻（与 t 同一时钟）。 */
+  resetAt?: number;
   lap: number;
   dist: number;
 }
@@ -77,7 +80,7 @@ export type ClientMessage =
   | { type: 'hello'; name: string; playerId?: string; version: string }
   | { type: 'pick'; car: CarId; paint: number }
   | { type: 'ready'; value: boolean }
-  | { type: 'config'; track: TrackId; laps: LapCount }
+  | { type: 'config'; track: TrackId; laps: LapCount; collisions: boolean }
   | { type: 'start' }
   | { type: 'loaded' }
   | ({ type: 'state' } & CarState)
@@ -107,6 +110,8 @@ export function cleanName(name: string) {
 /** 校验客户端消息；不合法返回 null。服务器对每条消息都调用。 */
 export function parseClient(raw: string): ClientMessage | null {
   if (raw.length > MAX_MESSAGE_BYTES) return null;
+  // ASCII 状态包的长度就是字节数，只有包含非 ASCII 字符的消息才需要计算 UTF-8 长度。
+  if (/[^\x00-\x7f]/.test(raw) && new TextEncoder().encode(raw).length > MAX_MESSAGE_BYTES) return null;
   let data: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -126,10 +131,15 @@ export function parseClient(raw: string): ClientMessage | null {
         ? { type: 'pick', car: data.car, paint: data.paint as number } : null;
     case 'ready': return typeof data.value === 'boolean' ? { type: 'ready', value: data.value } : null;
     case 'config':
-      return oneOf(TRACKS, data.track) && oneOf(LAP_CHOICES, data.laps) ? { type: 'config', track: data.track, laps: data.laps } : null;
+      return oneOf(TRACKS, data.track) && oneOf(LAP_CHOICES, data.laps) && typeof data.collisions === 'boolean'
+        ? { type: 'config', track: data.track, laps: data.laps, collisions: data.collisions } : null;
     case 'state':
       if (!finite(data.t) || !vector(data.p, 3) || !vector(data.q, 4) || !finite(data.v) || !Number.isSafeInteger(data.lap) || !finite(data.dist)) return null;
-      return { type: 'state', t: data.t, p: data.p as CarState['p'], q: data.q as CarState['q'], v: data.v, lap: data.lap as number, dist: data.dist };
+      if (!vector(data.w, 3) || Math.hypot(...data.q) < 1e-6) return null;
+      if (data.resetAt !== undefined && (!finite(data.resetAt) || data.resetAt < 0 || data.resetAt > data.t)) return null;
+      return { type: 'state', t: data.t, p: data.p as CarState['p'], q: data.q as CarState['q'], v: data.v,
+        w: data.w as CarState['w'], lap: data.lap as number, dist: data.dist,
+        ...(data.resetAt !== undefined ? { resetAt: data.resetAt } : {}) };
     case 'ping': return finite(data.c) ? { type: 'ping', c: data.c } : null;
     case 'start': case 'loaded': case 'finish': case 'quit': case 'leave':
       return { type: data.type };

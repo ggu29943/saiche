@@ -347,6 +347,7 @@
 .room-state { min-width: 52px; color: var(--text-faint); font: 700 12px/1 var(--font); text-align: right; }
 .room-state.is-ready { color: #6BE38A; }
 .room-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.room-settings > :last-child { grid-column: 2; }
 .segments.is-locked { opacity: .6; }
 .room-actions { display: flex; gap: 10px; justify-content: flex-end; padding-top: 10px; }
 .room-actions .ghost-action { min-width: 110px; height: 38px; font-size: 14px; }

@@ -36,10 +36,13 @@ check('three players joined', a.room.players.length === 3 || (await a.until(() =
 check('first player is host', a.room.host === a.id);
 check('unknown room rejected', await (async () => { const x = new Player('x'); try { await x.connect('22222'); } catch {} return x.errors.includes('not_found'); })());
 
-a.send({ type: 'config', track: 'coast', laps: 1 });
-b.send({ type: 'config', track: 'valley', laps: 5 });
+check('collisions default to off', [a, b, c].every(p => p.room.collisions === false));
+const config = { type: 'config', track: 'coast', laps: 1, collisions: true };
+a.send(config);
+check('host collision setting broadcast', await a.until(() => [a, b, c].every(p => p.room.collisions === true)));
+b.send({ type: 'config', track: 'valley', laps: 5, collisions: false });
 await b.until(() => b.errors.includes('not_host'));
-check('only host can configure', b.errors.includes('not_host'));
+check('only host can configure', b.errors.includes('not_host') && [a, b, c].every(p => p.room.collisions));
 b.send({ type: 'pick', car: 'rally', paint: 2 });
 await a.until(() => a.room.track === 'coast' && a.room.players.find(p => p.id === b.id)?.car === 'rally');
 check('config and pick broadcast', a.room.track === 'coast' && a.room.laps === 1 && a.room.players.find(p => p.id === b.id)?.paint === 2);
@@ -66,16 +69,18 @@ a.send({ type: 'ping', c: 123 });
 await a.until(() => a.pong);
 check('ping/pong carries server time', a.pong?.c === 123 && Math.abs(a.pong.s - Date.now()) < 5000);
 
-a.send({ type: 'state', t: 10, p: [1, 2, 3], q: [1, 0, 0, 0], v: 5, lap: 1, dist: 12 });
+a.send({ type: 'state', t: 10, p: [1, 2, 3], q: [1, 0, 0, 0], v: 5, w: [3, 0, -4], resetAt: 5, lap: 1, dist: 12 });
 await b.until(() => b.states.length > 0);
-check('state relayed to others, not sender', b.states[0]?.id === a.id && c.states.length >= 0 && a.states.length === 0);
-b.send({ type: 'state', t: 1, p: [0, 0, 'x'], q: [1, 0, 0, 0], v: 0, lap: 1, dist: 0 });
+check('state relayed to others, not sender', b.states[0]?.id === a.id && b.states[0].w?.[2] === -4 && b.states[0].resetAt === 5 && a.states.length === 0);
+b.send({ type: 'state', t: 1, p: [0, 0, 'x'], q: [1, 0, 0, 0], v: 0, w: [0, 0, 0], lap: 1, dist: 0 });
 await b.until(() => b.errors.includes('bad_message'));
 check('malformed state rejected', b.errors.includes('bad_message'));
 
 await a.until(() => a.room.phase === 'racing', 6000);
 check('countdown -> racing at goAt', a.room.phase === 'racing' && Date.now() >= goAt - 200);
 
+a.send({ ...config, collisions: false });
+check('race locks collisions even for host', await a.until(() => a.errors.includes('in_progress')) && [a, b, c].every(p => p.room.collisions));
 b.send({ type: 'finish' });
 await a.until(() => a.room.players.find(p => p.id === b.id)?.status === 'finished');
 check('finish gives place 1 and server time', a.room.players.find(p => p.id === b.id)?.place === 1);

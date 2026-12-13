@@ -19,7 +19,8 @@ export class PhysicsWorld {
     this.prev = { pos: [...vehicle.pos], q: [...vehicle.q] };
   }
 
-  advance(frameDt: number, getInput: () => DriveInput, afterStep: (dt: number) => void): number {
+  advance(frameDt: number, getInput: () => DriveInput, afterStep: (dt: number) => void,
+    resolveCars?: (vehicle: Vehicle, secondsBehind: number) => number): number {
     this.accumulator += Math.min(frameDt, 0.1);
     let steps = 0;
     while (this.accumulator >= PHYSICS_DT && steps < MAX_STEPS_PER_FRAME) {
@@ -28,6 +29,11 @@ export class PhysicsWorld {
       if (this.resolveCollisions) {
         const { impact } = this.resolveCollisions(this.vehicle);
         this.lastImpact = Math.max(this.lastImpact, impact);
+      }
+      if (resolveCars) {
+        // 每次追赶多个物理步时，按各步的实际时刻取远端位置。
+        const behind = Math.min(this.accumulator, (MAX_STEPS_PER_FRAME - steps) * PHYSICS_DT) - PHYSICS_DT;
+        this.lastImpact = Math.max(this.lastImpact, resolveCars(this.vehicle, behind));
       }
       this.resolveBodyGround?.(this.vehicle);
       afterStep(PHYSICS_DT);

@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { carContact } from '../../src/physics/carCollision';
 import { passIntro } from './intro';
 
 // 联机比赛（1.3.0）：两个页面连本地房间服务器（server/ghost-share 里 `npx wrangler dev --port 8787`）。
@@ -105,6 +106,82 @@ test('two players race in one room: synced start, remote car, quit and results',
     await host.page.getByRole('button', { name: '返回房间' }).click();
     await screen(host.page, 'room');
     expect(await host.page.evaluate(() => window.__apex.state().lap)).toBe(0);
+  } finally {
+    await host.context.close();
+    await guest.context.close();
+  }
+});
+
+test('collision room: solid opponents and a steering impact displaces the other car', async ({ browser }) => {
+  test.skip(!(await reachable()), 'local room server is not running');
+  test.setTimeout(300000);
+  const host = await openLobby(browser, '房主');
+  const guest = await openLobby(browser, '客人');
+  const pages = [host.page, guest.page];
+  const setting = (page: Page, name: string) => page.getByRole('group', { name: '碰撞' }).getByRole('button', { name, exact: true });
+  try {
+    await host.page.getByRole('button', { name: '创建房间' }).click();
+    await screen(host.page, 'room');
+    const title = await host.page.getByRole('heading', { name: /^房间 / }).innerText();
+    await guest.page.getByRole('textbox', { name: '加入' }).fill(title.replace('房间 ', '').trim());
+    await guest.page.getByRole('button', { name: '加入', exact: true }).click();
+    await screen(guest.page, 'room');
+    await expect(setting(host.page, '关')).toHaveAttribute('aria-pressed', 'true');
+    await setting(host.page, '开').click();
+    await expect(setting(guest.page, '开')).toHaveAttribute('aria-pressed', 'true');
+    // 同一车型用两种涂装，防止共享模型时改到本车。
+    await guest.page.getByRole('button', { name: '选车' }).click();
+    await screen(guest.page, 'carSelect');
+    await guest.page.locator('.paint-swatches .swatch').nth(1).click();
+    await guest.page.keyboard.press('Enter');
+    await screen(guest.page, 'room');
+    await guest.page.getByRole('button', { name: '准备', exact: true }).click();
+    const start = host.page.getByRole('button', { name: '开始比赛' });
+    await expect(start).toBeEnabled();
+    await host.page.screenshot({ path: 'test-results/online-collisions-room.png' });
+    await start.click();
+
+    await Promise.all(pages.map(page => screen(page, 'countdown', 120000)));
+    await Promise.all(pages.map(page => screen(page, 'racing', 30000)));
+    for (const [i, page] of pages.entries()) {
+      await expect(page.locator('.hud-tag', { hasText: i ? '房主' : '客人' })).toBeVisible({ timeout: 10000 });
+      await expect.poll(() => page.evaluate(() => window.__apex.onlineCars()[0]?.transparent)).toBe(0);
+      const cars = await page.evaluate(() => window.__apex.onlineCars());
+      expect(cars).toHaveLength(1);
+      expect(cars[0].meshes).toBeGreaterThan(0);
+      expect(cars[0].paint).toBe(1 - i);
+      expect(await page.evaluate(() => window.__apex.state().paint)).toBe(i);
+    }
+    // RAF 和 HUD 会比 GPU 先更新。等两次实际绘制，确保实体车的第一帧已通过 GPU 栅栏。
+    for (let i = 0; i < 2; i++) {
+      const frame = await host.page.evaluate(() => window.__apex.state().renderFrame);
+      await host.page.waitForFunction(previous => {
+        const api = window.__apex;
+        if (api.state().renderFrame === previous) return false;
+        const other = api.onlineCars()[0];
+        return other?.meshes > 0 && other.transparent === 0;
+      }, frame, { polling: 'raf' });
+    }
+    await host.page.screenshot({ path: 'test-results/online-collisions-on.png' });
+
+    // 两辆车从同一排起步。客车不给任何输入，房主向右打满方向，从侧面撞过去。
+    const poses = () => Promise.all(pages.map(page => page.evaluate(() => window.__apex.state())));
+    const [a, b] = await poses();
+    expect(carContact(a, b)).toBeNull();
+    const lateral = Math.hypot(a.pos[0] - b.pos[0], a.pos[2] - b.pos[2]);
+    expect(lateral).toBeCloseTo(3.2, 1);
+    await host.page.evaluate(() => {
+      window.__apex.setInputOverride({ throttle: 1, steer: -1, brake: 0, handbrake: 0 });
+    });
+    await Promise.all(pages.map(page => page.waitForFunction(() => window.__apex.state().peakCarImpact > 0,
+      null, { polling: 50, timeout: 10000 })));
+    await host.page.waitForFunction(start => window.__apex.state().lapTimeMs >= start + 2100, a.lapTimeMs, { polling: 50 });
+    await host.page.evaluate(() => window.__apex.setInputOverride({ throttle: 0, steer: 0, brake: 0, handbrake: 1 }));
+    const [afterA, afterB] = await poses();
+    const displacement = Math.hypot(afterB.pos[0] - b.pos[0], afterB.pos[2] - b.pos[2]);
+    console.log('Car impulses (N·s), guest displacement (m)', afterA.peakCarImpact, afterB.peakCarImpact, displacement);
+    expect(displacement).toBeGreaterThan(.05);
+    expect(carContact(afterA, afterB)).toBeNull();
   } finally {
     await host.context.close();
     await guest.context.close();

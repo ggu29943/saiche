@@ -71,6 +71,10 @@ test('shares the best lap with a nickname, imports a friend by code and deletes 
   expect(uploads).toHaveLength(1);
   expect(readSharedMeta(uploads[0])).toMatchObject({ track: 'valley', car: 'hatch', lapMs, name: '测试车手' });
   expect(uploads[0].length).toBeLessThan(24 * 1024);
+  // 1.2.1：分享码可以单独复制（剪贴板不可用时把内容显示在状态栏里）。
+  await page.getByRole('button', { name: '复制分享码' }).click();
+  await expect(page.locator('.ghosts-status')).toContainText('K7Q2XM');
+  await expect(page.locator('.ghosts-status')).not.toContainText('ghost=');
 
   const code = page.getByRole('textbox', { name: '导入好友幽灵车' });
   await code.fill('zzzzzz');

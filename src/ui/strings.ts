@@ -7,7 +7,7 @@ export const S = {
   menu: { drive: '开始驾驶', settings: '设置', help: '操作说明', ghosts: '幽灵车', localBests: '本地最佳成绩' },
   ghosts: {
     title: '幽灵车', nickname: '我的昵称', nicknamePlaceholder: '分享时显示，最多 12 个字',
-    mine: '分享我的最佳圈', share: '分享', sharing: '上传中…', copy: '复制链接', system: '发送…', copied: '已复制',
+    mine: '分享我的最佳圈', share: '分享', sharing: '上传中…', copy: '复制链接', copyCode: '复制分享码', system: '发送…', copied: '已复制',
     code: (code: string) => `分享码 ${code}`, expires: (date: string) => `${date} 前有效`,
     noRecords: '还没有最佳圈。跑完一圈有效圈就能分享。',
     needName: '先填写昵称再分享',

@@ -96,8 +96,10 @@ export class GhostsScreen implements Screen {
         return h('div', { class: 'ghost-row' }, [label, share]);
       }
       const link = shareLink(cached.code);
+      // 分享码只有 6 位，口头念或在聊天里打字都比链接方便；链接点开能直接导入。
+      const codeButton = add(button(copy.copyCode, () => { void this.copy(cached.code); }, 'ghost-action'), key + '-code');
       const copyButton = add(button(copy.copy, () => { void this.copy(link); }, 'ghost-action'), key);
-      const actions: HTMLElement[] = [copyButton];
+      const actions: HTMLElement[] = [codeButton, copyButton];
       if (typeof navigator.share === 'function') {
         actions.push(add(button(copy.system, () => {
           void navigator.share({ title: S.title, text: `${S.title} · ${TRACKS[track].name} ${formatLap(cached.lapMs)}`, url: link })

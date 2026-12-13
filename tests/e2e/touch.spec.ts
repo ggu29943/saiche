@@ -477,6 +477,52 @@ test('uses a compact touch HUD and resizes the lap and speed panels in the layou
   expect(await box(hud.locator('.hud-lap'))).toEqual({ left: 24, top: 14, width: 228, height: 52 });
 });
 
+test('keeps the intro title and prompt in the visible landscape viewport', async ({ page }) => {
+  // 模拟从主屏幕横屏启动时，布局仍高 594 px，实际只能看到 402 px。
+  await page.setViewportSize({ width: 874, height: 594 });
+  await page.addInitScript(() => {
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, value: 402 });
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const title = page.locator('.title-screen[data-placed] .hero-title');
+  const prompt = page.locator('.intro-prompt');
+  async function check(top: number, height: number) {
+    await expect.poll(async () => {
+      const box = await title.boundingBox();
+      return box ? Math.abs(box.y + box.height / 2 - (top + height * .44)) : Infinity;
+    }).toBeLessThan(1);
+    const heading = (await title.boundingBox())!;
+    const hint = (await prompt.boundingBox())!;
+    expect(Math.abs(heading.x + heading.width / 2 - 437)).toBeLessThan(1);
+    expect(hint.y).toBeGreaterThan(heading.y + heading.height);
+    expect(hint.y + hint.height).toBeLessThanOrEqual(top + height);
+  }
+  await check(0, 402);
+  // 页面布局尺寸不变，只有可视区域改变。
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    Object.defineProperties(viewport, {
+      height: { configurable: true, value: 350 }, offsetTop: { configurable: true, value: 12 },
+    });
+    viewport.dispatchEvent(new Event('resize'));
+  });
+  await check(12, 350);
+  // 从主屏幕恢复：两个视口同时高估了可用高度，屏幕尺寸仍按竖屏报告。
+  await page.evaluate(() => {
+    Reflect.deleteProperty(window.visualViewport!, 'height');
+    Reflect.deleteProperty(window.visualViewport!, 'offsetTop');
+    Object.defineProperty(navigator, 'standalone', { value: true });
+    Object.defineProperties(screen, { width: { value: 402 }, height: { value: 874 } });
+    window.dispatchEvent(new Event('pageshow'));
+  });
+  await check(0, 402);
+  await page.setViewportSize({ width: 402, height: 874 });
+  await expect(page.locator('.rotate-screen')).toBeVisible();
+  await page.setViewportSize({ width: 874, height: 402 });
+  await expect(page.locator('.rotate-screen')).toBeHidden();
+  await check(0, 402);
+});
+
 test('touch menus show a preview before the first frame and keep driving while terrain downloads', async ({ page }) => {
   let allowRoad!: () => void, allowGrass!: () => void;
   const road = new Promise<void>(resolve => { allowRoad = resolve; });

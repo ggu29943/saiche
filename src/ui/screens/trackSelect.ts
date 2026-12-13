@@ -36,7 +36,7 @@ export class TrackSelect implements Screen {
       panel('selection-info track-info',[h('span',{class:'drive-tag'},[S.track.time[id]]),h('h1',{},[track.data.name]),
         h('p',{class:'selection-description'},[track.data.description]),h('dl',{class:'track-facts'},[
           h('dt',{},[S.track.length]),h('dd',{class:'num'},[facts[0]]),h('dt',{},[S.track.elevation]),h('dd',{class:'num'},[facts[1]])]),
-        h('h2',{},[S.track.bests]),h('dl',{class:'track-records'},records),this.opponentRow()]),
+        h('h2',{},[S.track.bests]),h('dl',{class:'track-records'},records),...this.opponentRow()]),
       ...arrows(d=>this.change(d)),h('footer',{class:'select-footer'},[
         h('div',{class:'select-pages'},TRACK_IDS.map(trackId=>h('i',{class:trackId===id?'selected':''}))),
         keyHint('← →',text.track),keyHint('Esc',menuStrings.back)]),button(S.settings.back,this.back,'select-back'),
@@ -49,12 +49,13 @@ export class TrackSelect implements Screen {
   private opponentRow() {
     const friends = friendsOn(this.selection.trackId);
     if (!friends.some(ghost => ghost.code === this.selection.opponent)) this.selection.opponent = undefined;
+    // 本赛道没有导入过好友幽灵车时只能和自己比，不显示这一行。
+    if (friends.length === 0) return [];
     const ghost = friends.find(item => item.code === this.selection.opponent);
     const label = ghost ? S.opponent.friend(ghost.name || S.ghosts.anonymous, formatLap(ghost.lapMs)) : S.opponent.mine;
     const choice = button(label, () => this.cycleOpponent(1), 'opponent-choice' + (ghost ? ' is-friend' : ''));
-    choice.disabled = friends.length === 0;
     choice.firstElementChild!.append(h('span',{class:'opponent-chevron','aria-hidden':'true'},['›']));
-    return h('div',{class:'opponent-row'},[h('span',{class:'opponent-label'},[S.opponent.label]),choice]);
+    return [h('div',{class:'opponent-row'},[h('span',{class:'opponent-label'},[S.opponent.label]),choice])];
   }
   private cycleOpponent(dir: -1 | 1) {
     const list = this.opponents();

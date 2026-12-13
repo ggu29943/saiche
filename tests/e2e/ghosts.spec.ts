@@ -121,6 +121,8 @@ test('races against a friend ghost chosen on the track page', async ({ page }) =
   await expect(opponent).toHaveText(/我的最佳/);
   await page.keyboard.press('ArrowDown');
   await expect(opponent).toHaveText(/小明 · 1:23\.456/);
+  // 手机横屏上多了「对手」一行，赛道信息仍要一屏放下。
+  expect(await page.locator('.selection-info > .panel-content').evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => window.__apex.state().screen === 'countdown', undefined, { timeout: 60000 });
   await page.evaluate(() => window.__apex.skipCountdown());

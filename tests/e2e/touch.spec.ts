@@ -108,9 +108,9 @@ test('hides the keyboard selection highlight after touch taps and restores it fo
   // 触屏点过「设置」再返回：按钮不保持高亮。
   expect(await settings.evaluate(el => getComputedStyle(el).backgroundImage)).toBe('none');
   await page.keyboard.press('ArrowUp');
-  const drive = page.getByRole('button', { name: /开始驾驶/ });
-  await expect(drive).toBeFocused();
-  expect(await drive.evaluate(el => getComputedStyle(el).backgroundImage)).toContain('gradient');
+  const ghosts = page.getByRole('button', { name: /幽灵车/ });
+  await expect(ghosts).toBeFocused();
+  expect(await ghosts.evaluate(el => getComputedStyle(el).backgroundImage)).toContain('gradient');
 });
 
 test('releases a held pedal when the last finger lifts but the pointerup was lost', async ({ page }) => {

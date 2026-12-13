@@ -107,7 +107,8 @@ export class MenuNav {
   private keydown = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
     // 在输入框里打字时只保留 Esc 返回和上下方向键换项，其余按键（字母、空格、回车、退格、左右）都交给输入框。
-    const target = event.target as HTMLElement | null;
+    // 事件也可能直接派发在 window 上，target 不一定是元素。
+    const target = event.target instanceof Element ? event.target : null;
     if (target?.closest('input, textarea, [contenteditable="true"]') &&
         !['Escape', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
     const action = keyActions.get(event.key.toLowerCase());

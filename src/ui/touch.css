@@ -356,6 +356,7 @@
   #ui[data-touch] .track-info > .panel-content { display: flex; flex-direction: column; }
   #ui[data-touch] .track-info :is(h2, .track-records) { order: 2; }
   #ui[data-touch] .track-info .opponent-row { order: 1; margin-top: 8px; }
+  #ui[data-touch] .track-info:has(.opponent-row) .selection-description { display: none; }
   #ui[data-touch] .opponent-choice { height: 34px; font-size: 13px; }
   #ui[data-touch] .select-arrow { width: 48px; height: 48px; top: calc(50% - 24px); font-size: 34px; }
   #ui[data-touch] .select-arrow.previous { left: var(--touch-left); }

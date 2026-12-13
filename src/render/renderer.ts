@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CopyPass } from 'postprocessing';
+import { DynamicResolution } from './dynamicResolution';
 import { QUALITY, type Quality } from './quality';
 import { createPostFX, type SceneMode } from './postfx';
 
@@ -22,6 +23,8 @@ export class RaceRenderer {
   readonly renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false, depth: true });
   readonly camera = new THREE.PerspectiveCamera(55, 1, 0.1, 2200);
   private composer?: Pipeline;
+  private readonly resolution = new DynamicResolution();
+  private basePixelRatio = 1;
   private copy?: MenuCopyPass;
   private coldQueue: Promise<unknown> = Promise.resolve();
   private coldBatches = 0;
@@ -64,7 +67,9 @@ export class RaceRenderer {
     const ratio = Math.min(window.devicePixelRatio, QUALITY[this.quality].maxPixelRatio);
     // 规格未指定：软件驱动冷启动时先显示一帧较小的完整场景，下一帧恢复所选档位的分辨率。
     const startupRatio = this.firstSoftwareFrame ? Math.sqrt(640 * 360 / (width * height)) : ratio;
-    this.renderer.setPixelRatio(Math.min(ratio, startupRatio));
+    this.resolution.reset();
+    this.basePixelRatio = Math.min(ratio, startupRatio);
+    this.renderer.setPixelRatio(this.basePixelRatio);
     this.renderer.setSize(width, height);
     this.pendingFrame = undefined;
     this.composer?.setSize(width, height);
@@ -76,6 +81,8 @@ export class RaceRenderer {
   setScene(scene?: THREE.Scene, menu: SceneMode = false, prepared?: Pipeline) {
     this.pendingFrame = undefined;
     this.composer?.dispose();
+    if (this.resolution.scale !== 1) this.renderer.setPixelRatio(this.basePixelRatio);
+    this.resolution.reset();
     this.scene = scene;
     this.menu = menu;
     this.composer = prepared ?? (scene && createPostFX(this.renderer, scene, this.camera, this.quality, menu));
@@ -212,8 +219,10 @@ export class RaceRenderer {
     delete this.renderer.domElement.dataset.ready;
   }
 
-  draw(dt: number) {
+  draw(dt: number, touchDriving = false) {
     if (!this.composer) return;
+    const adaptive = touchDriving && this.quality === 'medium';
+    if (!adaptive) this.resolution.suspend();
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     if (gl.isContextLost()) return;
     const canvas = this.renderer.domElement;
@@ -239,6 +248,11 @@ export class RaceRenderer {
     if (this.firstSoftwareFrame && canvas.dataset.ready) {
       this.firstSoftwareFrame = false;
       this.resize();
+    }
+    // GPU 忙时跳过的 RAF 不算新帧。只在旧帧完成后、绘制新帧之前改尺寸。
+    if (adaptive && this.resolution.sample(this.submittedAt)) {
+      this.renderer.setPixelRatio(this.basePixelRatio * this.resolution.scale);
+      this.composer.setSize(innerWidth, innerHeight);
     }
     this.renderer.info.reset();
     this.composer.render(dt);

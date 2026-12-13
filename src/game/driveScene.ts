@@ -235,7 +235,8 @@ export class DriveScene {
       this.level.environment.update(this.car.carRoot.position, this.display.camera.position);
       this.level.water?.update(dt);
     }
-    this.display.draw(dt);
+    const driving = !this.frozen && !this.suspended && (!this.race || this.race.phase === 'racing');
+    this.display.draw(dt, driving && this.input?.touchAvailable);
     return steps;
   }
 }

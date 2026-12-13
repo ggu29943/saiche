@@ -45,6 +45,7 @@ export class DriveScene {
   private physicsTime = performance.now();
   private physicsTimer?: number;
   private pendingSteps = 0;
+  private previousRemainder = 0;
   private upsideDownSteps = 0;
   private nextResetStep = 0;
 
@@ -112,6 +113,7 @@ export class DriveScene {
     this.smoothing = new InputSmoothing();
     this.shifts.length = 0;
     this.pendingSteps = 0;
+    this.previousRemainder = this.world.accumulator;
     this.physicsTime = performance.now();
   }
 
@@ -217,6 +219,9 @@ export class DriveScene {
   draw(dt: number) {
     const steps = this.physicsTimer === undefined ? this.advance(dt) : this.pendingSteps + this.advanceToNow();
     this.pendingSteps = 0;
+    // 插值位姿在整步之间也会前进。达到补步上限时，物理丢弃的时间不能再让镜头追赶。
+    const poseDt = steps * PHYSICS_DT + this.world.accumulator - this.previousRemainder;
+    this.previousRemainder = this.world.accumulator;
     const pose = this.world.interpolated();
     this.car.update(pose, this.vehicle.wheels, this.world.accumulator / PHYSICS_DT, this.brake);
     if (this.race) {
@@ -226,7 +231,7 @@ export class DriveScene {
       this.ghostView?.update(ghost ?? null,this.car.carRoot.position);
     }
     if (!this.frozen || !this.race) {
-      this.camera.update(dt, this.car, this.vehicle, this.world.lastImpact, this.reduced.matches);
+      this.camera.update(this.demo ? dt : poseDt, this.car, this.vehicle, this.world.lastImpact, this.reduced.matches);
       this.level.environment.update(this.car.carRoot.position, this.display.camera.position);
       this.level.water?.update(dt);
     }

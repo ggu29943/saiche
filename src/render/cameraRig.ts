@@ -18,6 +18,9 @@ const chaseParameters = {
 const bumperMounts = { hatch: [0.55, 2.20], coupe: [0.50, 2.25], rally: [0.58, 2.20] } as const;
 const up = new Vector3(0, 1, 0);
 const cameraFacing = new Quaternion().setFromAxisAngle(up, Math.PI);
+const followRate = 12;
+// 规格未指定：以原 60 Hz 追尾镜头的匀速滞后时间为基准，保留其构图。
+const followLag = (1 / 60) / Math.expm1(followRate / 60);
 
 export class CameraRig {
   mode: CameraMode = 'chase';
@@ -27,6 +30,7 @@ export class CameraRig {
   private readonly smoothed = new Vector3();
   private readonly target = new Vector3();
   private readonly chasePosition = new Vector3();
+  private readonly previousTarget = new Vector3();
   private readonly offsetAxis = new Vector3();
   private elapsed = 0;
   private impactAmplitude = 0;
@@ -42,6 +46,21 @@ export class CameraRig {
   reset() {
     this.snap = true;
     this.impactAmplitude = 0;
+  }
+
+  private follow(dt: number) {
+    if (this.snap) this.chasePosition.copy(this.target);
+    else if (dt > 0) {
+      const blend = expDecay(followRate, dt);
+      this.chasePosition.lerp(this.target, blend);
+      if (!this.framing) {
+        // 将移动目标在本帧内的直线位移按指数权重累加，等价于按 60 Hz 分步跟随。
+        // 余下不足一帧的部分也连续计算，使匀速时的距离始终是 车速 × followLag。
+        const correction = followLag * blend / dt - (1 - blend);
+        this.chasePosition.addScaledVector(this.previousTarget.sub(this.target), correction);
+      }
+    }
+    this.previousTarget.copy(this.target);
   }
 
   update(dt: number, car: CarView, vehicle: Vehicle, lastImpact = 0, reducedMotion = false) {
@@ -74,7 +93,7 @@ export class CameraRig {
       this.target.copy(position).addScaledVector(this.smoothed, -view.distance);
       if (this.framing) this.target.addScaledVector(this.left, this.framing.left);
       this.target.y += view.height;
-      this.chasePosition.lerp(this.target, this.snap ? 1 : expDecay(12, dt));
+      this.follow(dt);
       const { x, z } = this.chasePosition;
       this.chasePosition.y = Math.max(this.chasePosition.y, this.heightAt(x, z) + 0.4,
         (this.track.height(x, z) ?? -Infinity) + 0.4);

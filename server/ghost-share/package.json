@@ -1,0 +1,15 @@
+{
+  "name": "apex-ghost-share",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "types": "wrangler types",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "5.6.3",
+    "wrangler": "4.173.1"
+  }
+}

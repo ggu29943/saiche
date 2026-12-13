@@ -1,0 +1,112 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { passIntro } from './intro';
+
+// 联机比赛（1.3.0）：两个页面连本地房间服务器（server/ghost-share 里 `npx wrangler dev --port 8787`）。
+// 服务器没开就跳过，测试不访问线上服务。
+const ONLINE = process.env.APEX_ONLINE ?? 'http://127.0.0.1:8787';
+test.use({ actionTimeout: 15000 });
+
+async function reachable() {
+  try { await fetch(ONLINE + '/rooms', { method: 'GET' }); return true; } catch { return false; }
+}
+
+async function screen(page: Page, id: string, timeout = 60000) {
+  await page.waitForFunction(name => window.__apex?.state().screen === name, id, { timeout, polling: 100 });
+}
+
+async function openLobby(browser: Browser, name: string) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await context.newPage();
+  // 测试要能替玩家发「冲线」：跑完一整圈太久，直接截下自己的连接往服务器补一条消息。
+  const sockets: { send(message: string): void }[] = [];
+  await page.routeWebSocket(/\/rooms\/[A-Z0-9]+\/ws/, ws => {
+    const server = ws.connectToServer();
+    sockets.push(server);
+  });
+  await page.goto('/?q=low&online=' + encodeURIComponent(ONLINE));
+  await passIntro(page);
+  await screen(page, 'title');
+  await page.keyboard.press('Enter');
+  await screen(page, 'mainMenu');
+  await page.getByRole('button', { name: '开始驾驶' }).click();
+  await page.getByRole('button', { name: /^多人/ }).click();
+  await screen(page, 'lobby');
+  await page.getByRole('textbox', { name: '我的昵称' }).fill(name);
+  return { page, context, finish: () => sockets.at(-1)!.send(JSON.stringify({ type: 'finish' })) };
+}
+
+test('two players race in one room: synced start, remote car, quit and results', async ({ browser }) => {
+  test.skip(!(await reachable()), 'local room server is not running');
+  test.setTimeout(300000);
+  const host = await openLobby(browser, '房主');
+  const guest = await openLobby(browser, '客人');
+  try {
+    await host.page.getByRole('button', { name: '创建房间' }).click();
+    await screen(host.page, 'room');
+    const heading = await host.page.getByRole('heading', { name: /^房间 / }).textContent();
+    const code = heading!.replace('房间 ', '').trim();
+    expect(code).toMatch(/^[2-9A-Z]{5}$/);
+
+    await guest.page.getByRole('textbox', { name: '加入' }).fill(code);
+    await guest.page.getByRole('button', { name: '加入', exact: true }).click();
+    await screen(guest.page, 'room');
+    await expect(host.page.getByText('客人')).toBeVisible();
+
+    // 客人进展厅换车，选完回到房间。
+    await guest.page.getByRole('button', { name: '选车' }).click();
+    await screen(guest.page, 'carSelect');
+    await guest.page.keyboard.press('ArrowRight');
+    await guest.page.waitForTimeout(400);
+    await guest.page.keyboard.press('Enter');
+    await screen(guest.page, 'room');
+
+    // 房主选 1 圈；客人准备后房主才能开始（房主本身算已准备）。
+    await host.page.getByRole('button', { name: '1 圈' }).click();
+    await expect(guest.page.getByRole('button', { name: '1 圈' })).toHaveAttribute('aria-pressed', 'true');
+    const start = host.page.getByRole('button', { name: '开始比赛' });
+    await expect(start).toBeDisabled();
+    await guest.page.getByRole('button', { name: '准备', exact: true }).click();
+    await expect(start).toBeEnabled();
+    await start.click();
+
+    for (const { page } of [host, guest]) await screen(page, 'loading');
+    for (const { page } of [host, guest]) await screen(page, 'countdown', 120000);
+    for (const { page } of [host, guest]) await screen(page, 'racing', 30000);
+
+    const carIds = await Promise.all([host, guest].map(({ page }) => page.evaluate(() => window.__apex.state().carId)));
+    expect(carIds[0]).not.toBe(carIds[1]);
+    // 两边都看得到对方：名次框 x/2，对方昵称在屏幕上。
+    for (const { page } of [host, guest]) await expect(page.locator('.hud-position strong')).toHaveText(/^[12]\/2$/);
+    await expect(host.page.locator('.hud-tag', { hasText: '客人' })).toBeVisible({ timeout: 10000 });
+    await expect(guest.page.locator('.hud-tag', { hasText: '房主' })).toBeVisible({ timeout: 10000 });
+    await expect(host.page.getByText('第 1/1 圈')).toBeVisible();
+    await host.page.screenshot({ path: 'test-results/online-racing.png' });
+
+    // 暂停不冻结：开着暂停菜单比赛照常进行。
+    await guest.page.keyboard.press('Escape');
+    await screen(guest.page, 'paused');
+    const before = await guest.page.evaluate(() => window.__apex.state().lapTimeMs);
+    await guest.page.waitForTimeout(1500);
+    expect(await guest.page.evaluate(() => window.__apex.state().lapTimeMs)).toBeGreaterThan(before + 1000);
+    await guest.page.screenshot({ path: 'test-results/online-paused.png' });
+
+    // 房主冲线；客人退出比赛判未完成；两边看到结算（客人回到房间）。
+    host.finish();
+    await expect(host.page.locator('.hud-position strong')).toHaveText('1/2');
+    await guest.page.getByRole('button', { name: '退出比赛' }).click();
+    await screen(guest.page, 'room');
+    await screen(host.page, 'onlineResults', 30000);
+    const rows = host.page.locator('.online-results-table tbody tr');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText('房主');
+    await expect(rows.nth(1)).toContainText('客人');
+    await expect(rows.nth(1)).toContainText('未完成');
+    await host.page.screenshot({ path: 'test-results/online-results.png' });
+    await host.page.getByRole('button', { name: '返回房间' }).click();
+    await screen(host.page, 'room');
+    expect(await host.page.evaluate(() => window.__apex.state().lap)).toBe(0);
+  } finally {
+    await host.context.close();
+    await guest.context.close();
+  }
+});

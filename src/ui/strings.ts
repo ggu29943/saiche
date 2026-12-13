@@ -34,7 +34,7 @@ export const S = {
     inRace: '比赛进行中，等待本场结束…',
     loadingOthers: '等待其他玩家加载…',
     lap: (n: number, total: number) => `第 ${Math.min(n, total)}/${total} 圈`,
-    position: (place: number, total: number) => `${place}/${total}`,
+    positionLabel: '名次', position: (place: number, total: number) => `${place}/${total}`,
     finished: (place: number) => `完成！第 ${place} 名`,
     waitOthers: '等待其他玩家到达终点…',
     quit: '退出比赛', resume: '继续',

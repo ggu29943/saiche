@@ -223,7 +223,7 @@ export class RaceRoom extends DurableObject<Env> {
     const rows = [...room.players]
       .filter(item => item.status === 'finished' || item.status === 'dnf')
       .sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity))
-      .map(({ id, name, car, place, raceMs }) => ({ id, name, car, place, raceMs }));
+      .map(({ id, name, car, slot, place, raceMs }) => ({ id, name, car, slot, place, raceMs }));
     room.results = { race: room.race, track: room.track, laps: room.laps, rows };
     this.backToLobby();
   }

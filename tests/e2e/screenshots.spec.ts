@@ -54,6 +54,9 @@ test('captures the release screens for this device', async ({ page }, info) => {
   await page.waitForFunction(() => window.__apex.state().trackId === 'valley');
   await capture('mainMenu');
   await page.keyboard.press('Enter');
+  await screen('playMode');
+  await capture('playMode');
+  await page.keyboard.press('Enter');
   await screen('carSelect');
   await page.waitForFunction(() => window.__apex.state().carModel !== null);
   await capture('carSelect-hatch');

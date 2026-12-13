@@ -116,6 +116,9 @@ test('races against a friend ghost chosen on the track page', async ({ page }) =
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: '开始驾驶', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
+  // 1.3.0 起开始驾驶先弹出单人/多人，默认选中单人。
+  await page.waitForFunction(() => window.__apex?.state().screen === 'playMode');
+  await page.keyboard.press('Enter');
   await page.waitForFunction(() => {
     const state = window.__apex?.state();
     return state?.screen === 'carSelect' && state.carModel !== null;

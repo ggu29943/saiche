@@ -16,6 +16,7 @@ import { get, update } from './settings';
 import { RaceController, startGridInput } from './raceController';
 import { GhostView } from '@/render/ghostView';
 import { menuDriveInput, type DemoDrive } from './menuDriver';
+import { gridPose, type OnlineRace } from './onlineRace';
 
 // 好友幽灵车：录像、昵称，以及按好友所开的车加载的外形（可能和玩家的车不同）。
 export interface Opponent { frames: Float32Array; name: string; view: CarView }
@@ -38,6 +39,10 @@ export class DriveScene {
   race?: RaceController;
   ghostView?: GhostView;
   opponent?: Opponent;
+  /** 联机比赛（1.3.0）：有它时按发车格起步、按服务器时间发车、显示其他玩家。 */
+  online?: OnlineRace;
+  /** 联机暂停：比赛照常计时，只是松油门、踩刹车、忽略按键。 */
+  hold = false;
   private readonly reduced = matchMedia('(prefers-reduced-motion: reduce)');
   private brake = 0;
   throttleInput = 0;
@@ -76,7 +81,11 @@ export class DriveScene {
   startGrid(light: (count: number) => void) {
     this.ghostView?.dispose();
     this.progressS = this.track.data.startS - this.track.data.spawnBehindStart;
-    resetToTrack(this.vehicle, this.track, this.progressS);
+    if (this.online) {
+      const grid = gridPose(this.track, this.online.slot);
+      this.progressS = grid.s;
+      this.vehicle.reset(grid.pos, grid.yaw);
+    } else resetToTrack(this.vehicle, this.track, this.progressS);
     this.world.prev = { pos: [...this.vehicle.pos], q: [...this.vehicle.q] };
     this.world.accumulator = this.world.lastImpact = 0;
     this.elapsedSteps = this.nextResetStep = this.upsideDownSteps = 0;
@@ -87,7 +96,7 @@ export class DriveScene {
     this.camera.mode = 'chase';
     this.camera.reset();
     this.car.update(this.vehicle, this.vehicle.wheels, 1);
-    this.race = new RaceController(this.track, this.vehicle, light, this.opponent?.frames);
+    this.race = new RaceController(this.track, this.vehicle, light, this.opponent?.frames, this.online?.rules(() => this.race));
     this.addGhost();
     light(1);
   }
@@ -95,6 +104,7 @@ export class DriveScene {
   private addGhost() {
     this.ghostView = new GhostView(this.opponent?.view ?? this.car, this.opponent ? FRIEND_GHOST_COLOR : undefined);
     this.level.scene.add(this.ghostView.root);
+    this.online?.attach(this.level.scene, this.car);
   }
 
   setPaused(paused: boolean) {
@@ -135,6 +145,7 @@ export class DriveScene {
   }
 
   dispose() {
+    this.online?.dispose();
     window.clearInterval(this.physicsTimer);
     this.input?.setEnabled(false);
     this.ghostView?.dispose();
@@ -153,6 +164,11 @@ export class DriveScene {
     if (this.race?.phase === 'countdown') {
       this.brake = this.throttleInput = 0;
       return { ...startGridInput, assists };
+    }
+    if (this.hold) {
+      this.throttleInput = 0;
+      this.brake = 1;
+      return { steer: 0, throttle: 0, brake: 1, handbrake: 0, shift: 0, assists };
     }
     const intent = this.input!.intent();
     const controls = this.override ?? this.smoothing.step(intent, PHYSICS_DT);
@@ -201,7 +217,7 @@ export class DriveScene {
     if (this.input) {
       this.input.poll();
       for (const event of this.input.consumeEvents()) {
-        if (this.race?.phase === 'countdown') continue;
+        if (this.race?.phase === 'countdown' || this.hold) continue;
         if (event === 'pause' && this.onPause) {
           this.onPause();
           if (this.frozen) return 0;
@@ -227,8 +243,10 @@ export class DriveScene {
     if (this.race) {
       const racing=this.race.phase==='racing';
       this.display.setLaunchRush(racing && !this.reduced.matches ? .35*Math.max(0,1-this.race.timer.raceTime/.4) : 0);
-      const ghost=racing && get().showGhost ? this.race.ghost?.sample(this.race.timer.lapTime) : null;
+      // 联机时不显示自己的最佳圈幽灵车，免得和其他玩家的车混在一起。
+      const ghost=racing && get().showGhost && !this.online ? this.race.ghost?.sample(this.race.timer.lapTime) : null;
       this.ghostView?.update(ghost ?? null,this.car.carRoot.position);
+      this.online?.update(this.vehicle, this.race, this.car.carRoot.position);
     }
     if (!this.frozen || !this.race) {
       this.camera.update(this.demo ? dt : poseDt, this.car, this.vehicle, this.world.lastImpact, this.reduced.matches);

@@ -10,6 +10,8 @@ import { bestRecordKey, getJSON, getString, setJSON, setString, type BestRecord 
 
 export const startGridInput = { steer: 0, throttle: 0, brake: 0, handbrake: 1, shift: 0 } as const;
 type Notice = { type: 'reset' | 'best'; until: number; timeMs?: number };
+/** 联机比赛（1.3.0）：发车由服务器时间决定，跑满 laps 圈就报完成。 */
+export interface OnlineRules { startIn: () => number; laps: number; finish: () => void }
 export class RaceController {
   readonly timer: LapTimer;
   readonly recorder = new GhostRecorder();
@@ -25,8 +27,12 @@ export class RaceController {
   private readonly ghostKey: string;
 
   // opponent：好友幽灵车的录像。有它时幽灵车和实时差值都对比好友，破纪录也不换成自己的。
+  /** 联机：已跑完规定圈数。 */
+  finished = false;
+  private onlineLights = 1;
+
   constructor(readonly track: Track, readonly vehicle: Vehicle, private readonly light: (count: number) => void,
-    private readonly opponent?: Float32Array) {
+    private readonly opponent?: Float32Array, readonly online?: OnlineRules) {
     this.timer = new LapTimer(track);
     this.bestKey = bestRecordKey(track.data.id, vehicle.cfg.id);
     this.ghostKey = STORAGE_PREFIX+'ghost.v1.'+track.data.id+'.'+vehicle.cfg.id;
@@ -40,7 +46,10 @@ export class RaceController {
     if (opponent) this.ghost = new GhostTrack(opponent);
   }
 
-  get lights() { return this.phase === 'racing' ? 4 : 1+Math.floor(this.countdownSteps*PHYSICS_DT); }
+  get lights() {
+    if (this.phase === 'racing') return 4;
+    return this.online ? this.onlineLights : 1+Math.floor(this.countdownSteps*PHYSICS_DT);
+  }
   get wrongWay() { return this.wrongWayTime >= WRONG_WAY_S; }
   get deltaMs() {
     if (this.timer.lapTime < 3) return null;
@@ -56,6 +65,14 @@ export class RaceController {
   }
 
   step(projection: Projection | null) {
+    if (this.phase === 'countdown' && this.online) {
+      // 绿灯时刻由服务器给出：剩 3 秒内每秒亮一盏，到点发车。
+      const left = this.online.startIn();
+      if (left <= 0) { this.go(); return; }
+      const lights = Math.max(1, Math.min(3, 1 + Math.floor(COUNTDOWN_S - left / 1000)));
+      if (lights !== this.onlineLights) { this.onlineLights = lights; this.light(lights); }
+      return;
+    }
     if (this.phase === 'countdown') {
       const before=this.lights;
       this.countdownSteps++;
@@ -80,6 +97,10 @@ export class RaceController {
           if (!this.opponent) this.ghost=new GhostTrack(frames);
           setString(this.ghostKey,encodeGhost(frames)); setJSON(this.bestKey,this.best);
           this.newRecord=true; this.notice={type:'best',timeMs:event.timeMs,until:timer.raceTime+2.5};
+        }
+        if (this.online && !this.finished && timer.laps.length >= this.online.laps) {
+          this.finished = true;
+          this.online.finish();
         }
         this.recorder.reset();
         this.recorder.mark(0,timer.lapDist,vehicle);

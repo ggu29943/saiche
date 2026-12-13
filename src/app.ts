@@ -12,6 +12,9 @@ import type { CarConfig } from './physics/types';
 import { AutoQuality, initialQuality, type Quality } from './render/quality';
 import * as settings from './game/settings';
 import { DriveScene, type Opponent } from './game/driveScene';
+import type { OnlineSession } from './game/onlineSession';
+import { OnlineRace } from './game/onlineRace';
+import type { CarId } from './net/protocol';
 import { friendFrames, friendsOn } from './game/ghostLibrary';
 import { CarView } from './render/carView';
 import type { DemoDrive } from './game/menuDriver';
@@ -46,6 +49,11 @@ const isAbort = (error: unknown) => error instanceof DOMException && error.name 
 
 export class App {
   private drive?: DriveScene;
+  // 联机（1.3.0）：当前房间、本地正在加载或进行的比赛编号、是否已告诉服务器加载完成。
+  private online?: OnlineSession;
+  private offOnline?: () => void;
+  private onlineRace = -1;
+  private onlineLoaded = false;
   private viewer?: TrackViewer;
   private display?: RaceRenderer;
   private generation = 0;
@@ -171,8 +179,47 @@ export class App {
           if (this.drive?.track.data.id !== 'valley') this.requestedBackdrop = undefined;
         }
         if (id === 'loading') this.clearPreloads();
-      });
+      }, session => this.setOnline(session));
   }
+
+  private setOnline(session: OnlineSession | undefined) {
+    if (session === this.online) return;
+    this.offOnline?.();
+    this.offOnline = undefined;
+    this.online = session;
+    this.onlineRace = -1;
+    this.onlineLoaded = false;
+    if (session) this.offOnline = session.subscribe(this.onlineUpdate);
+  }
+
+  /** 房间状态一变就看看要不要切画面：开始加载、开始倒计时、显示结算。 */
+  private onlineUpdate = () => {
+    const session = this.online, menu = this.menu;
+    if (!session || !menu) return;
+    const { room } = session, me = session.me, id = menu.id;
+    if (room.phase === 'loading' && me?.status === 'loading' && room.race !== this.onlineRace) {
+      this.onlineRace = room.race;
+      this.onlineLoaded = false;
+      this.selection.trackId = room.track;
+      this.selection.carId = me.car;
+      this.selection.opponent = undefined;
+      void menu.show('loading');
+      return;
+    }
+    if (room.race !== this.onlineRace) return;
+    if ((room.phase === 'countdown' || room.phase === 'racing') && id === 'loading' && this.onlineLoaded && this.drive?.online) {
+      void menu.show('countdown');
+      return;
+    }
+    const inRace = id === 'loading' || id === 'countdown' || id === 'racing' || id === 'paused' || id === 'settings';
+    if (room.phase === 'lobby' && room.results?.race === this.onlineRace && inRace && (id !== 'settings' || this.drive?.online)) {
+      if (this.drive?.online) {
+        this.drive.hold = false;
+        this.drive.setPaused(true);
+      }
+      void menu.show('onlineResults');
+    }
+  };
 
   private syncPresentation = () => {
     const available = this.input.touchAvailable;
@@ -317,14 +364,20 @@ export class App {
 
   private pauseRace = () => {
     if (this.menu?.id !== 'racing' || !this.drive?.race || this.drive.frozen) return;
+    if (this.drive.online) {
+      // 联机不冻结：比赛照常计时，车原地刹住。
+      this.drive.hold = true;
+      void this.menu.show('paused');
+      return;
+    }
     this.drive.setPaused(true);
     this.audio.setPaused(true);
     void this.menu.show('paused');
   };
 
   private changeMenu = (id: MenuId) => {
-    if (id === 'paused' || id === 'results' || (id === 'settings' && this.drive?.race)) {
-      if (id === 'results') this.audio.endRace();
+    if (id === 'paused' || id === 'results' || id === 'onlineResults' || (id === 'settings' && this.drive?.race)) {
+      if (id === 'results' || id === 'onlineResults') this.audio.endRace();
       this.syncAudioPause();
       return;
     }
@@ -342,6 +395,7 @@ export class App {
       return;
     }
     if (id === 'racing') {
+      if (this.drive) this.drive.hold = false;
       if (this.drive?.frozen) this.drive.setPaused(false);
       this.menu?.countdown.update(4, this.drive?.race?.timer.raceTime ?? 0);
       if (this.syncPresentation()) this.pauseRace();
@@ -349,7 +403,7 @@ export class App {
       return;
     }
     // 离开结算页就释放比赛，避免旧画布的 data-ready 盖过山谷首帧前的预览。
-    if (id === 'mainMenu' && this.drive?.race) this.unloadTrack();
+    if ((id === 'mainMenu' || id === 'room') && this.drive?.race) this.unloadTrack();
     this.syncAudioPause();
     if (id === 'loading') {
       this.clearPreloads();
@@ -366,6 +420,13 @@ export class App {
         }
         if (generation===this.generation && this.menu?.id === 'loading' && this.drive && !this.demo) {
           progress(1, 'shaders');
+          if (this.drive.online) {
+            // 联机：告诉服务器加载完了，等所有人都好了再一起倒计时。
+            this.drive.online.session.loaded();
+            this.onlineLoaded = true;
+            this.menu.loading.waiting(S.online.loadingOthers);
+            return this.onlineUpdate();
+          }
           return this.menu.show('countdown');
         }
       });
@@ -611,7 +672,9 @@ export class App {
     const assets = new AssetManager(import.meta.env.BASE_URL + 'assets/');
     if (selection) {
       // 比赛加载时同时准备好友幽灵车（录像解码，好友开的车不同时加载那辆车的外形）。
-      const opponent = progress ? this.loadOpponent(trackId, selection.cfg.id, assets) : undefined;
+      const online = progress && this.online?.room.race === this.onlineRace && this.online.room.phase !== 'lobby' ? this.online : undefined;
+      const opponent = progress && !online ? this.loadOpponent(trackId, selection.cfg.id, assets) : undefined;
+      const remotes = online ? this.loadRemoteCars(online, trackId, selection.cfg.id, assets) : undefined;
       const level = await buildRaceScene(trackId, selection.cfg.id, {
         display, manager: assets, paint: selection.paintIndex, demo: selection.demo, beforeCompile: () => this.unloadTrack(),
       }, quality, progress);
@@ -623,6 +686,10 @@ export class App {
       this.drive = new DriveScene(display, level, this.input, selection.demo);
       const friend = await opponent;
       if (friend) this.drive.opponent = { frames: friend.frames, name: friend.name, view: friend.view ?? level.carView };
+      const views = await remotes;
+      if (online && views && this.generation === generation) {
+        this.drive.online = new OnlineRace(online, online.me?.slot ?? 0, online.room.laps, views);
+      }
       if (progress) {
         this.drive.onPause = this.pauseRace;
         this.drive.setPaused(true);
@@ -658,6 +725,18 @@ export class App {
       console.warn('[ghost] Could not load friend ghost', error);
       return undefined;
     }
+  }
+
+  /** 其他玩家开的车（和自己不同的）各加载一份外形，给半透明车用。 */
+  private async loadRemoteCars(session: OnlineSession, trackId: TrackId, own: CarId, assets: AssetManager) {
+    const views = new Map<CarId, CarView>();
+    const cars = new Set(session.room.players.filter(item => item.id !== session.you && item.status !== 'lobby').map(item => item.car));
+    cars.delete(own);
+    await Promise.all([...cars].map(async car => {
+      try { views.set(car, await CarView.load(CARS[car], trackId, assets)); }
+      catch (error) { console.warn('[online] Could not load car', car, error); }
+    }));
+    return views;
   }
 
   private cycleTrack() {

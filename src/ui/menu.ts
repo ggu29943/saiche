@@ -7,6 +7,7 @@ import { GhostsScreen } from './screens/ghosts';
 import { LobbyScreen } from './screens/lobby';
 import { PlayModeScreen } from './screens/playMode';
 import { RoomScreen } from './screens/room';
+import { OnlineResultsScreen } from './screens/onlineResults';
 import type { OnlineSession } from '@/game/onlineSession';
 import { get as settingsGet } from '@/game/settings';
 import { takeLinkedGhost } from '@/game/ghostLibrary';
@@ -31,7 +32,7 @@ import type { TouchOverlay } from './touchOverlay';
 import { UpdateNotice } from './updateNotice';
 import { checkForUpdate, isDismissed, updatesEnabled } from '@/platform/update';
 
-export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'ghosts' | 'playMode' | 'lobby' | 'room' | 'carSelect' | 'trackSelect' | 'loading' |
+export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'ghosts' | 'playMode' | 'lobby' | 'room' | 'onlineResults' | 'carSelect' | 'trackSelect' | 'loading' |
   'countdown' | 'racing' | 'paused' | 'results';
 
 export class Menu {
@@ -127,8 +128,10 @@ export class Menu {
         unmount: () => { this.countdown.unmount(); this.hud?.element.remove(); this.hud=undefined; },
       },
       paused: new PauseScreen(race, id => {
+        if (id === 'quit') { this.online?.quit(); void this.show('room'); return; }
         void this.show(id === 'racing' && race()?.phase === 'countdown' ? 'countdown' : id);
-      }),
+      }, () => Boolean(drive()?.online)),
+      onlineResults: new OnlineResultsScreen(() => this.online, () => { void this.show(this.online ? 'room' : 'mainMenu'); }),
       results: new ResultsScreen(race, id => { void this.show(id); }),
       settings: settingsScreen,
       help: this.help,
@@ -268,7 +271,7 @@ export class Menu {
       if (!this.shell.isConnected) this.root.prepend(this.shell);
       this.shell.classList.toggle('is-selection', id === 'carSelect' || id === 'trackSelect' || id === 'loading');
       this.shell.classList.toggle('is-live', id === 'countdown' || id === 'racing');
-      this.shell.classList.toggle('is-dialog', ['settings', 'help', 'ghosts', 'playMode', 'lobby', 'room'].includes(id));
+      this.shell.classList.toggle('is-dialog', ['settings', 'help', 'ghosts', 'playMode', 'lobby', 'room', 'onlineResults'].includes(id));
       this.shell.classList.toggle('is-front', id === 'title' || id === 'mainMenu');
       this.shell.classList.toggle('is-race-dialog', id === 'paused' || id === 'results' || (id === 'settings' && this.settingsReturn === 'paused'));
       const layer = h('div', { class: id === 'racing' ? 'menu-layer' : 'menu-layer screen-enter' });

@@ -11,12 +11,14 @@ export class PauseScreen implements Screen {
   private focus?: FocusList;
 
   constructor(private readonly race: () => RaceController | undefined,
-    private readonly choose: (screen: 'racing' | 'countdown' | 'settings' | 'results') => void) {}
+    private readonly choose: (screen: 'racing' | 'countdown' | 'settings' | 'results' | 'quit') => void,
+    private readonly online: () => boolean = () => false) {}
 
   mount(parent: HTMLElement) {
     const timer = this.race()?.timer;
     const best = timer?.fastestValidLap;
-    const actions = [
+    // 联机比赛不能重来、不冻结时间：只能继续或退出（判 DNF）。
+    const actions = this.online() ? [[S.online.resume, 'racing'], [S.online.quit, 'quit']] as const : [
       [S.pause.resume, 'racing'], [S.pause.restart, 'countdown'],
       [S.pause.settings, 'settings'], [S.pause.end, 'results'],
     ] as const;
@@ -25,7 +27,7 @@ export class PauseScreen implements Screen {
       h('section', { class: 'pause-menu' }, [
         h('header', { class: 'race-menu-header' }, [h('h1', { id: 'pause-title' }, [S.pause.title]), stripes()]),
         h('nav', { class: 'pause-actions', 'aria-labelledby': 'pause-title' }, choices),
-        h('p', { class: 'pause-summary num' }, [S.pause.summary(timer?.laps.length ?? 0, best ? formatLap(best.timeMs) : S.empty)]),
+        ...(this.online() ? [] : [h('p', { class: 'pause-summary num' }, [S.pause.summary(timer?.laps.length ?? 0, best ? formatLap(best.timeMs) : S.empty)])]),
       ]),
     ]);
     parent.append(this.root);

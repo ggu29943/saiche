@@ -42,7 +42,8 @@ export interface PlayerInfo {
   raceMs: number | null;
 }
 
-export interface ResultRow { id: string; name: string; car: CarId; place: number | null; raceMs: number | null }
+/** slot：发车格位，结算页按它取玩家颜色，和比赛中一致。 */
+export interface ResultRow { id: string; name: string; car: CarId; slot: number; place: number | null; raceMs: number | null }
 export interface RaceResults { race: number; track: TrackId; laps: LapCount; rows: ResultRow[] }
 
 export interface RoomInfo {

@@ -25,7 +25,22 @@ export class Minimap {
     this.element=circuitMap(track,200,19);
     this.element.append(this.ghost,this.player);
   }
-  update(player: {x:number; z:number}, ghost: {x:number; z:number} | null) {
+  /** 联机时其他玩家的点，按需增减，颜色跟玩家走。 */
+  private readonly others: SVGCircleElement[]=[];
+  update(player: {x:number; z:number}, ghost: {x:number; z:number} | null,
+    others: readonly { pos: readonly number[]; color: string }[] = []) {
+    while(this.others.length<others.length) {
+      const dot=svg('circle',{r:4.5,stroke:'#0b0b12','stroke-width':1.5});
+      this.others.push(dot);
+      this.element.insertBefore(dot,this.player);
+    }
+    this.others.forEach((dot,i)=>{
+      const other=others[i];
+      dot.style.display=other?'':'none';
+      if(!other) return;
+      dot.setAttribute('fill',other.color);
+      this.place(dot,{x:other.pos[0],z:other.pos[2]});
+    });
     this.place(this.player,player);
     this.ghost.style.display=ghost?'':'none';
     if(ghost) this.place(this.ghost,ghost);

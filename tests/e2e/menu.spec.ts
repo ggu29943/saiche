@@ -124,6 +124,8 @@ test('drives the full keyboard menu flow on coast and returns from results', asy
   await movingBackdrop(page, 'valley');
   await expect(page.getByRole('button', { name: '开始驾驶' })).toBeFocused();
   await page.keyboard.press('Enter');
+  await screen(page, 'playMode');
+  await page.keyboard.press('Enter');
   await screen(page, 'carSelect');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
@@ -322,6 +324,8 @@ test('car select keeps the main menu backdrop and the showroom for instant retur
     undefined, { polling: 30, timeout });
 
   await page.keyboard.press('Enter');
+  await screen(page, 'playMode');
+  await page.keyboard.press('Enter');
   await screen(page, 'carSelect');
   await showroomNow(30000);
   await page.keyboard.press('Escape');
@@ -330,6 +334,8 @@ test('car select keeps the main menu backdrop and the showroom for instant retur
   await backdropNow(1000);
   await expect(page.locator('#game canvas')).toHaveAttribute('data-ready', 'true');
 
+  await page.keyboard.press('Enter');
+  await screen(page, 'playMode');
   await page.keyboard.press('Enter');
   await screen(page, 'carSelect');
   await showroomNow(1000);

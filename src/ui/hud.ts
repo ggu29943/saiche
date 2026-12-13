@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import type { DriveScene } from '@/game/driveScene';
 import { formatDelta, formatLap } from '@/game/formatTime';
 import { clamp } from '@/math/scalar';
@@ -7,6 +8,9 @@ import { Minimap } from './minimap';
 import { tachSegments } from './selection';
 import { S, touchEditorStrings } from './strings';
 import { HUD_PANELS, type HudPanel, type TouchLayout } from './touchLayout';
+
+/** 昵称标签的显示距离（米）。 */
+const TAG_RANGE=150;
 
 function text(element: HTMLElement, next: string) {
   if (element.textContent !== next) element.textContent=next;
@@ -73,6 +77,13 @@ export class Hud {
   readonly element: HTMLElement;
   private gearNumber?: number;
   private flashUntil=0;
+  // 联机：实时名次和其他玩家头顶的昵称。
+  private readonly placeValue=h('strong',{class:'num'});
+  private readonly placeNote=h('small');
+  private readonly position=panel('hud-position',[h('span',{class:'hud-position-label'},[S.online.positionLabel]),this.placeValue,this.placeNote]);
+  private readonly tagLayer=h('div',{class:'hud-tags'});
+  private readonly tags=new Map<string,HTMLElement>();
+  private readonly projected=new Vector3();
 
   constructor(private readonly drive: DriveScene) {
     this.map=new Minimap(drive.track);
@@ -85,6 +96,10 @@ export class Hud {
     });
     this.element=h('div',{class:'hud'},[this.laps.element,h('div',{class:'hud-centre'},[this.delta,this.sector]),
       panel('hud-map',[this.map.element]),speedPanel,this.notice]);
+    if(drive.online) {
+      this.element.prepend(this.tagLayer);
+      this.element.querySelector('.hud-centre')!.prepend(this.position);
+    }
     // 和好友幽灵车比时：小地图圆点用好友色，实时差值下注明对手。
     if(drive.opponent){
       this.element.style.setProperty('--ghost','var(--friend-ghost)');
@@ -98,7 +113,8 @@ export class Hud {
     if(!race) return;
     const {timer}=race;
     const {lap,current,last,best}=this.laps;
-    text(lap,S.hud.lap(timer.lap)); text(current,formatLap(timer.lapTime*1000));
+    const online=this.drive.online;
+    text(lap,online?S.online.lap(timer.lap,online.laps):S.hud.lap(timer.lap)); text(current,formatLap(timer.lapTime*1000));
     const previous=timer.laps.at(-1);
     text(last,previous?formatLap(previous.timeMs):S.empty);
     text(best,race.best?formatLap(race.best.lapMs):S.empty);
@@ -144,6 +160,39 @@ export class Hud {
       this.atLimiter=vehicle.limiterCut;
       this.tach.style.setProperty('--rpm-flash',this.atLimiter?'rpm-limit .1s steps(1,end) infinite':'none');
     }
-    this.map.update(car.carRoot.position,ghostView?.root.visible?ghostView.root.position:null);
+    const markers=online?.markers() ?? [];
+    this.map.update(car.carRoot.position,ghostView?.root.visible?ghostView.root.position:null,markers);
+    if(online) {
+      const {place,total}=online.standing(race);
+      text(this.placeValue,S.online.position(place,total));
+      text(this.placeNote,race.finished?S.online.finished(place):'');
+      this.updateTags(markers);
+    }
+  }
+
+  /** 把其他玩家的位置投影到屏幕上，在车顶上方显示昵称；太远或在镜头后面就不显示。 */
+  private updateTags(markers: ReturnType<NonNullable<DriveScene['online']>['markers']>) {
+    const camera=this.drive.display.camera;
+    const seen=new Set<string>();
+    for(const marker of markers) {
+      let tag=this.tags.get(marker.id);
+      if(!tag) {
+        tag=h('span',{class:'hud-tag'},[marker.name]);
+        tag.style.setProperty('--tag-color',marker.color);
+        this.tags.set(marker.id,tag);
+        this.tagLayer.append(tag);
+      }
+      const point=this.projected.set(marker.pos[0],marker.pos[1]+1.3,marker.pos[2]);
+      const far=point.distanceTo(camera.position)>TAG_RANGE;
+      point.project(camera);
+      const visible=!far && point.z<1 && Math.abs(point.x)<1.1 && Math.abs(point.y)<1.1;
+      tag.style.display=visible?'':'none';
+      if(visible) {
+        tag.style.left=((point.x+1)*50).toFixed(2)+'%';
+        tag.style.top=((1-point.y)*50).toFixed(2)+'%';
+        seen.add(marker.id);
+      }
+    }
+    for(const [id,tag] of this.tags) if(!seen.has(id)) tag.style.display='none';
   }
 }

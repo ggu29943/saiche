@@ -57,5 +57,7 @@ export class LoadingScreen implements Screen {
     this.fill.setAttribute('stroke-dashoffset',String(1-value));
     this.needle.setAttribute('transform','rotate('+(135+270*value)+' 260 260)');
   }
+  /** 联机：自己加载完了，等别人。 */
+  waiting(note: string) { this.step.textContent = note; }
   unmount() { this.root?.remove(); }
 }

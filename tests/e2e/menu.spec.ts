@@ -31,6 +31,8 @@ test('drives both backgrounds and saves keyboard settings across reloads', async
   await screen(page, 'mainMenu');
   await movingBackdrop(page, 'valley');
   await expect(page.getByRole('button', { name: '开始驾驶' })).toBeFocused();
+  // 主菜单：开始驾驶 → 幽灵车 → 设置
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await screen(page, 'settings');
@@ -83,6 +85,8 @@ test('drives both backgrounds and saves keyboard settings across reloads', async
   await screen(page, 'title');
   await page.keyboard.press('Enter');
   await screen(page, 'mainMenu');
+  // 主菜单：开始驾驶 → 幽灵车 → 设置
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await screen(page, 'settings');

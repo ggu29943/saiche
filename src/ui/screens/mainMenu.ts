@@ -39,10 +39,10 @@ export class MainMenu implements Screen {
   private focus?: FocusList;
   private selected = 0;
 
-  constructor(private readonly choose: (id: 'drive' | 'settings' | 'help' | 'title') => void) {}
+  constructor(private readonly choose: (id: 'drive' | 'ghosts' | 'settings' | 'help' | 'title') => void) {}
 
   mount(parent: HTMLElement) {
-    const choices = (['drive', 'settings', 'help'] as const).map((id, i) => {
+    const choices = (['drive', 'ghosts', 'settings', 'help'] as const).map((id, i) => {
       const item = button(S.menu[id], () => {
         this.selected = i;
         this.choose(id);

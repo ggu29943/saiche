@@ -11,7 +11,9 @@ import { buildRaceScene, type LoadProgress, type RaceScene } from './game/raceSc
 import type { CarConfig } from './physics/types';
 import { AutoQuality, initialQuality, type Quality } from './render/quality';
 import * as settings from './game/settings';
-import { DriveScene } from './game/driveScene';
+import { DriveScene, type Opponent } from './game/driveScene';
+import { friendFrames, friendsOn } from './game/ghostLibrary';
+import { CarView } from './render/carView';
 import type { DemoDrive } from './game/menuDriver';
 import { CARS, TRACKS } from './data';
 import type { DebugApi } from './debug/debugApi';
@@ -603,6 +605,8 @@ export class App {
     if (display.quality !== quality && !this.drive && !this.viewer) display.setQuality(quality);
     const assets = new AssetManager(import.meta.env.BASE_URL + 'assets/');
     if (selection) {
+      // 比赛加载时同时准备好友幽灵车（录像解码，好友开的车不同时加载那辆车的外形）。
+      const opponent = progress ? this.loadOpponent(trackId, selection.cfg.id, assets) : undefined;
       const level = await buildRaceScene(trackId, selection.cfg.id, {
         display, manager: assets, paint: selection.paintIndex, demo: selection.demo, beforeCompile: () => this.unloadTrack(),
       }, quality, progress);
@@ -612,6 +616,8 @@ export class App {
       if (display.quality !== latest) display.setQuality(latest);
       this.demo = Boolean(selection.demo);
       this.drive = new DriveScene(display, level, this.input, selection.demo);
+      const friend = await opponent;
+      if (friend) this.drive.opponent = { frames: friend.frames, name: friend.name, view: friend.view ?? level.carView };
       if (progress) {
         this.drive.onPause = this.pauseRace;
         this.drive.setPaused(true);
@@ -632,6 +638,21 @@ export class App {
     this.intervals.length = 0;
     this.fps = 0;
     this.syncPresentation();
+  }
+
+  private async loadOpponent(trackId: TrackId, carId: CarConfig['id'], assets: AssetManager) {
+    const ghost = friendsOn(trackId).find(item => item.code === this.selection.opponent);
+    if (!ghost) return undefined;
+    try {
+      const [frames, view] = await Promise.all([
+        friendFrames(ghost),
+        ghost.car === carId ? undefined : CarView.load(CARS[ghost.car], trackId, assets),
+      ]);
+      return frames ? { frames, name: ghost.name, view } satisfies Partial<Opponent> : undefined;
+    } catch (error) {
+      console.warn('[ghost] Could not load friend ghost', error);
+      return undefined;
+    }
   }
 
   private cycleTrack() {

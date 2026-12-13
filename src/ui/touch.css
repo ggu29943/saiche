@@ -352,6 +352,11 @@
   #ui[data-touch] .track-info h2 { font-size: 14px; margin: 10px 0 5px; }
   #ui[data-touch] :is(.track-facts, .track-records) { font: 500 13px/1.3 var(--font); gap: 4px 7px; }
   #ui[data-touch] .track-facts { padding: 7px 0; }
+  /* 手机横屏高度有限：「对手」提到最佳圈列表之前，不用滚动就能看到。 */
+  #ui[data-touch] .track-info > .panel-content { display: flex; flex-direction: column; }
+  #ui[data-touch] .track-info :is(h2, .track-records) { order: 2; }
+  #ui[data-touch] .track-info .opponent-row { order: 1; margin-top: 8px; }
+  #ui[data-touch] .opponent-choice { height: 34px; font-size: 13px; }
   #ui[data-touch] .select-arrow { width: 48px; height: 48px; top: calc(50% - 24px); font-size: 34px; }
   #ui[data-touch] .select-arrow.previous { left: var(--touch-left); }
   #ui[data-touch] .select-arrow.next { left: auto; right: calc(var(--selection-width) + var(--touch-right) + 36px); }

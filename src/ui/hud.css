@@ -28,3 +28,8 @@
 @keyframes rpm-limit { 0%,100% { opacity:1; } 50% { opacity:.35; } }
 .hud-notice { top:32%; left:50%; transform:translateX(-50%) skewX(var(--skew)); padding:9px 24px;
   font:700 24px/1.3 var(--font); white-space:nowrap; }
+
+/* 好友幽灵车对战时的对手名（1.2.0）。 */
+.hud-opponent { display: block; margin-top: 2px; color: var(--friend-ghost); font: 700 11px/1.2 var(--font); text-align: center; letter-spacing: .04em; }
+.hud-delta:has(.hud-opponent) { height:auto; padding:5px 18px 4px; }
+.hud-delta:has(.hud-opponent) > .panel-content { display:flex; flex-direction:column; align-items:center; }

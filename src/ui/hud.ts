@@ -81,6 +81,11 @@ export class Hud {
     });
     this.element=h('div',{class:'hud'},[this.laps.element,h('div',{class:'hud-centre'},[this.delta,this.sector]),
       panel('hud-map',[this.map.element]),speedPanel,this.notice]);
+    // 和好友幽灵车比时：小地图圆点用好友色，实时差值下注明对手。
+    if(drive.opponent){
+      this.element.style.setProperty('--ghost','var(--friend-ghost)');
+      this.delta.firstElementChild!.append(h('small',{class:'hud-opponent'},[S.hud.versus(drive.opponent.name||S.ghosts.anonymous)]));
+    }
     this.update();
   }
 

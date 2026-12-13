@@ -77,3 +77,12 @@
 .grid-go[hidden],.grid-hints[hidden],.grid-overlay[hidden] { display:none; }
 .grid-hints { position:absolute; bottom:5%; left:50%; transform:translateX(-50%); display:flex; flex-wrap:wrap; width:max-content;
   max-width:88%; justify-content:center; gap:9px 15px; padding:12px 18px; background:var(--panel); font-size:12px; }
+
+/* 选赛道页的「对手」一行（1.2.0）。 */
+.opponent-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.opponent-label { color: var(--text-dim); font: 700 13px/1 var(--font); letter-spacing: .12em; }
+.opponent-choice { flex: 1; min-width: 0; height: 36px; padding: 0 14px; font: 700 14px/1 var(--font); text-align: left; }
+.opponent-choice > .unskew { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
+.opponent-choice.is-friend { color: var(--friend-ghost); border-color: color-mix(in srgb, var(--friend-ghost) 55%, transparent); }
+.opponent-choice:disabled { opacity: .55; cursor: default; }
+.opponent-chevron { color: var(--text-dim); font-size: 20px; }

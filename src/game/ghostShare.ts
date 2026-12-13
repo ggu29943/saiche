@@ -58,7 +58,8 @@ class Writer {
 
 class Reader {
   private offset = 0;
-  constructor(private readonly bytes: Uint8Array) {}
+  private readonly bytes: Uint8Array;
+  constructor(bytes: Uint8Array) { this.bytes = bytes; }
   varint() {
     let result = 0, shift = 0;
     for (;;) {

@@ -3,6 +3,8 @@ import type { DriveScene } from '@/game/driveScene';
 import type { AudioEngine } from '@/audio/audioEngine';
 import type { InputManager } from '@/input/inputManager';
 import { h, MenuNav } from './dom';
+import { GhostsScreen } from './screens/ghosts';
+import { takeLinkedGhost } from '@/game/ghostLibrary';
 import { HelpScreen } from './screens/help';
 import { MainMenu } from './screens/mainMenu';
 import { PauseScreen } from './screens/pause';
@@ -24,7 +26,7 @@ import type { TouchOverlay } from './touchOverlay';
 import { UpdateNotice } from './updateNotice';
 import { checkForUpdate, isDismissed, updatesEnabled } from '@/platform/update';
 
-export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'carSelect' | 'trackSelect' | 'loading' |
+export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'ghosts' | 'carSelect' | 'trackSelect' | 'loading' |
   'countdown' | 'racing' | 'paused' | 'results';
 
 export class Menu {
@@ -36,6 +38,8 @@ export class Menu {
   readonly loading: LoadingScreen;
   readonly carSelect: CarSelect;
   private readonly help: HelpScreen;
+  readonly ghosts: GhostsScreen;
+  private linkedGhost = takeLinkedGhost();
   private readonly touchEditor: TouchEditor;
   private readonly updateNotice = new UpdateNotice();
   private readonly screens: Record<MenuId, Screen>;
@@ -55,6 +59,7 @@ export class Menu {
     this.carSelect = new CarSelect(selection, showroom, () => { void this.show('trackSelect'); }, () => { void this.show('mainMenu'); });
     const race = () => drive()?.race;
     this.help = new HelpScreen(() => { void this.show('mainMenu'); });
+    this.ghosts = new GhostsScreen(() => { void this.show('mainMenu'); });
     const applyTouchLayout = (layout: TouchLayout) => {
       this.touch.setLayout(layout);
       settingsScreen.refreshTouchLayout();
@@ -74,7 +79,11 @@ export class Menu {
       title: new Title(() => {
         this.audio.unlock();
         this.audio.play('confirm');
-        void this.show('mainMenu');
+        // 从分享链接打开：第一次离开标题页直接进「幽灵车」页并自动导入。
+        const code = this.linkedGhost;
+        this.linkedGhost = undefined;
+        if (code) this.ghosts.importOnOpen(code);
+        void this.show(code ? 'ghosts' : 'mainMenu');
       }, startup),
       mainMenu: new MainMenu(id => { void this.show(id === 'drive' ? 'carSelect' : id); }),
       carSelect: this.carSelect,
@@ -96,6 +105,7 @@ export class Menu {
       results: new ResultsScreen(race, id => { void this.show(id); }),
       settings: settingsScreen,
       help: this.help,
+      ghosts: this.ghosts,
     };
     // 触屏操作时不显示键盘/手柄的「当前选中」高亮，否则点过的按钮看起来像按下去弹不回来；
     // 一用键盘或手柄（MenuNav 只接收这两种输入）就恢复高亮。
@@ -226,7 +236,7 @@ export class Menu {
       if (!this.shell.isConnected) this.root.prepend(this.shell);
       this.shell.classList.toggle('is-selection', id === 'carSelect' || id === 'trackSelect' || id === 'loading');
       this.shell.classList.toggle('is-live', id === 'countdown' || id === 'racing');
-      this.shell.classList.toggle('is-dialog', id === 'settings' || id === 'help');
+      this.shell.classList.toggle('is-dialog', id === 'settings' || id === 'help' || id === 'ghosts');
       this.shell.classList.toggle('is-front', id === 'title' || id === 'mainMenu');
       this.shell.classList.toggle('is-race-dialog', id === 'paused' || id === 'results' || (id === 'settings' && this.settingsReturn === 'paused'));
       const layer = h('div', { class: id === 'racing' ? 'menu-layer' : 'menu-layer screen-enter' });

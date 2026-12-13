@@ -17,6 +17,10 @@ import { RaceController, startGridInput } from './raceController';
 import { GhostView } from '@/render/ghostView';
 import { menuDriveInput, type DemoDrive } from './menuDriver';
 
+// 好友幽灵车：录像、昵称，以及按好友所开的车加载的外形（可能和玩家的车不同）。
+export interface Opponent { frames: Float32Array; name: string; view: CarView }
+const FRIEND_GHOST_COLOR = '#C9A2FF';
+
 export type DriveOverride = Pick<DriveInput, 'steer' | 'throttle' | 'brake' | 'handbrake'>;
 
 export class DriveScene {
@@ -33,6 +37,7 @@ export class DriveScene {
   onPause?: () => void;
   race?: RaceController;
   ghostView?: GhostView;
+  opponent?: Opponent;
   private readonly reduced = matchMedia('(prefers-reduced-motion: reduce)');
   private brake = 0;
   throttleInput = 0;
@@ -81,10 +86,14 @@ export class DriveScene {
     this.camera.mode = 'chase';
     this.camera.reset();
     this.car.update(this.vehicle, this.vehicle.wheels, 1);
-    this.race = new RaceController(this.track, this.vehicle, light);
-    this.ghostView = new GhostView(this.car);
-    this.level.scene.add(this.ghostView.root);
+    this.race = new RaceController(this.track, this.vehicle, light, this.opponent?.frames);
+    this.addGhost();
     light(1);
+  }
+
+  private addGhost() {
+    this.ghostView = new GhostView(this.opponent?.view ?? this.car, this.opponent ? FRIEND_GHOST_COLOR : undefined);
+    this.level.scene.add(this.ghostView.root);
   }
 
   setPaused(paused: boolean) {
@@ -120,10 +129,7 @@ export class DriveScene {
     this.car.update(this.world.interpolated(), this.vehicle.wheels, this.world.accumulator / PHYSICS_DT, this.brake);
     this.camera.update(0, this.car, this.vehicle, 0, this.reduced.matches);
     this.level.environment.update(this.car.carRoot.position, this.display.camera.position);
-    if (this.race) {
-      this.ghostView = new GhostView(this.car);
-      this.level.scene.add(this.ghostView.root);
-    }
+    if (this.race) this.addGhost();
   }
 
   dispose() {

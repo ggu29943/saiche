@@ -6,7 +6,8 @@ import { button } from './components';
 import { h } from './dom';
 import { selectionStrings as text } from './strings';
 
-export interface Selection { carId: CarConfig['id']; trackId: TrackData['id'] }
+// opponent：要比的好友幽灵车分享码；不填就和自己的最佳圈比。
+export interface Selection { carId: CarConfig['id']; trackId: TrackData['id']; opponent?: string }
 export function stepBar(active: 1 | 2) {
   const step = (i: 1 | 2, label: string) => h('span', { class: 'select-step', 'aria-current': active === i ? 'step' : undefined },
     [h('b', {class:'num'}, ['0' + i]), label]);

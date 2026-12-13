@@ -1,5 +1,6 @@
 import { CAR_IDS, CARS, TRACK_IDS } from '@/data';
 import { formatLap } from '@/game/formatTime';
+import { friendsOn } from '@/game/ghostLibrary';
 import { bestRecordKey, getJSON, type BestRecord } from '@/game/storage';
 import { pmod } from '@/math/scalar';
 import type { Track } from '@/track/track';
@@ -35,17 +36,38 @@ export class TrackSelect implements Screen {
       panel('selection-info track-info',[h('span',{class:'drive-tag'},[S.track.time[id]]),h('h1',{},[track.data.name]),
         h('p',{class:'selection-description'},[track.data.description]),h('dl',{class:'track-facts'},[
           h('dt',{},[S.track.length]),h('dd',{class:'num'},[facts[0]]),h('dt',{},[S.track.elevation]),h('dd',{class:'num'},[facts[1]])]),
-        h('h2',{},[S.track.bests]),h('dl',{class:'track-records'},records)]),
+        h('h2',{},[S.track.bests]),h('dl',{class:'track-records'},records),this.opponentRow()]),
       ...arrows(d=>this.change(d)),h('footer',{class:'select-footer'},[
         h('div',{class:'select-pages'},TRACK_IDS.map(trackId=>h('i',{class:trackId===id?'selected':''}))),
         keyHint('← →',text.track),keyHint('Esc',menuStrings.back)]),button(S.settings.back,this.back,'select-back'),
       button(text.confirm,this.next,'select-confirm'));
+  }
+  // 对手：我的最佳圈，或本赛道上导入过的好友幽灵车。点按或上下键循环切换。
+  private opponents() {
+    return [undefined, ...friendsOn(this.selection.trackId).map(ghost => ghost.code)];
+  }
+  private opponentRow() {
+    const friends = friendsOn(this.selection.trackId);
+    if (!friends.some(ghost => ghost.code === this.selection.opponent)) this.selection.opponent = undefined;
+    const ghost = friends.find(item => item.code === this.selection.opponent);
+    const label = ghost ? S.opponent.friend(ghost.name || S.ghosts.anonymous, formatLap(ghost.lapMs)) : S.opponent.mine;
+    const choice = button(label, () => this.cycleOpponent(1), 'opponent-choice' + (ghost ? ' is-friend' : ''));
+    choice.disabled = friends.length === 0;
+    choice.firstElementChild!.append(h('span',{class:'opponent-chevron','aria-hidden':'true'},['›']));
+    return h('div',{class:'opponent-row'},[h('span',{class:'opponent-label'},[S.opponent.label]),choice]);
+  }
+  private cycleOpponent(dir: -1 | 1) {
+    const list = this.opponents();
+    if (list.length < 2) return;
+    this.selection.opponent = list[pmod(list.indexOf(this.selection.opponent) + dir, list.length)];
+    this.refresh();
   }
   private change(dir: -1 | 1) {
     this.selection.trackId=TRACK_IDS[pmod(TRACK_IDS.indexOf(this.selection.trackId)+dir,TRACK_IDS.length)]; this.refresh();
   }
   onAction(a: MenuAction) {
     if(a==='left'||a==='right') this.change(a==='left'?-1:1);
+    if(a==='up'||a==='down') this.cycleOpponent(a==='up'?-1:1);
     if(a==='confirm') this.next();
     if(a==='back') this.back();
   }

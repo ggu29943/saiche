@@ -24,7 +24,9 @@ export class RaceController {
   private readonly bestKey: string;
   private readonly ghostKey: string;
 
-  constructor(readonly track: Track, readonly vehicle: Vehicle, private readonly light: (count: number) => void) {
+  // opponent：好友幽灵车的录像。有它时幽灵车和实时差值都对比好友，破纪录也不换成自己的。
+  constructor(readonly track: Track, readonly vehicle: Vehicle, private readonly light: (count: number) => void,
+    private readonly opponent?: Float32Array) {
     this.timer = new LapTimer(track);
     this.bestKey = bestRecordKey(track.data.id, vehicle.cfg.id);
     this.ghostKey = STORAGE_PREFIX+'ghost.v1.'+track.data.id+'.'+vehicle.cfg.id;
@@ -35,6 +37,7 @@ export class RaceController {
     const frames = encoded && this.best ? decodeGhost(encoded) : null;
     // A failed storage write can leave a ghost from an older lap next to the new record.
     if (frames && this.best && Math.abs(frames[frames.length-9]*1000-this.best.lapMs) <= 35) this.ghost = new GhostTrack(frames);
+    if (opponent) this.ghost = new GhostTrack(opponent);
   }
 
   get lights() { return this.phase === 'racing' ? 4 : 1+Math.floor(this.countdownSteps*PHYSICS_DT); }
@@ -74,7 +77,7 @@ export class RaceController {
         if (event.valid && (!this.best || event.timeMs < this.best.lapMs)) {
           const frames=this.recorder.finish();
           this.best={ lapMs:event.timeMs,sectorsMs:event.sectorsMs,dateIso:new Date().toISOString(),assists:{...get().assists} };
-          this.ghost=new GhostTrack(frames);
+          if (!this.opponent) this.ghost=new GhostTrack(frames);
           setString(this.ghostKey,encodeGhost(frames)); setJSON(this.bestKey,this.best);
           this.newRecord=true; this.notice={type:'best',timeMs:event.timeMs,until:timer.raceTime+2.5};
         }

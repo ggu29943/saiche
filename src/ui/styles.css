@@ -10,6 +10,7 @@
   --bad: #FF5A5A;             /* 比最佳慢 */
   --best: #B57BFF;            /* 个人最佳 */
   --ghost: #7FD1FF;
+  --friend-ghost: #C9A2FF;    /* 好友幽灵车：与自己的蓝色幽灵车区分 */
   --panel: rgba(10, 12, 17, 0.74);
   --panel-solid: #0E1117;
   --line: rgba(255, 255, 255, 0.10);

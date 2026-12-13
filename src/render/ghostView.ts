@@ -15,7 +15,8 @@ export class GhostView {
   private last?: Vector3;
   private readonly radius: number;
 
-  constructor(car: CarView) {
+  constructor(car: CarView, color = '#7FD1FF') {
+    this.material.color.set(color);
     const model = car.modelOffset.clone(true);
     model.traverse(node => {
       if (node instanceof Mesh) {

@@ -6,8 +6,8 @@
   "compatibility_date": "2026-12-13",
   "observability": { "enabled": true, "traces": { "enabled": true } },
   "kv_namespaces": [
-    // 部署时由 wrangler 自动创建并回填 id。
-    { "binding": "GHOSTS" }
+    // 首次部署时由 wrangler 自动创建（名称 apex-ghost-share-ghosts）。
+    { "binding": "GHOSTS", "id": "61038477ca214cafaec0896a446e65a2" }
   ],
   "ratelimits": [
     // 按来访 IP 计：每分钟最多上传 5 次、取回 60 次。

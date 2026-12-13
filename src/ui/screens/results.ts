@@ -39,7 +39,7 @@ export class ResultsScreen implements Screen {
       button(S.results.menu, () => this.choose('mainMenu'), 'main-menu-button result-choice'),
     ];
     const badge = h('span', { class: 'tag record-badge' }, [h('span', { class: 'unskew' }, [S.results.newRecord])]);
-    this.root = h('main', { class: 'menu-stage menu-dialog', 'aria-labelledby': 'results-title' }, [
+    this.root = h('main', { class: 'menu-stage menu-dialog results-screen', 'aria-labelledby': 'results-title' }, [
       panel('result-panel', [
         h('header', { class: 'race-menu-header' }, [
           h('div', {}, [race?.newRecord ? badge : null, h('h1', { id: 'results-title' }, [S.results.title])]), stripes(),

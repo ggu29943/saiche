@@ -302,6 +302,27 @@
   #ui[data-touch] .pause-menu h1 { font-size: 28px; }
   #ui[data-touch] .pause-actions { gap: 10px; margin: 14px 0; }
   #ui[data-touch] .pause-choice { height: 50px; font-size: 18px; }
+  /* 规格未指定：手机横屏的结算页同样不随舞台缩小，圈速表过高时上下滚动。 */
+  #ui[data-touch] .results-screen {
+    inset: 0; width: auto; height: auto; transform: none;
+    padding: calc(env(safe-area-inset-top) + 8px) env(safe-area-inset-right) calc(env(safe-area-inset-bottom) + 8px) env(safe-area-inset-left);
+    box-sizing: border-box;
+  }
+  #ui[data-touch] :is(.result-panel, .online-results-panel) {
+    box-sizing: border-box; width: min(680px, calc(100% - 32px)); padding: 14px 28px 14px; overflow-y: auto;
+    max-height: calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
+  }
+  #ui[data-touch] .result-panel h1 { font-size: 28px; }
+  #ui[data-touch] .race-menu-header .stripe-group { --stripe-width: 20px; }
+  #ui[data-touch] .result-times {
+    max-height: calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 170px);
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 170px);
+    margin: 10px 0 12px;
+  }
+  #ui[data-touch] .result-times :is(th, td) { padding: 9px 8px; }
+  #ui[data-touch] .result-times td.no-laps { padding: 18px 0; }
+  #ui[data-touch] .result-choice { width: auto; flex: 1; height: 48px; font-size: 18px; }
   #ui[data-touch] .hero-lockup { left: calc(var(--touch-left) + 14px); top: 23%; }
   #ui[data-touch] .hero-lockup > .stripe-group { top: -24px; --stripe-width: 34px; }
   #ui[data-touch] .hero-lockup .stripe { height: 6px; }

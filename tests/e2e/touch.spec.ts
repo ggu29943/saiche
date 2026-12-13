@@ -157,6 +157,7 @@ test('uses the landscape menus, holds the accelerator and pauses in portrait', a
   await expect(drive).toBeVisible();
   await fits(page, '.menu-brand, .menu-choices, .best-board');
   await drive.tap();
+  await page.getByRole('button', { name: /^单人/ }).tap();
 
   await expect(page.getByRole('heading', { name: '雨燕 GTi' })).toBeVisible();
   const selection = '.select-steps, .selection-info, .select-footer, .select-arrow, .select-back, .select-confirm';

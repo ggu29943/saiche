@@ -87,7 +87,11 @@ test('two players race in one room: synced start, remote car, quit and results',
     await screen(guest.page, 'paused');
     const before = await guest.page.evaluate(() => window.__apex.state().lapTimeMs);
     await guest.page.waitForTimeout(1500);
-    expect(await guest.page.evaluate(() => window.__apex.state().lapTimeMs)).toBeGreaterThan(before + 1000);
+    const held = await guest.page.evaluate(() => window.__apex.state());
+    expect(held.lapTimeMs).toBeGreaterThan(before + 1000);
+    // 停着暂停时车要原地不动：自动挡踩住刹车会挂倒挡往后开（1.3.0 验收时发现）。
+    expect(held.gear).not.toBe(-1);
+    expect(Math.abs(held.speedKmh)).toBeLessThan(1);
     await guest.page.screenshot({ path: 'test-results/online-paused.png' });
 
     // 房主冲线；客人退出比赛判未完成；两边看到结算（客人回到房间）。

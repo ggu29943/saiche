@@ -18,6 +18,9 @@ import { GhostView } from '@/render/ghostView';
 import { menuDriveInput, type DemoDrive } from './menuDriver';
 import { gridPose, type OnlineRace } from './onlineRace';
 
+/** 联机暂停时，车速高于这个值（km/h）才踩刹车，低于就改拉手刹。规格未指定。 */
+const HOLD_BRAKE_KMH = 4;
+
 // 好友幽灵车：录像、昵称，以及按好友所开的车加载的外形（可能和玩家的车不同）。
 export interface Opponent { frames: Float32Array; name: string; view: CarView }
 const FRIEND_GHOST_COLOR = '#C9A2FF';
@@ -166,9 +169,12 @@ export class DriveScene {
       return { ...startGridInput, assists };
     }
     if (this.hold) {
+      // 往前开时踩刹车；快停下（或已挂倒挡）就只拉手刹。
+      // 自动挡下停车后一直踩刹车会挂上倒挡，倒挡里刹车又变成倒车油门，车会自己往后开。
+      const braking = this.vehicle.gear > 0 && this.vehicle.speedKmh() > HOLD_BRAKE_KMH;
       this.throttleInput = 0;
-      this.brake = 1;
-      return { steer: 0, throttle: 0, brake: 1, handbrake: 0, shift: 0, assists };
+      this.brake = braking ? 1 : 0;
+      return { steer: 0, throttle: 0, brake: this.brake, handbrake: braking ? 0 : 1, shift: 0, assists };
     }
     const intent = this.input!.intent();
     const controls = this.override ?? this.smoothing.step(intent, PHYSICS_DT);

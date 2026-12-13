@@ -30,6 +30,10 @@ android {
             storePassword 'android'
             keyAlias 'androiddebugkey'
             keyPassword 'android'
+            // minSdk 24 时 AGP 默认只签 v2。部分 vivo/OPPO 安装器要求 v1（JAR）签名，
+            // 缺少时报「安装包缺乏开发者证书」，所以两种都签。
+            enableV1Signing true
+            enableV2Signing true
         }
     }
     buildTypes {

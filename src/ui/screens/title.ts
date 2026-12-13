@@ -12,7 +12,7 @@ type IntroState = 'loading' | 'ready' | 'reveal';
 // 游戏名至少浮现这么久才变成提示，防止缓存命中时一闪而过。
 const MIN_INTRO_MS = 1400;
 const INTRO_SCALE = 1.12;
-// 居中时游戏名中心落在舞台高度的这个比例处，下方留给进度条和提示。
+// 居中时游戏名中心落在舞台可见高度的这个比例处，下方留给进度条和提示。
 const INTRO_CENTER_Y = .44;
 const PROMPT_GAP = .14;
 // 提示文字展开到可读后才接受点按（条收拢 500 ms 延迟 + 250 ms 错开）。
@@ -20,6 +20,25 @@ const ARM_DELAY_MS = 1000;
 // 游戏名归位 1800 ms，圆洞和对焦 1500 ms，同时起步。
 const REVEAL_MS = 1800;
 const REDUCED_REVEAL_MS = 220;
+
+// 规格未指定：从 iOS 主屏幕启动或转屏时，布局视口可能比实际可见区域高。
+// 在视口坐标里取交集，再换算回舞台坐标，兼容桌面和大屏平板的等比缩放。
+function visibleStage(stage: HTMLElement) {
+  const rect = stage.getBoundingClientRect();
+  const viewport = window.visualViewport;
+  const top = viewport?.offsetTop ?? 0;
+  let height = Math.min(innerHeight, viewport?.height || innerHeight);
+  const standalone = matchMedia('(display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone;
+  // 独立窗口转屏时两个视口可能同时滞后，iOS 的 screen 尺寸也可能仍按竖屏排列。
+  const shortSide = Math.min(screen.width, screen.height);
+  if (standalone && innerWidth > innerHeight && shortSide > 0) height = Math.min(height, shortSide);
+  const start = Math.max(rect.top, top);
+  const end = Math.min(rect.bottom, top + height);
+  if (end <= start) return;
+  const units = stage.offsetHeight / rect.height;
+  return { top: (start - rect.top) * units, height: (end - start) * units, center: (start + end) / 2 };
+}
 
 export class Title implements Screen {
   readonly id = 'title';
@@ -34,6 +53,8 @@ export class Title implements Screen {
   private readonly timers = new Set<number>();
   private unsubscribe?: () => void;
   private placeFrame = 0;
+  private placement?: AbortController;
+  private sizes?: ResizeObserver;
   private readonly progress = h('span', {
     class: 'intro-bar', role: 'progressbar', 'aria-label': S.title, 'aria-valuemin': '0', 'aria-valuemax': '100',
   });
@@ -67,11 +88,21 @@ export class Title implements Screen {
     if (this.introPending) this.mountIntro(root, lockup);
     root.append(this.element);
     if (this.intro) {
-      // 网页字体加载前后游戏名宽度不同，等字体就绪再量，否则居中位置会偏。
+      const stage = this.element;
+      this.placement = new AbortController();
+      const { signal } = this.placement;
+      // 字体、舞台和可视区域可能分帧就绪，后续变化不一定触发 window.resize。
       void document.fonts.ready.then(() => {
-        if (this.intro) this.placeFrame = requestAnimationFrame(this.placeIntro);
+        if (signal.aborted) return;
+        window.addEventListener('resize', this.schedulePlacement, { signal });
+        window.addEventListener('pageshow', this.schedulePlacement, { signal });
+        window.visualViewport?.addEventListener('resize', this.schedulePlacement, { signal });
+        window.visualViewport?.addEventListener('scroll', this.schedulePlacement, { signal });
+        this.sizes = new ResizeObserver(this.schedulePlacement);
+        this.sizes.observe(stage);
+        this.sizes.observe(lockup);
+        this.schedulePlacement();
       });
-      window.addEventListener('resize', this.placeIntro);
     }
     this.element.addEventListener('click', this.begin);
     window.addEventListener('keydown', this.onKey, true);
@@ -102,26 +133,39 @@ export class Title implements Screen {
     this.refresh();
   }
 
-  // 舞台排好版后再量：把游戏名中心移到舞台水平中央，进度条和提示放在它下方。
-  // 电脑上舞台是 1440×810 整体缩放，手机横屏铺满屏幕，所以只能量，不能写死。
+  private schedulePlacement = () => {
+    if (!this.placeFrame) this.placeFrame = requestAnimationFrame(this.placeIntro);
+  };
+
+  private stopPlacement() {
+    this.placement?.abort();
+    this.placement = undefined;
+    this.sizes?.disconnect();
+    this.sizes = undefined;
+    cancelAnimationFrame(this.placeFrame);
+    this.placeFrame = 0;
+  }
+
   private placeIntro = () => {
     this.placeFrame = 0;
     const stage = this.element;
     const lockup = stage?.querySelector<HTMLElement>('.hero-lockup');
     const title = lockup?.querySelector<HTMLElement>('.hero-title');
-    if (!stage || !lockup || !title || !this.intro) return;
-    if (!stage.offsetWidth || !title.offsetWidth) {
-      this.placeFrame = requestAnimationFrame(this.placeIntro);
-      return;
-    }
+    if (!stage || !lockup || !title || !this.overlay || !this.intro) return;
+    const visible = visibleStage(stage);
+    if (!visible || !title.offsetWidth) return;
     const originX = title.offsetLeft + title.offsetWidth / 2;
     const originY = title.offsetTop + title.offsetHeight / 2;
-    const centerY = stage.offsetHeight * INTRO_CENTER_Y;
+    const centerY = visible.top + visible.height * INTRO_CENTER_Y;
+    const x = stage.offsetWidth / 2 - lockup.offsetLeft - originX;
+    const y = centerY - lockup.offsetTop - originY;
+    const promptTop = centerY + title.offsetHeight * INTRO_SCALE / 2 + visible.height * PROMPT_GAP;
+    const maskY = visible.center - this.overlay.getBoundingClientRect().top;
     lockup.style.transformOrigin = `${originX}px ${originY}px`;
-    lockup.style.setProperty('--intro-x', `${stage.offsetWidth / 2 - lockup.offsetLeft - originX}px`);
-    lockup.style.setProperty('--intro-y', `${centerY - lockup.offsetTop - originY}px`);
-    stage.style.setProperty('--intro-prompt-top',
-      `${centerY + title.offsetHeight * INTRO_SCALE / 2 + stage.offsetHeight * PROMPT_GAP}px`);
+    lockup.style.setProperty('--intro-x', `${x}px`);
+    lockup.style.setProperty('--intro-y', `${y}px`);
+    stage.style.setProperty('--intro-prompt-top', `${promptTop}px`);
+    this.overlay.style.setProperty('--intro-mask-y', `${maskY}px`);
     stage.dataset.placed = '';
   };
 
@@ -152,13 +196,13 @@ export class Title implements Screen {
   };
 
   private reveal() {
+    this.stopPlacement();
     // 软边从 60% 半径开始变黑，所以终点半径 = 对角线一半 ÷ 0.6，圆洞结束时四角刚好全透。
     this.overlay!.style.setProperty('--intro-end', `${Math.ceil(Math.hypot(innerWidth, innerHeight) / 2 / .6) + 2}px`);
     this.setIntro('reveal');
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!reduced && typeof CSS.registerProperty !== 'function') this.overlay!.classList.add('fade-only');
     this.later(() => {
-      window.removeEventListener('resize', this.placeIntro);
       this.overlay?.remove();
       this.overlay = undefined;
       this.focus?.remove();
@@ -196,8 +240,7 @@ export class Title implements Screen {
     this.unsubscribe = undefined;
     for (const id of this.timers) window.clearTimeout(id);
     this.timers.clear();
-    cancelAnimationFrame(this.placeFrame);
-    window.removeEventListener('resize', this.placeIntro);
+    this.stopPlacement();
     this.intro = undefined;
     window.removeEventListener('keydown', this.onKey, true);
     this.element?.removeEventListener('click', this.begin);

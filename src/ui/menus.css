@@ -64,8 +64,8 @@
   position: absolute; inset: 0; background: #000; cursor: progress;
   --intro-r: 0px;
   /* 软边：半径 60% 以内全透，往外渐变到全黑。 */
-  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent calc(var(--intro-r) * .6), #000 var(--intro-r));
-  mask-image: radial-gradient(circle at 50% 50%, transparent calc(var(--intro-r) * .6), #000 var(--intro-r));
+  -webkit-mask-image: radial-gradient(circle at 50% var(--intro-mask-y, 50%), transparent calc(var(--intro-r) * .6), #000 var(--intro-r));
+  mask-image: radial-gradient(circle at 50% var(--intro-mask-y, 50%), transparent calc(var(--intro-r) * .6), #000 var(--intro-r));
 }
 /* 对焦：圆洞里的画面先糊，随圆洞扩开逐渐清晰，与圆洞同时结束。只在扩开时才生效，加载期间不占显卡。 */
 .intro-focus { position: absolute; inset: 0; display: none; pointer-events: none; }

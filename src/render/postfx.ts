@@ -6,19 +6,30 @@ import { RadialRushEffect } from './radialRush';
 
 export type SceneMode = boolean | 'race' | 'showroom';
 
+// 规格未指定：中画质驾驶时从半宽、半高提取亮部，少一级缩放后保留原来最远的光晕。
+class HalfSizeBloom extends BloomEffect {
+  override setSize(width: number, height: number) {
+    super.setSize(Math.ceil(width / 2), Math.ceil(height / 2));
+  }
+}
+
 export function createPostFX(renderer: WebGLRenderer, scene: Scene, camera: Camera, quality: Quality, mode: SceneMode = false) {
   const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, multisampling: 0 });
   const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
   composer.addPass(new RenderPass(scene, camera));
-  const low = QUALITY[quality].postfx === 'low';
-  if (low) composer.addPass(new EffectPass(camera, tone));
-  else composer.addPass(new EffectPass(camera,
-    new BloomEffect({ intensity: .6, luminanceThreshold: .85, luminanceSmoothing: .2, mipmapBlur: true }),
-    new VignetteEffect({ offset: .3, darkness: .45 }), tone));
-  if (scene.name === 'valley') {
-    composer.addPass(new EffectPass(camera,
-      new HueSaturationEffect({ saturation: .15 }), new BrightnessContrastEffect({ contrast: .08 })));
+  const compact = quality === 'medium' && (mode === 'race' || mode === false);
+  const grade = scene.name === 'valley' ? [
+    new HueSaturationEffect({ saturation: .15 }), new BrightnessContrastEffect({ contrast: .08 }),
+  ] : [];
+  if (QUALITY[quality].postfx === 'low') composer.addPass(new EffectPass(camera, tone));
+  else {
+    const options = { intensity: .6, luminanceThreshold: .85, luminanceSmoothing: .2, mipmapBlur: true };
+    const bloom = compact ? new HalfSizeBloom({ ...options, levels: 7 }) : new BloomEffect(options);
+    const vignette = new VignetteEffect({ offset: .3, darkness: .45 });
+    // 保持调色在 ACES 之后，中画质共用一次全屏读写。
+    composer.addPass(new EffectPass(camera, bloom, vignette, tone, ...(compact ? grade : [])));
   }
+  if (!compact && grade.length) composer.addPass(new EffectPass(camera, ...grade));
   const preset = quality === 'high' ? SMAAPreset.HIGH : SMAAPreset.MEDIUM;
   // 1.1.6：低画质也用 SMAA（原为 FXAA），远处细边缘更干净。
   const aa = new EffectPass(camera, new SMAAEffect({ preset }));

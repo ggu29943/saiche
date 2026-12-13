@@ -4,6 +4,7 @@ import { QUALITY, type Quality } from '@/render/quality';
 import type { AssetManager } from '@/assets/assetManager';
 import { buildDistantForest, obstructionAttribute } from './forestMesh';
 import { lightFoliage, type CanopyLight } from '@/render/foliage';
+import { TreeShadows } from './treeShadows';
 import { makeTreeModel, TreeCluster, treeSize } from './trees';
 import { planScenery, type Candidate } from './sceneryPlan';
 import type { Track } from './track';
@@ -122,6 +123,11 @@ async function buildVariant(name: string, items: Candidate[], trees: boolean, se
   } else if (!model) {
     parts.push({ geometry: new THREE.IcosahedronGeometry(1.2, 0).scale(1, .6, 1).translate(0, .45, 0),
       material: new THREE.MeshStandardMaterial({ color: '#7A7A72' }) });
+  }
+  if (fallback?.ready) {
+    const shadows = new TreeShadows(fallback.distant, fallback.leaves, placements(items, new THREE.Vector3(), seed), light.sun);
+    shadows.visible = quality === 'medium';
+    group.add(shadows);
   }
   for (const batch of trees ? treeCells(items) : [items]) {
     const center = new THREE.Vector3();

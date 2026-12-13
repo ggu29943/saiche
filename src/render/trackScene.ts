@@ -3,6 +3,7 @@ import { streamMenuAssets } from '@/game/menuPreload';
 import { buildBarriers } from '@/track/barriers';
 import { buildProps } from '@/track/props';
 import { placeScenery } from '@/track/scenery';
+import { TreeShadows } from '@/track/treeShadows';
 import { TreeCluster } from '@/track/trees';
 import { buildTerrain } from '@/track/terrain';
 import type { Track } from '@/track/track';
@@ -20,6 +21,11 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
   quality = display.quality, stage?: (step: 'mesh' | 'terrain' | 'scenery') => Promise<void>, signal?: AbortSignal) {
   const scene = new THREE.Scene();
   scene.name = track.data.id;
+  const shadowBatches: TreeShadows[] = [];
+  // 在 WebGL 上传实例矩阵之前选择投影树，跳过没有提交 3D 画面的帧。
+  scene.onBeforeRender = () => {
+    for (const batch of shadowBatches) if (batch.visible) batch.select(environment.sun.target.position);
+  };
   const { renderer } = display;
   // 只有菜单预热传入 signal。比赛、赛道查看器和本地 APK 仍等待完整贴图。
   const queue = signal && streamMenuAssets() ? new MenuTextures() : undefined;
@@ -61,14 +67,18 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
       buildProps(track, heightAt, assets), placeScenery(track, heightAt, quality, assets, environment.canopy, landscape?.scenery),
     ]);
     scene.add(props, scenery);
+    scenery.traverse(node => { if (node instanceof TreeShadows) shadowBatches.push(node); });
     if (queue && signal) void queue.load(mats, () => disposed || signal.aborted);
     function setQuality(next: Quality) {
       environment.setQuality(next);
       water?.setQuality(next);
       setTrackAnisotropy(mats, QUALITY[next].anisotropy);
       scenery.traverse(node => {
-        if (node instanceof TreeCluster) node.setShadowDetail(next);
-        if (node instanceof THREE.InstancedMesh && node.name.startsWith('tree_')) node.castShadow = QUALITY[next].treeShadows;
+        if (node instanceof TreeShadows) node.visible = next === 'medium';
+        else if (node instanceof TreeCluster) node.setShadowDetail(next);
+        else if (node instanceof THREE.InstancedMesh && !(node.parent instanceof TreeCluster) && node.name.startsWith('tree_')) {
+          node.castShadow = QUALITY[next].treeShadows;
+        }
       });
     }
     return { scene, heightAt, environment, water, mats, setQuality, dispose };

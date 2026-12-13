@@ -257,14 +257,8 @@ export function makeTreeModel(name: string, atlas: THREE.Texture | null, billboa
   lightFoliage(leaves, size, light, 'card');
   const distant = crossedCard(size.x, height);
 
-  const sprayCount = sprays.index!.count;
-  const shadowCard = distant.clone();
-  shadowCard.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(shadowCard.getAttribute('position').count * 3).fill(1), 3));
-  const canopy = mergeGeometries([sprays, shadowCard])!;
-  canopy.setDrawRange(0, sprayCount);
-  sprays.dispose();
-  shadowCard.dispose();
-  return { canopy, sprayCount, solid, distant, leaves, proxy, plain, ready: Boolean(billboard), hasSprays: Boolean(atlas) };
+  return { canopy: sprays, sprayCount: sprays.index!.count, solid, distant, leaves, proxy, plain,
+    ready: Boolean(billboard), hasSprays: Boolean(atlas) };
 }
 
 // Cutouts work from the roadside. From far overhead use opaque, low-poly crowns
@@ -276,17 +270,9 @@ export class TreeCluster extends THREE.LOD {
   }
 
   setShadowDetail(quality: Quality) {
-    const near = this.levels[0].object as THREE.InstancedMesh;
-    const { canopy, sprayCount, leaves } = this.model;
-    // Medium draws the full needles in colour, but rasterizes their whole-tree
-    // alpha silhouette into the moving shadow map. Both ranges share the existing mesh.
-    near.onBeforeShadow = (_renderer, _object, _camera, _shadowCamera, _geometry, depth) => {
-      if (quality === 'medium' && leaves.map && depth instanceof THREE.MeshDepthMaterial) {
-        canopy.setDrawRange(sprayCount, canopy.index!.count - sprayCount);
-        depth.map = leaves.map;
-      }
-    };
-    near.onAfterShadow = () => { canopy.setDrawRange(0, sprayCount); };
+    // 有轮廓贴图时中画质由 TreeShadows 统一投影。贴图缺失时保留实体树的投影。
+    const cast = quality === 'high' || (quality === 'medium' && !this.model.ready);
+    for (const mesh of this.children) mesh.castShadow = cast;
   }
 
   override update(camera: THREE.Camera) {

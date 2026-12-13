@@ -209,7 +209,9 @@
 /* 触屏紧凑 HUD：尺寸都乘以布局编辑器里设置的大小（--hud-lap-k、--hud-speed-k）。 */
 #ui[data-touch] .hud-instruments {
   --k: var(--hud-speed-k, 1);
-  right: calc(env(safe-area-inset-right) + 16px); top: calc(env(safe-area-inset-top) + 80px); bottom: auto;
+  /* 速度表靠右定位：向右拖（--hud-speed-x 为正）就减小 right。 */
+  right: calc(env(safe-area-inset-right) + 16px - var(--hud-speed-x, 0px));
+  top: calc(env(safe-area-inset-top) + 80px + var(--hud-speed-y, 0px)); bottom: auto;
   width: calc(204px * var(--k)); height: calc(40px * var(--k)); padding: 0;
   border-bottom-width: calc(3px * var(--k));
 }
@@ -234,7 +236,8 @@
 }
 #ui[data-touch] .hud-lap {
   --k: var(--hud-lap-k, 1);
-  left: max(24px, calc(env(safe-area-inset-left) + 14px)); top: var(--touch-top);
+  left: calc(max(24px, calc(env(safe-area-inset-left) + 14px)) + var(--hud-lap-x, 0px));
+  top: calc(var(--touch-top) + var(--hud-lap-y, 0px));
   /* 规格未指定：宽度不超过半屏减去顶部工具钮的一半，16:9 窄屏上也不压住暂停钮。 */
   width: min(calc(228px * var(--k)), calc(50vw - 92px));
   padding: calc(6px * var(--k)) calc(11px * var(--k)) calc(7px * var(--k));
@@ -254,7 +257,7 @@
 }
 @media (orientation: landscape) and (max-height: 355px) {
   /* 规格未指定：可用高度不足时，速度表向左避开踏板。 */
-  #ui[data-touch] .hud-instruments { right: calc(env(safe-area-inset-right) + 245px); }
+  #ui[data-touch] .hud-instruments { right: calc(env(safe-area-inset-right) + 245px - var(--hud-speed-x, 0px)); }
 }
 
 @media (orientation: landscape) and (max-height: 650px) {

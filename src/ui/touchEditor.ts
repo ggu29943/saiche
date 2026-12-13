@@ -55,6 +55,11 @@ export class TouchEditor {
   private layout = defaultTouchLayout();
   private selected?: Selection;
   private drag?: PointerEdit;
+  // 拖动圈速框或速度表（1.2.0）。start 为按下时的位置，dx/dy 为按下时已保存的偏移。
+  private hudDrag?: {
+    id: HudPanel; pointer: number; x: number; y: number; start: TouchBox; dx: number; dy: number; moved: boolean;
+    preview?: { dx: number; dy: number; overlap: boolean };
+  };
   private sizeEdit?: { id: Selection; scale: number; overlap: boolean };
 
   constructor(private readonly apply: (layout: TouchLayout) => void, private readonly dismiss: () => void) {
@@ -80,11 +85,15 @@ export class TouchEditor {
       this.corners.push(corner);
     }
     for (const id of HUD_PANELS) {
-      // 规格未指定：圈速框和速度表固定在左上、右上角，点一下只选中，不能拖动。
-      this.hud.panels[id].onpointerdown = event => {
-        if (this.drag || this.sizeEdit || event.button !== 0) return;
+      // 圈速框和速度表：点一下选中，按住拖动可移动（松手吸附网格，重叠或出界时退回）。
+      const panel = this.hud.panels[id];
+      panel.onpointerdown = event => {
+        if (this.drag || this.hudDrag || this.sizeEdit || event.button !== 0) return;
         this.select(id);
         this.draw();
+        const { dx, dy } = this.layout.hud[id];
+        this.hudDrag = { id, pointer: event.pointerId, x: event.clientX, y: event.clientY, start: layoutBox(panel), dx, dy, moved: false };
+        if (event.isTrusted) panel.setPointerCapture(event.pointerId);
         event.preventDefault();
       };
     }
@@ -92,18 +101,25 @@ export class TouchEditor {
     this.element.append(toolbar, this.hud.element, this.pads.element, this.ghost, ...this.outlines.values(), this.label, this.panel);
     this.element.addEventListener('pointermove', this.moveDrag);
     this.element.addEventListener('pointerup', event => {
+      if (event.pointerId === this.hudDrag?.pointer) {
+        this.moveHud(event);
+        this.endHudDrag(true);
+        return;
+      }
       if (event.pointerId !== this.drag?.pointer) return;
       this.moveDrag(event);
       this.endDrag(true);
     });
     const cancel = (event: PointerEvent) => {
       if (event.pointerId === this.drag?.pointer) this.endDrag(false);
+      if (event.pointerId === this.hudDrag?.pointer) this.endHudDrag(false);
     };
     this.element.addEventListener('pointercancel', cancel);
     this.element.addEventListener('lostpointercapture', cancel);
     window.addEventListener('resize', () => {
       if (!this.isOpen) return;
       this.endDrag(false);
+      this.endHudDrag(false);
       this.endSizeEdit(false);
       this.draw();
     });
@@ -211,10 +227,18 @@ export class TouchEditor {
   }
 
   private showHudPreview(id: HudPanel, scale: number, viewport: TouchViewport) {
-    const panel = this.hud.panels[id];
     this.hud.element.style.setProperty(`--hud-${id}-k`, String(scale));
-    const box = layoutBox(panel);
-    const overlap = TOUCH_IDS.some(control => touchBoxesOverlap(box, layoutBox(this.pads.controls[control]))) ||
+    return this.hudOverlap(id, viewport, scale);
+  }
+
+  /** 按当前预览量出面板实际位置：压到按键、另一块面板或超出安全区都算重叠。 */
+  private hudOverlap(id: HudPanel, viewport: TouchViewport, scale: number) {
+    const box = layoutBox(this.hud.panels[id]);
+    const { insets } = viewport;
+    const outside = box.left < (insets?.left ?? 0) - .5 || box.top < (insets?.top ?? 0) - .5 ||
+      box.left + box.width > viewport.width - (insets?.right ?? 0) + .5 ||
+      box.top + box.height > viewport.height - (insets?.bottom ?? 0) + .5;
+    const overlap = outside || TOUCH_IDS.some(control => touchBoxesOverlap(box, layoutBox(this.pads.controls[control]))) ||
       HUD_PANELS.some(other => other !== id && touchBoxesOverlap(box, layoutBox(this.hud.panels[other])));
     this.drawSelection(id, box, viewport, scale, overlap);
     return overlap;
@@ -233,7 +257,39 @@ export class TouchEditor {
     event.preventDefault();
   }
 
+  private moveHud(event: PointerEvent) {
+    const drag = this.hudDrag;
+    if (!drag || event.pointerId !== drag.pointer) return;
+    const mx = event.clientX - drag.x, my = event.clientY - drag.y;
+    // 4 px 以内算点按：只选中，不移动。
+    if (!drag.moved && Math.hypot(mx, my) < 4) return;
+    drag.moved = true;
+    const viewport = this.pads.viewport();
+    const box = snapTouchBox({ ...drag.start, left: drag.start.left + mx, top: drag.start.top + my }, viewport);
+    const dx = drag.dx + box.left - drag.start.left, dy = drag.dy + box.top - drag.start.top;
+    this.ghost.hidden = false;
+    placeTouchBox(this.ghost, drag.start);
+    this.hud.element.style.setProperty(`--hud-${drag.id}-x`, dx + 'px');
+    this.hud.element.style.setProperty(`--hud-${drag.id}-y`, dy + 'px');
+    drag.preview = { dx, dy, overlap: this.hudOverlap(drag.id, viewport, this.layout.hud[drag.id].scale) };
+  }
+
+  private endHudDrag(save: boolean) {
+    const drag = this.hudDrag;
+    if (!drag) return;
+    this.hudDrag = undefined;
+    this.ghost.hidden = true;
+    const panel = this.hud.panels[drag.id];
+    if (panel.hasPointerCapture(drag.pointer)) panel.releasePointerCapture(drag.pointer);
+    if (save && drag.preview && !drag.preview.overlap) {
+      this.setHud(drag.id, { dx: drag.preview.dx, dy: drag.preview.dy });
+      this.save();
+    }
+    this.draw();
+  }
+
   private moveDrag = (event: PointerEvent) => {
+    if (event.pointerId === this.hudDrag?.pointer) { this.moveHud(event); return; }
     const drag = this.drag;
     if (!drag || event.pointerId !== drag.pointer) return;
     const { id, viewport, start, corner } = drag;

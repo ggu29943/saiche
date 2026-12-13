@@ -12,11 +12,16 @@ export interface TouchPlacement {
   scale: number;
   opacity: number;
 }
-/** 比赛 HUD 里可调大小的两块：圈速框和速度表。位置固定在左上和右上，只调大小。 */
+/** 比赛 HUD 里可调的两块：圈速框和速度表。默认在左上和右上，可调大小，也可拖动（1.2.0）。 */
 export type HudPanel = 'lap' | 'speed';
 export interface HudPlacement {
   scale: number;
+  /** 相对默认位置的偏移（CSS px，向右、向下为正）。 */
+  dx: number;
+  dy: number;
 }
+// 偏移量的合理范围：比任何屏幕都宽，只用来挡住损坏的存档。
+const HUD_OFFSET_LIMIT = 4000;
 export interface TouchLayout {
   version: 1;
   steerMode: SteerMode;
@@ -73,7 +78,7 @@ function eachHud(make: (id: HudPanel) => HudPlacement) {
 export function defaultTouchLayout(): TouchLayout {
   return {
     version: 1, steerMode: 'buttons', controls: eachControl(defaultPlacement),
-    hud: eachHud(() => ({ scale: 1 })),
+    hud: eachHud(() => ({ scale: 1, dx: 0, dy: 0 })),
   };
 }
 
@@ -104,10 +109,11 @@ export function readTouchLayout(): TouchLayout {
         opacity: clamp(opacity, TOUCH_OPACITY.min, TOUCH_OPACITY.max),
       };
     }),
-    // 旧版存档没有 hud 字段，缺失或非法时逐项回退为 100%。
+    // 旧版存档没有 hud 字段或没有偏移量，缺失或非法时逐项回退为 100%、默认位置。
     hud: eachHud(id => {
-      const { scale } = record(hud[id]);
-      return { scale: finite(scale) ? clamp(scale, TOUCH_SCALE.min, TOUCH_SCALE.max) : 1 };
+      const { scale, dx, dy } = record(hud[id]);
+      const offset = (value: unknown) => finite(value) ? clamp(value, -HUD_OFFSET_LIMIT, HUD_OFFSET_LIMIT) : 0;
+      return { scale: finite(scale) ? clamp(scale, TOUCH_SCALE.min, TOUCH_SCALE.max) : 1, dx: offset(dx), dy: offset(dy) };
     }),
   };
 }

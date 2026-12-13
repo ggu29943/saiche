@@ -435,7 +435,7 @@ test('uses a compact touch HUD and resizes the lap and speed panels in the layou
   await scale.fill('80');
   await expect(scale).toHaveValue('80');
   expect(await box(lap)).toEqual({ left: 24, top: 14, width: 182, height: 42 });
-  expect(await storedHud()).toEqual({ lap: { scale: .8 }, speed: { scale: 1 } });
+  expect(await storedHud()).toEqual({ lap: { scale: .8, dx: 0, dy: 0 }, speed: { scale: 1, dx: 0, dy: 0 } });
 
   // 手刹放到速度表正下方贴边处，再放大速度表就会压到它，应当回退。
   const handbrake = control(editor, 'handbrake');
@@ -452,27 +452,47 @@ test('uses a compact touch HUD and resizes the lap and speed panels in the layou
   await scale.fill('130');
   await expect(scale).toHaveValue('100');
   expect(await box(speed)).toEqual(speedBox);
-  expect(await storedHud()).toEqual({ lap: { scale: .8 }, speed: { scale: 1 } });
+  expect(await storedHud()).toEqual({ lap: { scale: .8, dx: 0, dy: 0 }, speed: { scale: 1, dx: 0, dy: 0 } });
   await scale.fill('90');
   await expect(scale).toHaveValue('90');
   const smaller = await box(speed);
   expect(smaller.width).toBeCloseTo(183.6, -0.5);
   expect(smaller.left + smaller.width).toBeCloseTo(width - 16, -0.5);
-  expect(await storedHud()).toEqual({ lap: { scale: .8 }, speed: { scale: .9 } });
+  expect(await storedHud()).toEqual({ lap: { scale: .8, dx: 0, dy: 0 }, speed: { scale: .9, dx: 0, dy: 0 } });
+
+  // 1.2.0：圈速框可以拖动。往下拖约 100 px，松手吸附网格（顶边 14 + 96 → 120），偏移量存进布局。
+  const dragLap = async (dx: number, dy: number) => {
+    const from = await box(lap);
+    await page.mouse.move(from.left + 30, from.top + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.left + 30 + dx / 2, from.top + from.height / 2 + dy / 2);
+    await page.mouse.move(from.left + 30 + dx, from.top + from.height / 2 + dy);
+    await page.mouse.up();
+  };
+  await dragLap(0, 96);
+  const movedLap = { left: 24, top: 120, width: 182, height: 42 };
+  expect(await box(lap)).toEqual(movedLap);
+  expect(await storedHud()).toEqual({ lap: { scale: .8, dx: 0, dy: 106 }, speed: { scale: .9, dx: 0, dy: 0 } });
+  // 拖到压住左下角转向键的位置：标红并退回。
+  const steer = await box(control(editor, 'steer'));
+  const current = await box(lap);
+  await dragLap(steer.left + steer.width / 2 - (current.left + 30), steer.top + steer.height / 2 - (current.top + current.height / 2));
+  expect(await box(lap)).toEqual(movedLap);
+  expect(await storedHud()).toEqual({ lap: { scale: .8, dx: 0, dy: 106 }, speed: { scale: .9, dx: 0, dy: 0 } });
 
   await closeEditorAndResume();
-  expect(await box(hud.locator('.hud-lap'))).toEqual({ left: 24, top: 14, width: 182, height: 42 });
+  expect(await box(hud.locator('.hud-lap'))).toEqual(movedLap);
   expect(await box(hud.locator('.hud-instruments'))).toEqual(smaller);
 
   await page.reload();
   await startRace();
-  expect(await box(hud.locator('.hud-lap'))).toEqual({ left: 24, top: 14, width: 182, height: 42 });
+  expect(await box(hud.locator('.hud-lap'))).toEqual(movedLap);
   expect(await box(hud.locator('.hud-instruments'))).toEqual(smaller);
   await openEditor();
   await editor.getByRole('button', { name: '重置默认', exact: true }).tap();
   expect(await box(lap)).toEqual({ left: 24, top: 14, width: 228, height: 52 });
   expect(await box(speed)).toEqual({ left: width - 220, top: 80, width: 204, height: 40 });
-  expect(await storedHud()).toEqual({ lap: { scale: 1 }, speed: { scale: 1 } });
+  expect(await storedHud()).toEqual({ lap: { scale: 1, dx: 0, dy: 0 }, speed: { scale: 1, dx: 0, dy: 0 } });
   await closeEditorAndResume();
   expect(await box(hud.locator('.hud-lap'))).toEqual({ left: 24, top: 14, width: 228, height: 52 });
 });

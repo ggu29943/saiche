@@ -41,9 +41,13 @@ export function touchHudPlaceholder() {
     panels:{ lap, speed } satisfies Record<HudPanel,HTMLElement> };
 }
 
-/** 把布局里的 HUD 大小写成 touch.css 使用的 CSS 变量（--hud-lap-k、--hud-speed-k）。 */
+/** 把布局里的 HUD 大小和位置写成 touch.css 使用的 CSS 变量（--hud-lap-k/-x/-y、--hud-speed-k/-x/-y）。 */
 export function applyHudLayout(target: HTMLElement, hud: TouchLayout['hud']) {
-  for (const id of HUD_PANELS) target.style.setProperty(`--hud-${id}-k`,String(hud[id].scale));
+  for (const id of HUD_PANELS) {
+    target.style.setProperty(`--hud-${id}-k`,String(hud[id].scale));
+    target.style.setProperty(`--hud-${id}-x`,hud[id].dx+'px');
+    target.style.setProperty(`--hud-${id}-y`,hud[id].dy+'px');
+  }
 }
 
 export class Hud {

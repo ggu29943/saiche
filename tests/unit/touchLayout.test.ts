@@ -70,17 +70,18 @@ test('clamps numeric scale and opacity to their limits', () => {
 test('keeps the HUD at 100 % by default and reads, defaults and clamps saved HUD sizes', () => {
   const storage = memoryStorage();
   const defaults = defaultTouchLayout();
-  expect(defaults.hud).toEqual({ lap: { scale: 1 }, speed: { scale: 1 } });
+  expect(defaults.hud).toEqual({ lap: { scale: 1, dx: 0, dy: 0 }, speed: { scale: 1, dx: 0, dy: 0 } });
   // 旧版存档没有 hud 字段。
   storage.setItem(TOUCH_LAYOUT_KEY, JSON.stringify({ version: 1, steerMode: 'bar', controls: defaults.controls }));
   expect(readTouchLayout()).toEqual({ ...defaults, steerMode: 'bar' });
+  // 1.1.x 的存档只有 scale：位置回退为默认（偏移 0）。
   storage.setItem(TOUCH_LAYOUT_KEY, JSON.stringify({ ...defaults, hud: { lap: { scale: .8 }, speed: { scale: '1.2' } } }));
-  expect(readTouchLayout().hud).toEqual({ lap: { scale: .8 }, speed: { scale: 1 } });
-  storage.setItem(TOUCH_LAYOUT_KEY, JSON.stringify({ ...defaults, hud: { lap: { scale: 3 }, speed: { scale: .1 } } }));
-  expect(readTouchLayout().hud).toEqual({ lap: { scale: 1.5 }, speed: { scale: .5 } });
+  expect(readTouchLayout().hud).toEqual({ lap: { scale: .8, dx: 0, dy: 0 }, speed: { scale: 1, dx: 0, dy: 0 } });
+  storage.setItem(TOUCH_LAYOUT_KEY, JSON.stringify({ ...defaults, hud: { lap: { scale: 3, dx: 48, dy: 'x' }, speed: { scale: .1, dx: -1e9, dy: 24 } } }));
+  expect(readTouchLayout().hud).toEqual({ lap: { scale: 1.5, dx: 48, dy: 0 }, speed: { scale: .5, dx: -4000, dy: 24 } });
   storage.setItem(TOUCH_LAYOUT_KEY, JSON.stringify({ ...defaults, hud: [] }));
   expect(readTouchLayout().hud).toEqual(defaults.hud);
-  const saved = { ...defaults, hud: { lap: { scale: .75 }, speed: { scale: 1.3 } } };
+  const saved = { ...defaults, hud: { lap: { scale: .75, dx: 120, dy: 24 }, speed: { scale: 1.3, dx: -72, dy: 0 } } };
   saveTouchLayout(saved);
   expect(readTouchLayout()).toEqual(saved);
   expect(mirrorTouchLayout(saved).hud).toEqual(saved.hud);

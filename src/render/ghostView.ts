@@ -1,15 +1,15 @@
 import { Group, Mesh, MeshStandardMaterial, Vector3 } from 'three';
-import { clamp, lerp } from '@/math/scalar';
+import { CarVisibility, type DriverView } from './carVisibility';
 import type { CarView } from './carView';
 import type { GhostPose } from '@/game/ghost';
 
-const hideDistance = 1.5;
-const fullOpacityDistance = 4;
+const baseOpacity = .35;
 
 export class GhostView {
   readonly root = new Group();
+  private readonly visibility = new CarVisibility();
   private readonly material = new MeshStandardMaterial({
-    color: '#7FD1FF', transparent: true, opacity: .35, depthWrite: false, roughness: .4, metalness: .1,
+    color: '#7FD1FF', transparent: true, opacity: baseOpacity, depthWrite: false, roughness: .4, metalness: .1,
   });
   private readonly wheels;
   private last?: Vector3;
@@ -31,15 +31,13 @@ export class GhostView {
     this.root.visible = false;
   }
 
-  update(pose: GhostPose | null, player: Vector3) {
+  update(pose: GhostPose | null, driver: DriverView) {
     if (!pose) {
       this.root.visible = false;
       this.last = undefined;
       return;
     }
     this.root.position.fromArray(pose.pos);
-    const distance = player.distanceTo(this.root.position);
-    this.root.visible = distance >= hideDistance;
     const [w, x, y, z] = pose.q;
     this.root.quaternion.set(x, y, z, w);
     if (this.last) {
@@ -47,7 +45,8 @@ export class GhostView {
       for (const wheel of this.wheels) wheel.rotateX(roll);
     }
     (this.last ??= new Vector3()).copy(this.root.position);
-    this.material.opacity = lerp(.12, .35, clamp((distance - hideDistance) / (fullOpacityDistance - hideDistance), 0, 1));
+    this.material.opacity = baseOpacity * this.visibility.update(driver, this.root);
+    this.root.visible = this.material.opacity > 0;
   }
 
   dispose() { this.root.removeFromParent(); this.material.dispose(); }

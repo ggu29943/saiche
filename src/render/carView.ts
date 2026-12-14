@@ -1,4 +1,4 @@
-import { Box3, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Quaternion, Raycaster, Vector3, type Scene, type Material } from 'three';
+import { Box3, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Quaternion, Raycaster, Vector3, type Scene, type Material } from 'three';
 import { lerp } from '@/math/scalar';
 import type { V3 } from '@/math/vec3';
 import type { Q } from '@/math/quat';
@@ -6,6 +6,7 @@ import type { CarConfig, WheelState } from '@/physics/types';
 import type { AssetManager } from '@/assets/assetManager';
 import type { TrackData } from '@/track/types';
 import { buildPlaceholderCar } from './placeholderCar';
+import { CarVisibility, type DriverView } from './carVisibility';
 
 const up = new Vector3(0, 1, 0);
 const axle = new Vector3(1, 0, 0);
@@ -39,6 +40,10 @@ export class CarView {
   readonly hoodMount: Vector3;
   readonly source: 'glb' | 'placeholder';
   private readonly model: Group;
+  private readonly visibility = new CarVisibility();
+  private readonly opponentMaterials = new Set<Material>();
+  private readonly opponentSurfaces: { mesh: Mesh; depth: Mesh }[] = [];
+  private opacity = 1;
   private paintIndex = 0;
   private readonly brakeLights = new Set<MeshStandardMaterial>();
   private readonly nodes;
@@ -56,7 +61,7 @@ export class CarView {
     return new CarView(cfg, undefined, trackId);
   }
 
-  constructor(readonly cfg: CarConfig, loadedModel?: Group, trackId: TrackData['id'] = 'valley', opaque = false) {
+  constructor(readonly cfg: CarConfig, loadedModel?: Group, trackId: TrackData['id'] = 'valley', opponent = false) {
     const model = loadedModel ?? buildPlaceholderCar(cfg);
     this.model = model;
     this.hoodMount = measureHoodMount(model);
@@ -72,49 +77,64 @@ export class CarView {
     });
     const glass = new MeshPhysicalMaterial({
       name: 'glass', color: '#0A0C10', metalness: 0, roughness: 0.05,
-      transparent: !opaque, opacity: opaque ? 1 : 0.45, envMapIntensity: 1.5,
+      transparent: !opponent, opacity: opponent ? 1 : 0.45, envMapIntensity: 1.5,
     });
-    const copies = new Map<Material, MeshStandardMaterial>();
+    const copies = new Map<Material, Material>();
     const prepareMaterial = (material: Material): Material => {
       if (material.name === 'paint') return this.paint;
       if (material.name === 'glass') return glass;
-      if (!(material instanceof MeshStandardMaterial)) return material;
       const cached = copies.get(material);
       if (cached) return cached;
-      // 远端实体车的透明灯罩也要单独复制，不能改变本车或同车型其他玩家的材质。
-      if (opaque && material.transparent) {
-        const cover = material.clone();
-        cover.transparent = false;
-        cover.opacity = 1;
-        cover.depthWrite = true;
-        copies.set(material, cover);
-        return cover;
+      // 联机车只共享几何和贴图，车轮、内饰、灯罩也都需要独立的不透明度。
+      if (!opponent && !['light_brake', 'light_head', 'light_tail'].includes(material.name)) return material;
+      const copy = material.clone();
+      copies.set(material, copy);
+      if (opponent) {
+        copy.transparent = false;
+        copy.opacity = 1;
+        copy.depthWrite = true;
       }
-      if (!['light_brake', 'light_head', 'light_tail'].includes(material.name)) return material;
-      const lamp = material.clone();
-      copies.set(material, lamp);
-      switch (lamp.name) {
+      if (!(copy instanceof MeshStandardMaterial)) return copy;
+      switch (copy.name) {
         case 'light_brake':
-          lamp.emissive.set('#FF1A1A');
-          lamp.emissiveIntensity = 0.4;
-          this.brakeLights.add(lamp);
+          copy.emissive.set('#FF1A1A');
+          copy.emissiveIntensity = 0.4;
+          this.brakeLights.add(copy);
           break;
         case 'light_head':
-          lamp.emissive.set('#FFF4E0');
-          lamp.emissiveIntensity = trackId === 'coast' ? 2 : 0.3;
+          copy.emissive.set('#FFF4E0');
+          copy.emissiveIntensity = trackId === 'coast' ? 2 : 0.3;
           break;
         case 'light_tail':
-          lamp.emissive.set('#B00000');
-          lamp.emissiveIntensity = 0.8;
+          copy.emissive.set('#B00000');
+          copy.emissiveIntensity = 0.8;
           break;
       }
-      return lamp;
+      return copy;
     };
+    const surfaces: Mesh[] = [];
     model.traverse(node => {
       if (!(node instanceof Mesh)) return;
       node.material = Array.isArray(node.material) ? node.material.map(prepareMaterial) : prepareMaterial(node.material);
       node.castShadow = node.receiveShadow = true;
+      if (opponent) {
+        surfaces.push(node);
+        const materials: Material[] = Array.isArray(node.material) ? node.material : [node.material];
+        for (const material of materials) this.opponentMaterials.add(material);
+      }
     });
+    if (opponent) {
+      // 规格未指定：渐隐时先写最外层深度，避免轮胎和座舱透过车身重复混色。
+      // 共享原网格的几何与变换，放在本车玻璃之后、对手涂装之前，实色时不画。
+      const mask = new MeshBasicMaterial({ colorWrite: false, transparent: true, depthWrite: true });
+      for (const mesh of surfaces) {
+        const depth = new Mesh(mesh.geometry, mask);
+        depth.renderOrder = 1;
+        depth.visible = false;
+        mesh.add(depth);
+        this.opponentSurfaces.push({ mesh, depth });
+      }
+    }
     this.nodes = cfg.wheels.map(({ id }) => {
       const wheel = model.getObjectByName('wheel_' + id);
       if (!wheel) throw new Error('Missing wheel_' + id);
@@ -134,7 +154,7 @@ export class CarView {
   }
 
   /** 远端没有悬挂快照，按沿车头方向的实际位移滚动轮胎。 */
-  updateOpponent(pose: { pos: V3; q: Q } | null) {
+  updateOpponent(pose: { pos: V3; q: Q } | null, driver: DriverView) {
     const root = this.carRoot;
     if (pose) {
       const [w, x, y, z] = pose.q;
@@ -146,7 +166,25 @@ export class CarView {
       }
       root.position.fromArray(pose.pos);
     }
-    root.visible = !!pose;
+    const opacity = pose ? this.visibility.update(driver, root) : 0;
+    root.visible = opacity > 0;
+    if (!root.visible || opacity === this.opacity) return;
+    const fading = opacity < 1;
+    for (const material of this.opponentMaterials) {
+      material.opacity = opacity;
+      if (material.transparent === fading) continue;
+      material.transparent = fading;
+      material.depthWrite = !fading;
+      material.needsUpdate = true;
+    }
+    if (fading !== (this.opacity < 1)) {
+      for (const { mesh, depth } of this.opponentSurfaces) {
+        mesh.castShadow = !fading;
+        mesh.renderOrder = fading ? 2 : 0;
+        depth.visible = fading;
+      }
+    }
+    this.opacity = opacity;
   }
 
   setPaintEnvironment(scene: Scene) {

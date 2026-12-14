@@ -102,9 +102,13 @@ export class DriveScene {
   }
 
   private addGhost() {
-    this.ghostView = new GhostView(this.opponent?.view ?? this.car, this.opponent ? FRIEND_GHOST_COLOR : undefined);
-    this.level.scene.add(this.ghostView.root);
-    this.online?.attach(this.level.scene, this.car);
+    if (this.online) {
+      this.ghostView = undefined;
+      this.online.attach(this.level.scene, this.car);
+    } else {
+      this.ghostView = new GhostView(this.opponent?.view ?? this.car, this.opponent ? FRIEND_GHOST_COLOR : undefined);
+      this.level.scene.add(this.ghostView.root);
+    }
   }
 
   setPaused(paused: boolean) {
@@ -250,15 +254,20 @@ export class DriveScene {
     if (this.race) {
       const racing=this.race.phase==='racing';
       this.display.setLaunchRush(racing && !this.reduced.matches ? .35*Math.max(0,1-this.race.timer.raceTime/.4) : 0);
-      // 联机时不显示自己的最佳圈幽灵车，免得和其他玩家的车混在一起。
-      const ghost=racing && get().showGhost && !this.online ? this.race.ghost?.sample(this.race.timer.lapTime) : null;
-      this.ghostView?.update(ghost ?? null,this.car.carRoot.position);
-      this.online?.update(this.vehicle, this.race, this.car.carRoot.position);
     }
     if (!this.frozen || !this.race) {
       this.camera.update(this.demo ? dt : poseDt, this.car, this.vehicle, this.world.lastImpact, this.reduced.matches);
       this.level.environment.update(this.car.carRoot.position, this.display.camera.position);
       this.level.water?.update(dt);
+    }
+    if (this.race) {
+      // 用本帧的跟车镜头和插值车身判断遮挡，避免落后一帧。
+      const driver = { car: this.car.carRoot, camera: this.display.camera, mode: this.camera.mode, dt };
+      if (this.online) this.online.update(this.vehicle, this.race, driver);
+      else {
+        const ghost = this.race.phase === 'racing' && get().showGhost ? this.race.ghost?.sample(this.race.timer.lapTime) : null;
+        this.ghostView?.update(ghost ?? null, driver);
+      }
     }
     const driving = !this.frozen && !this.suspended && (!this.race || this.race.phase === 'racing');
     this.display.draw(dt, driving && this.input?.touchAvailable);

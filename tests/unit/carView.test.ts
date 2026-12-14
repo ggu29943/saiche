@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { Box3, Color, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Quaternion, Raycaster, Vector3 } from 'three';
+import { Box3, Color, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, PerspectiveCamera, Quaternion, Raycaster, Vector3 } from 'three';
 import { EMPTY_MANIFEST } from '@/assets/manifest';
 import { CARS } from '@/data';
 import { Vehicle } from '@/physics/vehicle';
@@ -17,18 +17,36 @@ const assets = (model: Group | null) => ({
   loadGLB: vi.fn(async () => model),
 });
 
-test('hides the ghost inside 1.5 metres and fades it over the remaining gap to four metres', async () => {
+test.each(['#7FD1FF', '#C9A2FF'])('ghost %s keeps its tint and fades with actual overlap', async color => {
   const car = await CarView.load(cfg, 'valley', assets(null));
-  const ghost = new GhostView(car);
+  const ghost = new GhostView(car, color);
   const body = ghost.root.getObjectByName('body') as Mesh;
   const material = body.material as MeshStandardMaterial;
-  const player = new Vector3(2, 1, 3);
-  for (const [distance, opacity] of [[5, .35], [4, .35], [2.75, .235], [1.5, .12], [1.499, 0], [0, 0], [1.5, .12]]) {
-    ghost.update({ pos: [2, 1 + distance, 3], q: [1, 0, 0, 0] }, player);
-    expect(ghost.root.visible).toBe(opacity > 0);
-    if (opacity > 0) expect(material.opacity).toBeCloseTo(opacity);
-  }
-  ghost.update(null, player);
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 1.75, -5.6);
+  const driver = { car: car.carRoot, camera, mode: 'chase' as const, dt: 1 / 60 };
+  expect(material.color.equals(new Color(color))).toBe(true);
+  const move = (x: number, z: number) => {
+    ghost.update({ pos: [x, 0, z], q: [1, 0, 0, 0] }, driver);
+    return material.opacity;
+  };
+  expect(move(2, 0)).toBe(.35);
+  expect(move(1.8, 0)).toBe(.35);
+  const quarter = move(1.35, 0);
+  const half = move(.9, 0);
+  expect(quarter).toBeLessThan(.35);
+  expect(half).toBeLessThan(quarter);
+  expect(half).toBeGreaterThan(0);
+  expect(move(.15, 0)).toBe(0);
+  expect(ghost.root.visible).toBe(false);
+  expect(move(0, 0)).toBe(0);
+  expect(move(2, 0)).toBeGreaterThan(0);
+  expect(material.opacity).toBeLessThan(.35);
+  for (let i = 0; i < 10; i++) move(2, 0);
+  expect(material.opacity).toBe(.35);
+  expect(move(0, -4.3)).toBeLessThan(.35);
+  expect(material.opacity).toBeGreaterThan(0);
+  ghost.update(null, driver);
   expect(ghost.root.visible).toBe(false);
   ghost.dispose();
 });

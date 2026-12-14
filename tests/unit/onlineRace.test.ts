@@ -1,4 +1,4 @@
-import { Scene } from 'three';
+import { PerspectiveCamera, Scene } from 'three';
 import { CarView } from '@/render/carView';
 import type { OnlineSession } from '@/game/onlineSession';
 import { expect, test } from 'vitest';
@@ -86,7 +86,7 @@ test('countdown, stale packets, finished, DNF and either recovery block contacts
   expect(canCollide(4001, 'racing', packet)).toBe(true);
 });
 
-test('the display and physics use the same near pose, with ghosts during protection and stale periods', () => {
+test('nearby cars use the predicted pose and retain their paint throughout protection and stale periods', () => {
   const vehicle = new Vehicle(CARS.hatch), own = new CarView(CARS.hatch);
   const track = new Track(TRACKS.valley);
   const race = new RaceController(track, vehicle, () => {});
@@ -103,13 +103,17 @@ test('the display and physics use the same near pose, with ghosts during protect
   const online = new OnlineRace(session as unknown as OnlineSession, 0, 1, new Map());
   const scene = new Scene();
   online.attach(scene, own);
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 1.75, -5.6);
   const draw = () => {
-    online.update(vehicle, race, own.carRoot.position);
+    own.carRoot.position.fromArray(vehicle.pos);
+    online.update(vehicle, race, { car: own.carRoot, camera, mode: 'chase', dt: .2 });
     const view = online.inspectCars()[0];
     expect(view.meshes).toBeGreaterThan(0);
-    return view.transparent > 0 ? 'ghost' : 'solid';
+    expect(view.paint).toBe(1);
+    return view.transparent > 0 ? 'fading' : 'solid';
   };
-  expect(draw()).toBe('ghost');
+  expect(draw()).toBe('solid');
   room.phase = 'racing';
   race.go();
   expect(draw()).toBe('solid');
@@ -120,24 +124,60 @@ test('the display and physics use the same near pose, with ghosts during protect
   online.sendState(vehicle, race);
   expect(sent[0].resetAt).toBe(1000);
   now = 1130; // x = 1.7，外推盒已接触，保护期内不施加冲量。
-  expect(draw()).toBe('ghost');
+  expect(draw()).toBe('solid');
   expect(online.resolveContacts(vehicle, 0)).toBe(0);
   now = 4000;
   packet.t = now - 230;
-  expect(draw()).toBe('solid');
+  expect(draw()).toBe('fading');
   expect(online.resolveContacts(vehicle, 0)).toBeGreaterThan(0);
   expect(vehicle.vel[0]).toBeLessThan(0);
   now += 1600;
-  expect(draw()).toBe('ghost');
+  expect(draw()).toBe('fading');
   packet.t = now;
   packet.resetAt = now;
-  expect(draw()).toBe('ghost');
+  expect(draw()).toBe('solid');
   delete packet.resetAt;
   for (const status of ['finished', 'dnf']) {
     guest.status = status;
-    expect(draw()).toBe('ghost');
+    expect(draw()).toBe('solid');
     expect(online.resolveContacts(vehicle, 0)).toBe(0);
   }
   online.dispose();
   expect(scene.children).toHaveLength(0);
+});
+
+test('non-collision races use painted cars and fade the displayed pose without applying an impulse', () => {
+  const vehicle = new Vehicle(CARS.hatch), own = new CarView(CARS.hatch);
+  own.carRoot.position.fromArray(vehicle.pos);
+  const race = new RaceController(new Track(TRACKS.valley), vehicle, () => {});
+  race.go();
+  const me = { id: 'me', status: 'racing', paint: 0 };
+  const guest = { id: 'guest', name: 'Guest', status: 'racing', slot: 1, car: 'hatch', paint: 2 };
+  const room = { race: 1, track: 'valley', collisions: false, phase: 'racing', players: [me, guest] };
+  const delayed = state(800, 2, [1, 0, 0, 0]), latest = state(1000, 0, [1, 0, 0, 0]);
+  latest.p[1] = delayed.p[1] = vehicle.pos[1];
+  latest.w = [-10, 0, 0];
+  const remote = new Map([[guest.id, [delayed, latest]]]);
+  const session = { room, you: me.id, me, remote, raceNow: () => 1000, sendState: () => {} };
+  const online = new OnlineRace(session as unknown as OnlineSession, 0, 1, new Map());
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 1.75, -5.6);
+  online.attach(new Scene(), own);
+  const draw = () => {
+    online.update(vehicle, race, { car: own.carRoot, camera, mode: 'chase', dt: .2 });
+    return online.inspectCars()[0];
+  };
+  expect(draw()).toMatchObject({ paint: 2, transparent: 0 });
+  expect(online.markers()[0].pos[0]).toBe(2);
+  delayed.p[0] = .9;
+  const view = draw();
+  expect(view.transparent).toBeGreaterThan(0);
+  expect(view.transparent).toBe(view.meshes);
+  expect(online.resolveContacts(vehicle, 0)).toBe(0);
+  expect(vehicle.vel).toEqual([0, 0, 0]);
+  delayed.p[0] = .1;
+  expect(draw().meshes).toBe(0);
+  delayed.p[0] = 2;
+  expect(draw()).toMatchObject({ paint: 2, transparent: 0, meshes: view.meshes });
+  online.dispose();
 });

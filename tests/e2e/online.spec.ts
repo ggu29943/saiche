@@ -94,10 +94,38 @@ test('two players race in one room: synced start, remote car, quit and results',
     expect(held.gear).not.toBe(-1);
     expect(Math.abs(held.speedKmh)).toBeLessThan(1);
     await guest.page.screenshot({ path: 'test-results/online-paused.png' });
+    await expect(guest.page.getByText('比赛仍在进行，只有房主能暂停')).toBeVisible();
+    await guest.page.getByRole('button', { name: '返回比赛' }).click();
+    await screen(guest.page, 'racing');
+
+    // 房主暂停 = 所有人一起定住，速度原样保留；只有房主能点继续，倒数 3 秒后一起恢复。
+    await host.page.evaluate(() => window.__apex.setInputOverride({ steer: 0, throttle: 1, brake: 0, handbrake: 0 }));
+    await host.page.waitForFunction(() => window.__apex.state().speedKmh > 30, undefined, { timeout: 20000 });
+    await host.page.keyboard.press('Escape');
+    for (const { page } of [host, guest]) await screen(page, 'paused', 10000);
+    await expect(guest.page.getByText('等待房主继续')).toBeVisible();
+    await expect(guest.page.getByRole('button', { name: '继续比赛' })).toHaveCount(0);
+    const frozen = await Promise.all([host, guest].map(({ page }) => page.evaluate(() => window.__apex.state())));
+    await host.page.waitForTimeout(1500);
+    const still = await Promise.all([host, guest].map(({ page }) => page.evaluate(() => window.__apex.state())));
+    for (const i of [0, 1]) {
+      expect(still[i].lapTimeMs).toBe(frozen[i].lapTimeMs);
+      expect(still[i].pos).toEqual(frozen[i].pos);
+    }
+    expect(still[0].speedKmh).toBeGreaterThan(25);
+    await host.page.screenshot({ path: 'test-results/online-room-paused.png' });
+    await host.page.getByRole('button', { name: '继续比赛' }).click();
+    await expect(guest.page.getByText(/秒后继续/)).toBeVisible();
+    for (const { page } of [host, guest]) await screen(page, 'racing', 10000);
+    // 恢复后接着原来的速度开，不是从 0 起步。
+    expect(await host.page.evaluate(() => window.__apex.state().speedKmh)).toBeGreaterThan(still[0].speedKmh * .8);
+    await host.page.evaluate(() => window.__apex.setInputOverride(null));
 
     // 房主冲线；客人退出比赛判未完成；两边看到结算（客人回到房间）。
     host.finish();
     await expect(host.page.locator('.hud-position strong')).toHaveText('1/2');
+    await guest.page.keyboard.press('Escape');
+    await screen(guest.page, 'paused');
     await guest.page.getByRole('button', { name: '退出比赛' }).click();
     await screen(guest.page, 'room');
     await screen(host.page, 'onlineResults', 30000);

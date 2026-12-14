@@ -81,9 +81,21 @@ check('countdown -> racing at goAt', a.room.phase === 'racing' && Date.now() >= 
 
 a.send({ ...config, collisions: false });
 check('race locks collisions even for host', await a.until(() => a.errors.includes('in_progress')) && [a, b, c].every(p => p.room.collisions));
+// 房主统一暂停：只有房主能暂停；继续后倒数 3 秒；暂停时长不计入比赛时间。
+b.send({ type: 'pause' });
+await b.until(() => b.errors.filter(e => e === 'not_host').length >= 2);
+check('only host can pause', b.errors.filter(e => e === 'not_host').length >= 2 && a.room.pausedAt === null);
+a.send({ type: 'pause' });
+check('host pause broadcast', await b.until(() => b.room.pausedAt !== null) && b.room.resumeAt === null);
+await sleep(1500);
+a.send({ type: 'resume' });
+check('resume schedules a 3 s countdown', await b.until(() => b.room.resumeAt !== null) && Math.abs(b.room.resumeAt - Date.now() - 3000) < 1000);
+check('pause settles after countdown', await b.until(() => b.room.pausedAt === null, 6000) && b.room.pausedMs >= 4000, String(b.room.pausedMs));
 b.send({ type: 'finish' });
 await a.until(() => a.room.players.find(p => p.id === b.id)?.status === 'finished');
 check('finish gives place 1 and server time', a.room.players.find(p => p.id === b.id)?.place === 1);
+const bRaceMs = a.room.players.find(p => p.id === b.id)?.raceMs;
+check('finish time excludes the pause', bRaceMs <= Date.now() - goAt - 4000, String(bRaceMs));
 a.send({ type: 'finish' });
 c.ws.close(); // C 掉线：15 秒后判 DNF，然后结算
 await a.until(() => a.room.phase === 'lobby' && a.room.results, 25000);

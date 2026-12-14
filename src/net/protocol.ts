@@ -19,6 +19,10 @@ export const COUNTDOWN_MS = 3500;
 export const LOAD_TIMEOUT_MS = 30_000;
 export const FINISH_WINDOW_MS = 60_000;
 export const DROP_GRACE_MS = 15_000;
+/** 房主暂停后，点「继续」再过这么久所有车同时恢复。 */
+export const RESUME_COUNTDOWN_MS = 3000;
+/** 暂停最长这么久，之后自动继续（同样倒数）。 */
+export const PAUSE_MAX_MS = 180_000;
 export const MAX_NAME = 12;
 export const MAX_MESSAGE_BYTES = 512;
 
@@ -57,6 +61,12 @@ export interface RoomInfo {
   race: number;
   /** 服务器时间（ms）：绿灯亮起的时刻。倒计时和比赛期间有值。 */
   goAt: number | null;
+  /** 房主暂停的服务器时间；没暂停为 null。 */
+  pausedAt: number | null;
+  /** 暂停后定好的恢复时刻（倒数结束）；还没点继续为 null。 */
+  resumeAt: number | null;
+  /** 本场已结束的暂停累计时长（ms），比赛时间要扣掉。 */
+  pausedMs: number;
   players: PlayerInfo[];
   /** 最近一场比赛的结果，回到大厅后仍保留。 */
   results: RaceResults | null;
@@ -82,6 +92,8 @@ export type ClientMessage =
   | { type: 'ready'; value: boolean }
   | { type: 'config'; track: TrackId; laps: LapCount; collisions: boolean }
   | { type: 'start' }
+  | { type: 'pause' }
+  | { type: 'resume' }
   | { type: 'loaded' }
   | ({ type: 'state' } & CarState)
   | { type: 'finish' }
@@ -141,7 +153,7 @@ export function parseClient(raw: string): ClientMessage | null {
         w: data.w as CarState['w'], lap: data.lap as number, dist: data.dist,
         ...(data.resetAt !== undefined ? { resetAt: data.resetAt } : {}) };
     case 'ping': return finite(data.c) ? { type: 'ping', c: data.c } : null;
-    case 'start': case 'loaded': case 'finish': case 'quit': case 'leave':
+    case 'start': case 'loaded': case 'finish': case 'quit': case 'leave': case 'pause': case 'resume':
       return { type: data.type };
     default: return null;
   }
@@ -152,4 +164,17 @@ export function rankPlayers<T extends { id: string; status: PlayerStatus; place:
   const group = (p: T) => p.status === 'finished' ? 0 : p.status === 'dnf' ? 2 : 1;
   return [...players].sort((a, b) => group(a) - group(b) ||
     (group(a) === 0 ? (a.place ?? 0) - (b.place ?? 0) : b.lap - a.lap || b.dist - a.dist) || a.id.localeCompare(b.id));
+}
+
+/** 车是否处于房主暂停中：暂停后到恢复倒数结束之前都算。 */
+export function isFrozen(room: Pick<RoomInfo, 'pausedAt' | 'resumeAt'>, now: number) {
+  return room.pausedAt !== null && (room.resumeAt === null || now < room.resumeAt);
+}
+
+/** 扣掉暂停后的比赛时间（ms，绿灯为 0）。暂停中停在暂停那一刻；恢复倒数结束后接着走。 */
+export function raceElapsed(room: Pick<RoomInfo, 'goAt' | 'pausedAt' | 'resumeAt' | 'pausedMs'>, now: number) {
+  if (room.goAt === null) return -Infinity;
+  let paused = room.pausedMs;
+  if (room.pausedAt !== null) paused += (room.resumeAt !== null && now >= room.resumeAt ? room.resumeAt : now) - room.pausedAt;
+  return now - room.goAt - paused;
 }

@@ -44,6 +44,7 @@ export class Menu {
   readonly loading: LoadingScreen;
   readonly carSelect: CarSelect;
   private readonly help: HelpScreen;
+  private pause?: PauseScreen;
   readonly ghosts: GhostsScreen;
   private linkedGhost = takeLinkedGhost();
   private readonly touchEditor: TouchEditor;
@@ -127,10 +128,14 @@ export class Menu {
         },
         unmount: () => { this.countdown.unmount(); this.hud?.element.remove(); this.hud=undefined; },
       },
-      paused: new PauseScreen(race, id => {
+      paused: this.pause = new PauseScreen(race, id => {
         if (id === 'quit') { this.online?.quit(); void this.show('room'); return; }
+        if (id === 'resumeAll') { this.online?.resume(); return; }
         void this.show(id === 'racing' && race()?.phase === 'countdown' ? 'countdown' : id);
-      }, () => Boolean(drive()?.online)),
+      }, () => {
+        const session = drive()?.online?.session;
+        return session ? { host: session.isHost, frozen: session.frozen(), resumeIn: session.resumeIn() } : undefined;
+      }),
       onlineResults: new OnlineResultsScreen(() => this.online, () => { void this.show(this.online ? 'room' : 'mainMenu'); }),
       results: new ResultsScreen(race, id => { void this.show(id); }),
       settings: settingsScreen,
@@ -221,6 +226,7 @@ export class Menu {
     if (this.id === 'countdown') this.countdown.setDevice(device);
     if (this.id === 'help') this.help.setDevice(device);
     this.hud?.update();
+    if (this.id === 'paused') this.pause?.refresh();
     if (this.id === 'title' || this.id === 'mainMenu') this.lines.draw(dt);
   }
 

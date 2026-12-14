@@ -99,7 +99,7 @@ test('nearby cars use the predicted pose and retain their paint throughout prote
   packet.w = [-10, 0, 0];
   const remote = new Map([[guest.id, [state(700, 6), packet]]]);
   const sent: CarState[] = [];
-  const session = { room, you: me.id, me, remote, raceNow: () => now, sendState: (s: CarState) => sent.push(s) };
+  const session = { room, you: me.id, me, remote, raceNow: () => now, frozen: () => false, sendState: (s: CarState) => sent.push(s) };
   const online = new OnlineRace(session as unknown as OnlineSession, 0, 1, new Map());
   const scene = new Scene();
   online.attach(scene, own);
@@ -158,7 +158,7 @@ test('non-collision races use painted cars and fade the displayed pose without a
   latest.p[1] = delayed.p[1] = vehicle.pos[1];
   latest.w = [-10, 0, 0];
   const remote = new Map([[guest.id, [delayed, latest]]]);
-  const session = { room, you: me.id, me, remote, raceNow: () => 1000, sendState: () => {} };
+  const session = { room, you: me.id, me, remote, raceNow: () => 1000, frozen: () => false, sendState: () => {} };
   const online = new OnlineRace(session as unknown as OnlineSession, 0, 1, new Map());
   const camera = new PerspectiveCamera();
   camera.position.set(0, 1.75, -5.6);

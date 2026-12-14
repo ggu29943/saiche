@@ -302,6 +302,9 @@
   #ui[data-touch] .pause-menu h1 { font-size: 28px; }
   #ui[data-touch] .pause-actions { gap: 10px; margin: 14px 0; }
   #ui[data-touch] .pause-choice { height: 50px; font-size: 18px; }
+  /* 规格未指定：手机横屏的房间页把赛道、圈数、碰撞排成一行，免得页面变高把玩家名单挤出屏幕。 */
+  #ui[data-touch] .room-settings { grid-template-columns: repeat(3, auto); justify-content: start; column-gap: 28px; }
+  #ui[data-touch] .room-settings > :last-child { grid-column: auto; }
   /* 规格未指定：手机横屏的结算页同样不随舞台缩小，圈速表过高时上下滚动。 */
   #ui[data-touch] .results-screen {
     inset: 0; width: auto; height: auto; transform: none;

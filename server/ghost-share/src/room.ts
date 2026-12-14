@@ -3,7 +3,8 @@
 // 比赛中的位置消息只转发、不落盘。
 import { DurableObject } from 'cloudflare:workers';
 import {
-  COUNTDOWN_MS, DROP_GRACE_MS, FINISH_WINDOW_MS, LOAD_TIMEOUT_MS, MAX_PLAYERS, STATE_HZ, parseClient,
+  COUNTDOWN_MS, DROP_GRACE_MS, FINISH_WINDOW_MS, LOAD_TIMEOUT_MS, MAX_PLAYERS, PAUSE_MAX_MS, RESUME_COUNTDOWN_MS, STATE_HZ,
+  parseClient, raceElapsed,
   type ClientMessage, type ErrorCode, type PlayerInfo, type RoomInfo, type ServerMessage,
 } from '../../../src/net/protocol';
 
@@ -13,7 +14,11 @@ const MESSAGE_BUDGET = STATE_HZ * 3;
 
 interface Stored {
   room: RoomInfo;
-  deadlines: { load?: number; go?: number; finish?: number; empty?: number; drop: Record<string, number> };
+  deadlines: {
+    load?: number; go?: number; finish?: number; empty?: number; drop: Record<string, number>;
+    /** 房主暂停太久时自动继续；恢复倒数结束时收尾。 */
+    autoResume?: number; resume?: number;
+  };
 }
 interface Attachment { id?: string }
 
@@ -26,7 +31,8 @@ export class RaceRoom extends DurableObject<Env> {
     const existing = await this.load();
     if (existing) return false;
     this.data = {
-      room: { code, phase: 'lobby', host: '', track: 'valley', laps: 3, collisions: false, race: 0, goAt: null, players: [], results: null },
+      room: { code, phase: 'lobby', host: '', track: 'valley', laps: 3, collisions: false, race: 0, goAt: null,
+        pausedAt: null, resumeAt: null, pausedMs: 0, players: [], results: null },
       deadlines: { drop: {}, empty: Date.now() + EMPTY_ROOM_MS },
     };
     await this.save();
@@ -41,7 +47,9 @@ export class RaceRoom extends DurableObject<Env> {
   private async save() {
     const data = this.data!;
     await this.ctx.storage.put('room', data);
-    const times = [data.deadlines.load, data.deadlines.go, data.deadlines.finish, data.deadlines.empty, ...Object.values(data.deadlines.drop)]
+    const { load, go, finish, empty, autoResume, resume, drop } = data.deadlines;
+    // 暂停期间冲线窗口不走，不能拿它定闹钟，否则过期的时刻会让闹钟反复立刻触发。
+    const times = [load, go, data.room.pausedAt === null ? finish : undefined, empty, autoResume, resume, ...Object.values(drop)]
       .filter((time): time is number => typeof time === 'number');
     if (times.length) await this.ctx.storage.setAlarm(Math.min(...times));
     else await this.ctx.storage.deleteAlarm();
@@ -163,6 +171,7 @@ export class RaceRoom extends DurableObject<Env> {
         room.phase = 'loading';
         room.race += 1;
         room.goAt = null;
+        Object.assign(room, { pausedAt: null, resumeAt: null, pausedMs: 0 });
         racers.forEach((item, slot) => Object.assign(item, { status: 'loading', slot, place: null, raceMs: null }));
         deadlines.load = Date.now() + LOAD_TIMEOUT_MS;
         break;
@@ -176,14 +185,26 @@ export class RaceRoom extends DurableObject<Env> {
         if ((room.phase !== 'racing' && room.phase !== 'countdown') || player.status !== 'racing' || room.goAt === null) return;
         const now = Date.now();
         player.status = 'finished';
-        player.raceMs = Math.max(0, now - room.goAt);
+        player.raceMs = Math.max(0, Math.round(raceElapsed(room, now)));
         player.place = room.players.filter(item => item.status === 'finished').length;
         deadlines.finish ??= now + FINISH_WINDOW_MS;
         this.maybeFinish();
         break;
       }
+      case 'pause':
+        if (!isHost) return 'not_host';
+        this.settlePause(Date.now());
+        if (room.phase !== 'racing' || room.pausedAt !== null) return;
+        room.pausedAt = Date.now();
+        deadlines.autoResume = room.pausedAt + PAUSE_MAX_MS;
+        break;
+      case 'resume':
+        if (!isHost) return 'not_host';
+        if (!this.startResume()) return;
+        break;
       case 'quit':
         if (room.phase === 'lobby') return;
+        if (isHost) this.startResume();
         this.dnf(player);
         this.maybeFinish();
         break;
@@ -232,14 +253,37 @@ export class RaceRoom extends DurableObject<Env> {
     const { room, deadlines } = this.data!;
     room.phase = 'lobby';
     room.goAt = null;
-    delete deadlines.load; delete deadlines.go; delete deadlines.finish;
+    Object.assign(room, { pausedAt: null, resumeAt: null, pausedMs: 0 });
+    delete deadlines.load; delete deadlines.go; delete deadlines.finish; delete deadlines.autoResume; delete deadlines.resume;
     // 比赛中掉线没回来的人，回大厅时移出房间。
     for (const item of [...room.players]) if (!item.connected) this.remove(item);
     for (const item of room.players) Object.assign(item, { status: 'lobby', ready: false });
   }
 
+  /** 房主点继续（或房主离开、暂停太久）：倒数 3 秒后所有车同时恢复。已在倒数中就不重复。 */
+  private startResume() {
+    const { room, deadlines } = this.data!;
+    if (room.pausedAt === null || room.resumeAt !== null) return false;
+    room.resumeAt = Date.now() + RESUME_COUNTDOWN_MS;
+    deadlines.resume = room.resumeAt;
+    delete deadlines.autoResume;
+    return true;
+  }
+
+  /** 恢复倒数结束：把这次暂停时长记进累计，第一名冲线后的 60 秒窗口也顺延。 */
+  private settlePause(now: number) {
+    const { room, deadlines } = this.data!;
+    if (room.pausedAt === null || room.resumeAt === null || room.resumeAt > now) return;
+    const length = room.resumeAt - room.pausedAt;
+    room.pausedMs += length;
+    if (deadlines.finish) deadlines.finish += length;
+    room.pausedAt = room.resumeAt = null;
+    delete deadlines.resume;
+  }
+
   private remove(player: PlayerInfo) {
     const { room, deadlines } = this.data!;
+    if (room.host === player.id) this.startResume();
     room.players = room.players.filter(item => item.id !== player.id);
     delete deadlines.drop[player.id];
     if (room.host === player.id) room.host = room.players.find(item => item.connected)?.id ?? room.players[0]?.id ?? '';
@@ -265,6 +309,7 @@ export class RaceRoom extends DurableObject<Env> {
     const player = room.players.find(item => item.id === id);
     if (!player) return;
     player.connected = false;
+    if (room.host === id) this.startResume();
     if (room.host === id) room.host = room.players.find(item => item.connected)?.id ?? id;
     if (room.phase === 'lobby') this.remove(player);
     else deadlines.drop[id] = Date.now() + DROP_GRACE_MS;
@@ -282,13 +327,16 @@ export class RaceRoom extends DurableObject<Env> {
     }
     if (deadlines.load && deadlines.load <= now && room.phase === 'loading') this.beginCountdown();
     if (deadlines.go && deadlines.go <= now && room.phase === 'countdown') { room.phase = 'racing'; delete deadlines.go; }
+    if (deadlines.autoResume && deadlines.autoResume <= now) this.startResume();
+    this.settlePause(now);
     for (const [id, time] of Object.entries(deadlines.drop)) {
       if (time > now) continue;
       delete deadlines.drop[id];
       const player = room.players.find(item => item.id === id);
       if (player && !player.connected) { this.dnf(player); this.maybeFinish(); }
     }
-    if (deadlines.finish && deadlines.finish <= now) this.maybeFinish(true);
+    // 暂停期间不结算：60 秒窗口在恢复时顺延。
+    if (deadlines.finish && deadlines.finish <= now && room.pausedAt === null) this.maybeFinish(true);
     await this.publish();
   }
 }

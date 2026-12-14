@@ -117,7 +117,8 @@ export class OnlineRace {
 
   sendState(vehicle: Vehicle, race: RaceController) {
     const clock = performance.now();
-    if (clock < this.nextSend) return;
+    // 房主暂停时车都定住，不用发。
+    if (clock < this.nextSend || this.session.frozen()) return;
     const t = Math.round(this.session.raceNow());
     if (!Number.isFinite(t)) return;
     this.nextSend = clock + 1000 / STATE_HZ;

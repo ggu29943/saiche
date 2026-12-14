@@ -2,7 +2,7 @@
 // 把房间状态的变化通知给菜单（刷新界面）和 App（加载、发车、结算）。
 import { nickname } from './ghostLibrary';
 import { OnlineClient, createRoom, type ConnectionStatus, type JoinError } from '@/net/onlineClient';
-import type { CarId, CarState, ErrorCode, PlayerInfo, RoomInfo, TrackId } from '@/net/protocol';
+import { isFrozen, raceElapsed, type CarId, type CarState, type ErrorCode, type PlayerInfo, type RoomInfo, type TrackId } from '@/net/protocol';
 
 /** 每位玩家保留最近 2 秒的位置，足够延后 200 ms 插值。 */
 const BUFFER_MS = 2000;
@@ -46,8 +46,12 @@ export class OnlineSession {
       this.room.players.every(player => player.id === this.you || !player.connected || player.ready);
   }
   serverNow() { return this.client.serverNow(); }
-  /** 以服务器时间计的本场比赛时间（ms，绿灯为 0）。所有玩家用同一把尺子。 */
-  raceNow() { return this.room.goAt === null ? -Infinity : this.serverNow() - this.room.goAt; }
+  /** 以服务器时间计的本场比赛时间（ms，绿灯为 0），扣掉房主暂停的时长。所有玩家用同一把尺子。 */
+  raceNow() { return raceElapsed(this.room, this.serverNow()); }
+  /** 房主暂停中（含恢复前的 3 秒倒数）：所有车定住。 */
+  frozen() { return isFrozen(this.room, this.serverNow()); }
+  /** 恢复倒数还剩多少毫秒；没在倒数返回 null。 */
+  resumeIn() { return this.room.resumeAt === null ? null : Math.max(0, this.room.resumeAt - this.serverNow()); }
 
   subscribe(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   private emit() { for (const listener of [...this.listeners]) listener(); }
@@ -75,6 +79,8 @@ export class OnlineSession {
     this.client.send({ type: 'config', track, laps, collisions });
   }
   start() { this.client.send({ type: 'start' }); }
+  pause() { this.client.send({ type: 'pause' }); }
+  resume() { this.client.send({ type: 'resume' }); }
   loaded() { this.client.send({ type: 'loaded' }); }
   sendState(state: CarState) { this.client.send({ type: 'state', ...state }); }
   finish() { this.client.send({ type: 'finish' }); }

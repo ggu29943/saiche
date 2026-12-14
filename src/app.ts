@@ -54,6 +54,8 @@ export class App {
   private offOnline?: () => void;
   private onlineRace = -1;
   private onlineLoaded = false;
+  /** 上一帧是否处于房主暂停（用来只在进出暂停时切换一次）。 */
+  private roomPaused = false;
   private viewer?: TrackViewer;
   private display?: RaceRenderer;
   private generation = 0;
@@ -366,10 +368,14 @@ export class App {
     }
   };
 
-  private pauseRace = () => {
+  /** explicit：玩家自己按了暂停（按钮、Esc、手柄），不是切后台或竖屏。 */
+  private pauseRace = (explicit = false) => {
     if (this.menu?.id !== 'racing' || !this.drive?.race || this.drive.frozen) return;
     if (this.drive.online) {
-      // 联机不冻结：比赛照常计时，车原地刹住。
+      // 联机：房主按暂停 = 所有人一起暂停（服务器确认后车才定住）。
+      // 其他人（以及房主切后台）只打开菜单，比赛照常计时，车原地刹住。
+      const { session } = this.drive.online;
+      if (explicit && session.isHost && this.drive.race.phase === 'racing') session.pause();
       this.drive.hold = true;
       void this.menu.show('paused');
       return;
@@ -378,6 +384,23 @@ export class App {
     this.audio.setPaused(true);
     void this.menu.show('paused');
   };
+
+  /** 房主暂停：服务器一确认就把车定住（物理整个停下，速度原样保留）；恢复倒数结束时所有人同时放开。 */
+  private syncOnlinePause() {
+    const drive = this.drive, menu = this.menu;
+    const frozen = Boolean(drive?.online && drive.race && menu && drive.online.session.frozen());
+    if (frozen === this.roomPaused) return;
+    this.roomPaused = frozen;
+    if (!drive || !menu) return;
+    if (frozen) {
+      drive.hold = false;
+      drive.setPaused(true);
+      if (menu.id === 'racing') void menu.show('paused');
+    } else if (menu.id === 'paused' || menu.id === 'racing') {
+      drive.setPaused(false);
+      if (menu.id === 'paused') void menu.show('racing');
+    }
+  }
 
   private changeMenu = (id: MenuId) => {
     if (id === 'paused' || id === 'results' || id === 'onlineResults' || (id === 'settings' && this.drive?.race)) {
@@ -399,6 +422,8 @@ export class App {
       return;
     }
     if (id === 'racing') {
+      // 房主暂停期间不能自己回到比赛：车要一直定住，等恢复倒数结束。
+      if (this.drive?.online?.session.frozen()) { void this.menu?.show('paused'); return; }
       if (this.drive) this.drive.hold = false;
       if (this.drive?.frozen) this.drive.setPaused(false);
       this.menu?.countdown.update(4, this.drive?.race?.timer.raceTime ?? 0);
@@ -695,7 +720,7 @@ export class App {
         this.drive.online = new OnlineRace(online, online.me?.slot ?? 0, online.room.laps, views);
       }
       if (progress) {
-        this.drive.onPause = this.pauseRace;
+        this.drive.onPause = () => this.pauseRace(true);
         this.drive.setPaused(true);
         this.drive.camera.mode = 'chase';
       }
@@ -761,6 +786,7 @@ export class App {
     const dt = Math.max(0, now - this.previous);
     this.previous = now;
     const blocked = this.syncPresentation();
+    this.syncOnlinePause();
     const display = this.display;
     const render = display?.renderer.info.render;
     const lastFrame = render?.frame;

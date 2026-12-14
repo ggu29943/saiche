@@ -47,3 +47,25 @@ test('collisions require a boolean and state carries a bounded world velocity an
   }
   expect(parseClient(JSON.stringify({ type: 'hello', name: '测'.repeat(180), version: '1' }))).toBeNull();
 });
+
+test('host pause freezes the shared race clock and the resume countdown restarts it', async () => {
+  const { isFrozen, raceElapsed, parseClient } = await import('@/net/protocol');
+  const room = { goAt: 1000, pausedAt: null as number | null, resumeAt: null as number | null, pausedMs: 0 };
+  expect(raceElapsed(room, 6000)).toBe(5000);
+  room.pausedAt = 6000;
+  // 暂停中：时间停在暂停那一刻，车定住。
+  expect(raceElapsed(room, 9000)).toBe(5000);
+  expect(isFrozen(room, 9000)).toBe(true);
+  room.resumeAt = 12000;
+  // 恢复倒数中仍然定住；倒数结束后接着走（服务器还没来得及收尾也一样）。
+  expect(raceElapsed(room, 11000)).toBe(5000);
+  expect(isFrozen(room, 11999)).toBe(true);
+  expect(isFrozen(room, 12000)).toBe(false);
+  expect(raceElapsed(room, 13000)).toBe(6000);
+  // 服务器收尾后：累计暂停 6 秒，结果一致。
+  Object.assign(room, { pausedAt: null, resumeAt: null, pausedMs: 6000 });
+  expect(raceElapsed(room, 13000)).toBe(6000);
+  expect(raceElapsed({ ...room, goAt: null }, 13000)).toBe(-Infinity);
+  expect(parseClient('{"type":"pause"}')).toEqual({ type: 'pause' });
+  expect(parseClient('{"type":"resume"}')).toEqual({ type: 'resume' });
+});

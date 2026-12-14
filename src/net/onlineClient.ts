@@ -11,6 +11,8 @@ export interface OnlineEvents {
   state(id: string, state: CarState): void;
   error(code: ErrorCode): void;
   status(status: ConnectionStatus): void;
+  /** 其他玩家发来的直连握手。 */
+  signal(from: string, data: string): void;
 }
 
 const MAX_RETRIES = 3;
@@ -88,6 +90,7 @@ export class OnlineClient {
           break;
         }
         case 'pong': this.sample(message.c, message.s); break;
+        case 'signal': this.events.signal(message.from, message.data); break;
         case 'error':
           settle?.(message.code);
           this.events.error(message.code);

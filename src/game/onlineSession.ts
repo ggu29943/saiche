@@ -2,6 +2,8 @@
 // 把房间状态的变化通知给菜单（刷新界面）和 App（加载、发车、结算）。
 import { nickname } from './ghostLibrary';
 import { OnlineClient, createRoom, type ConnectionStatus, type JoinError } from '@/net/onlineClient';
+import { directAllowed } from '@/net/endpoint';
+import { PeerMesh, type Path } from '@/net/peerMesh';
 import { isFrozen, raceElapsed, type CarId, type CarState, type ErrorCode, type PlayerInfo, type RoomInfo, type TrackId } from '@/net/protocol';
 
 /** 每位玩家保留最近 2 秒的位置，足够延后 200 ms 插值。 */
@@ -14,6 +16,8 @@ export class OnlineSession {
   /** 其他玩家的位置缓冲，按发送方比赛时间 t 升序。 */
   readonly remote = new Map<string, CarState[]>();
   private readonly listeners = new Set<() => void>();
+  /** 比赛中和其他玩家的直连（只用来发位置）。 */
+  private mesh?: PeerMesh;
 
   private constructor(readonly client: OnlineClient, room: RoomInfo) { this.room = room; }
 
@@ -29,10 +33,12 @@ export class OnlineSession {
       state: (id, state) => session?.push(id, state),
       error: error => { if (session) { session.lastError = error; session.emit(); } },
       status: status => { if (session) { session.status = status; session.emit(); } },
+      signal: (from, data) => { void session?.mesh?.handleSignal(from, data); },
     });
     const error = await client.connect();
     if (error || !client.room) { client.close(); return error ?? 'network'; }
     session = new OnlineSession(client, client.room);
+    session.syncMesh();
     return session;
   }
 
@@ -61,6 +67,7 @@ export class OnlineSession {
     this.room = room;
     this.lastError = undefined;
     for (const id of [...this.remote.keys()]) if (!room.players.some(player => player.id === id)) this.remote.delete(id);
+    this.syncMesh();
     this.emit();
   }
 
@@ -82,8 +89,25 @@ export class OnlineSession {
   pause() { this.client.send({ type: 'pause' }); }
   resume() { this.client.send({ type: 'resume' }); }
   loaded() { this.client.send({ type: 'loaded' }); }
-  sendState(state: CarState) { this.client.send({ type: 'state', ...state }); }
+  /** 发自己的位置：直连更快的玩家直接发，其余（或还没连上的）靠服务器中转。 */
+  sendState(state: CarState) {
+    if (!this.mesh || this.mesh.send(state)) this.client.send({ type: 'state', ...state });
+  }
+
+  /** 比赛期间（加载到结算）和其他参赛者保持直连，回到大厅就断开。 */
+  private syncMesh() {
+    const me = this.me;
+    const racing = this.room.phase !== 'lobby' && me !== undefined && me.status !== 'lobby' && me.status !== 'dnf';
+    if (!racing || !directAllowed()) { this.mesh?.dispose(); this.mesh = undefined; return; }
+    this.mesh ??= new PeerMesh(this.you, (to, data) => this.client.send({ type: 'signal', to, data }),
+      (id, state) => this.push(id, state), () => this.client.latency);
+    this.mesh.sync(this.room.players.filter(player => player.id !== this.you && player.status !== 'lobby' && player.status !== 'dnf')
+      .map(player => player.id));
+  }
+
+  /** 每位其他玩家的位置现在走哪条路（调试和测试用）。 */
+  paths(): Record<string, Path> { return this.mesh?.paths() ?? {}; }
   finish() { this.client.send({ type: 'finish' }); }
   quit() { this.client.send({ type: 'quit' }); }
-  leave() { this.client.close(); this.listeners.clear(); }
+  leave() { this.mesh?.dispose(); this.mesh = undefined; this.client.close(); this.listeners.clear(); }
 }

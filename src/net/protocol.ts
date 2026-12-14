@@ -25,6 +25,8 @@ export const RESUME_COUNTDOWN_MS = 3000;
 export const PAUSE_MAX_MS = 180_000;
 export const MAX_NAME = 12;
 export const MAX_MESSAGE_BYTES = 512;
+/** 直连握手（WebRTC 的 SDP / ICE）比普通消息大，单独放宽。 */
+export const MAX_SIGNAL_BYTES = 4096;
 
 export type TrackId = typeof TRACKS[number];
 export type CarId = typeof CARS[number];
@@ -93,6 +95,8 @@ export type ClientMessage =
   | { type: 'config'; track: TrackId; laps: LapCount; collisions: boolean }
   | { type: 'start' }
   | { type: 'pause' }
+  /** 直连握手：服务器原样转给房间里的 to。 */
+  | { type: 'signal'; to: string; data: string }
   | { type: 'resume' }
   | { type: 'loaded' }
   | ({ type: 'state' } & CarState)
@@ -108,6 +112,7 @@ export type ServerMessage =
   | { type: 'room'; room: RoomInfo }
   | ({ type: 'state'; id: string } & CarState)
   | { type: 'pong'; c: number; s: number }
+  | { type: 'signal'; from: string; data: string }
   | { type: 'error'; code: ErrorCode };
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -121,15 +126,21 @@ export function cleanName(name: string) {
 
 /** 校验客户端消息；不合法返回 null。服务器对每条消息都调用。 */
 export function parseClient(raw: string): ClientMessage | null {
-  if (raw.length > MAX_MESSAGE_BYTES) return null;
+  if (raw.length > MAX_SIGNAL_BYTES) return null;
   // ASCII 状态包的长度就是字节数，只有包含非 ASCII 字符的消息才需要计算 UTF-8 长度。
-  if (/[^\x00-\x7f]/.test(raw) && new TextEncoder().encode(raw).length > MAX_MESSAGE_BYTES) return null;
+  const bytes = /[^\x00-\x7f]/.test(raw) ? new TextEncoder().encode(raw).length : raw.length;
+  if (bytes > MAX_SIGNAL_BYTES) return null;
   let data: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
     data = parsed as Record<string, unknown>;
   } catch { return null; }
+  if (data.type === 'signal') {
+    return typeof data.to === 'string' && /^[\w-]{8,64}$/.test(data.to) && typeof data.data === 'string'
+      ? { type: 'signal', to: data.to, data: data.data } : null;
+  }
+  if (bytes > MAX_MESSAGE_BYTES) return null;
   switch (data.type) {
     case 'hello': {
       if (typeof data.name !== 'string' || typeof data.version !== 'string') return null;

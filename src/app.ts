@@ -151,6 +151,7 @@ export class App {
         lap: this.drive?.race?.timer.lap ?? 0, lapTimeMs: Math.round((this.drive?.race?.timer.lapTime ?? 0)*1000),
         lastLapMs: this.drive?.race?.timer.laps.at(-1)?.timeMs ?? null, bestLapMs: this.drive?.race?.best?.lapMs ?? null,
         lapInvalid: this.drive?.race?.timer.invalid ?? this.drive?.lapInvalid ?? false, progressS: this.drive?.progressS ?? 0, fps: this.fps, quality: this.display?.quality ?? 'medium',
+        onlinePaths: this.online?.paths() ?? {},
       }),
       onlineCars: () => this.drive?.online?.inspectCars() ?? [],
       setPaint: index => {

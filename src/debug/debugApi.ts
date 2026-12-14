@@ -9,6 +9,7 @@ export interface DebugApi {
     lap: number; lapTimeMs: number; lastLapMs: number | null; bestLapMs: number | null;
     lapInvalid: boolean; progressS: number;
     renderFrame: number; fps: number; quality: 'low' | 'medium' | 'high';
+    onlinePaths: Record<string, 'relay' | 'direct'>; // 联机：其他玩家的位置走中转还是直连
   };
   onlineCars(): { id: string; meshes: number; transparent: number; paint?: number }[];
   startRace(trackId: 'valley' | 'coast', carId: 'hatch' | 'coupe' | 'rally'): Promise<void>; // 跳过菜单直接进入倒计时

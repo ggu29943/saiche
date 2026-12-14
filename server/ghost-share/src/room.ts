@@ -108,6 +108,13 @@ export class RaceRoom extends DurableObject<Env> {
     if (!id) { this.send(ws, { type: 'error', code: 'bad_message' }); return; }
     const player = this.data!.room.players.find(item => item.id === id);
     if (!player) { ws.close(4400, 'gone'); return; }
+    if (message.type === 'signal') {
+      // 直连握手只转给同房间的另一个玩家，不落盘。
+      if (message.to !== id && this.data!.room.players.some(item => item.id === message.to)) {
+        for (const target of this.socketsOf(message.to)) this.send(target, { type: 'signal', from: id, data: message.data });
+      }
+      return;
+    }
     if (message.type === 'state') {
       const { room } = this.data!;
       if ((room.phase === 'countdown' || room.phase === 'racing') && player.status !== 'dnf') {

@@ -16,6 +16,7 @@ class Player {
       if (m.type === 'state') this.states.push(m);
       if (m.type === 'error') this.errors.push(m.code);
       if (m.type === 'pong') this.pong = m;
+      if (m.type === 'signal') (this.signals ??= []).push(m);
     };
     this.ws.onclose = e => { this.closed = e.code; };
     await new Promise((res, rej) => { this.ws.onopen = res; this.ws.onerror = rej; });
@@ -81,6 +82,11 @@ check('countdown -> racing at goAt', a.room.phase === 'racing' && Date.now() >= 
 
 a.send({ ...config, collisions: false });
 check('race locks collisions even for host', await a.until(() => a.errors.includes('in_progress')) && [a, b, c].every(p => p.room.collisions));
+// 直连握手：只转给指定的人，带上发送方 id。
+a.send({ type: 'signal', to: b.id, data: '{"sdp":"x"}' });
+await b.until(() => b.signals?.length);
+await sleep(300);
+check('signal relayed only to its target', b.signals?.[0]?.from === a.id && b.signals[0].data === '{"sdp":"x"}' && !c.signals?.length && !a.signals?.length);
 // 房主统一暂停：只有房主能暂停；继续后倒数 3 秒；暂停时长不计入比赛时间。
 b.send({ type: 'pause' });
 await b.until(() => b.errors.filter(e => e === 'not_host').length >= 2);

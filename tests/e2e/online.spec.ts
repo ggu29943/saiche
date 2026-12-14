@@ -15,7 +15,7 @@ async function screen(page: Page, id: string, timeout = 60000) {
   await page.waitForFunction(name => window.__apex?.state().screen === name, id, { timeout, polling: 100 });
 }
 
-async function openLobby(browser: Browser, name: string) {
+async function openLobby(browser: Browser, name: string, serverDelayMs = 0) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const page = await context.newPage();
   // 测试要能替玩家发「冲线」：跑完一整圈太久，直接截下自己的连接往服务器补一条消息。
@@ -23,6 +23,8 @@ async function openLobby(browser: Browser, name: string) {
   await page.routeWebSocket(/\/rooms\/[A-Z0-9]+\/ws/, ws => {
     const server = ws.connectToServer();
     sockets.push(server);
+    // 模拟离服务器远：服务器发来的每条消息都晚到一会，中转就变慢了。
+    if (serverDelayMs) server.onMessage(message => { setTimeout(() => ws.send(message), serverDelayMs); });
   });
   await page.goto('/?q=low&online=' + encodeURIComponent(ONLINE));
   await passIntro(page);
@@ -82,6 +84,9 @@ test('two players race in one room: synced start, remote car, quit and results',
     await expect(guest.page.locator('.hud-tag', { hasText: '房主' })).toBeVisible({ timeout: 10000 });
     await expect(host.page.getByText('第 1/1 圈')).toBeVisible();
     await host.page.screenshot({ path: 'test-results/online-racing.png' });
+    // 本机服务器几乎没延迟，直连快不了多少：默认走中转，不切换。
+    await host.page.waitForTimeout(4000);
+    expect(Object.values(await host.page.evaluate(() => window.__apex.state().onlinePaths))).toEqual(['relay']);
 
     // 暂停不冻结：开着暂停菜单比赛照常进行。
     await guest.page.keyboard.press('Escape');
@@ -214,6 +219,39 @@ test('collision room: solid opponents and a steering impact displaces the other 
     console.log('Car impulses (N·s), guest displacement (m)', afterA.peakCarImpact, afterB.peakCarImpact, displacement);
     expect(displacement).toBeGreaterThan(.05);
     expect(carContact(afterA, afterB)).toBeNull();
+  } finally {
+    await host.context.close();
+    await guest.context.close();
+  }
+});
+
+test('positions switch to a direct link when it beats the relay, and stay on relay otherwise', async ({ browser }) => {
+  test.skip(!(await reachable()), 'local room server is not running');
+  // 两人到服务器的往返都约 160 ms，中转约 320 ms；同一台机器上直连只要几毫秒。
+  const host = await openLobby(browser, '房主', 80);
+  const guest = await openLobby(browser, '客人', 80);
+  try {
+    await host.page.getByRole('button', { name: '创建房间' }).click();
+    await screen(host.page, 'room');
+    const title = await host.page.getByRole('heading', { name: /^房间 / }).innerText();
+    await guest.page.getByRole('textbox', { name: '加入' }).fill(title.replace('房间 ', '').trim());
+    await guest.page.getByRole('button', { name: '加入', exact: true }).click();
+    await screen(guest.page, 'room');
+    await guest.page.getByRole('button', { name: '准备', exact: true }).click();
+    await host.page.getByRole('button', { name: '开始比赛' }).click();
+    for (const { page } of [host, guest]) await screen(page, 'racing', 150000);
+    const direct = (page: Page) => page.waitForFunction(() => {
+      const paths = Object.values(window.__apex.state().onlinePaths);
+      return paths.length === 1 && paths[0] === 'direct';
+    }, undefined, { timeout: 20000, polling: 200 });
+    await Promise.all([direct(host.page), direct(guest.page)]);
+    // 直连后仍然看得到对方在动。
+    await guest.page.evaluate(() => window.__apex.setInputOverride({ steer: 0, throttle: 1, brake: 0, handbrake: 0 }));
+    await expect(host.page.locator('.hud-tag', { hasText: '客人' })).toBeVisible({ timeout: 10000 });
+    const first = await host.page.locator('.hud-tag', { hasText: '客人' }).boundingBox();
+    await host.page.waitForTimeout(2000);
+    const later = await host.page.locator('.hud-tag', { hasText: '客人' }).boundingBox();
+    expect(first && later && Math.hypot(first.x - later.x, first.y - later.y)).toBeGreaterThan(5);
   } finally {
     await host.context.close();
     await guest.context.close();

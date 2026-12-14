@@ -13,3 +13,9 @@ export function onlineBase() {
   } catch { /* 非浏览器环境 */ }
   return ONLINE_API;
 }
+
+/** 是否尝试玩家之间直连（测试时可以加 ?p2p=0 关掉，只走中转）。 */
+export function directAllowed() {
+  try { if (new URL(location.href).searchParams.get('p2p') === '0') return false; } catch { /* 非浏览器环境 */ }
+  return typeof RTCPeerConnection === 'function';
+}

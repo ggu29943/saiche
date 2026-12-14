@@ -65,8 +65,8 @@ export function sampleState(buffer: readonly CarState[], time: number): { pos: V
   return { pos, q, state: k < .5 ? a : b };
 }
 
-export interface RemoteMarker { id: string; name: string; color: string; pos: V3 }
-interface Remote extends RemoteMarker {
+export interface RemoteMarker { id: string; name: string; color: string; pos: V3; tagOpacity: number }
+interface Remote extends Omit<RemoteMarker, 'tagOpacity'> {
   view: CarView;
   visible: boolean;
   lap: number;
@@ -197,9 +197,11 @@ export class OnlineRace {
     });
   }
 
-  /** 其他玩家在地图和昵称标签上的位置。 */
+  /** 有位置数据就保留地图标记，只有车顶昵称跟随车模渐隐。 */
   markers(): RemoteMarker[] {
-    return this.remotes.filter(remote => remote.visible).map(({ id, name, color, pos }) => ({ id, name, color, pos }));
+    return this.remotes.filter(remote => remote.visible).map(({ id, name, color, pos, view }) => ({
+      id, name, color, pos, tagOpacity: view.opponentOpacity,
+    }));
   }
 
   /** 实时名次：已到终点的按完成先后，其余按圈数和圈内距离。 */

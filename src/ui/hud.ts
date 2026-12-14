@@ -185,8 +185,9 @@ export class Hud {
       const point=this.projected.set(marker.pos[0],marker.pos[1]+1.3,marker.pos[2]);
       const far=point.distanceTo(camera.position)>TAG_RANGE;
       point.project(camera);
-      const visible=!far && point.z<1 && Math.abs(point.x)<1.1 && Math.abs(point.y)<1.1;
+      const visible=marker.tagOpacity>0 && !far && point.z<1 && Math.abs(point.x)<1.1 && Math.abs(point.y)<1.1;
       tag.style.display=visible?'':'none';
+      tag.style.opacity=String(marker.tagOpacity);
       if(visible) {
         tag.style.left=((point.x+1)*50).toFixed(2)+'%';
         tag.style.top=((1-point.y)*50).toFixed(2)+'%';

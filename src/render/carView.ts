@@ -196,6 +196,9 @@ export class CarView {
 
   get selectedPaint() { return this.paintIndex; }
 
+  // 整车隐藏时材质保留上次的不透明度，昵称应跟随实际显示结果。
+  get opponentOpacity() { return this.carRoot.visible ? this.opacity : 0; }
+
   setPaint(index: number) {
     if (!Number.isInteger(index) || !this.cfg.visual.paints[index]) return;
     this.paint.color.set(this.cfg.visual.paints[index]);

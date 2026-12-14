@@ -163,21 +163,30 @@ test('non-collision races use painted cars and fade the displayed pose without a
   const camera = new PerspectiveCamera();
   camera.position.set(0, 1.75, -5.6);
   online.attach(new Scene(), own);
-  const draw = () => {
-    online.update(vehicle, race, { car: own.carRoot, camera, mode: 'chase', dt: .2 });
+  const draw = (dt = .2) => {
+    online.update(vehicle, race, { car: own.carRoot, camera, mode: 'chase', dt });
     return online.inspectCars()[0];
   };
   expect(draw()).toMatchObject({ paint: 2, transparent: 0 });
   expect(online.markers()[0].pos[0]).toBe(2);
+  expect(online.markers()[0].tagOpacity).toBe(1);
   delayed.p[0] = .9;
   const view = draw();
   expect(view.transparent).toBeGreaterThan(0);
   expect(view.transparent).toBe(view.meshes);
+  const partial = online.markers()[0].tagOpacity;
+  expect(partial).toBeGreaterThan(0);
+  expect(partial).toBeLessThan(1);
   expect(online.resolveContacts(vehicle, 0)).toBe(0);
   expect(vehicle.vel).toEqual([0, 0, 0]);
   delayed.p[0] = .1;
   expect(draw().meshes).toBe(0);
+  // 车模和昵称完全隐藏时，小地图仍能拿到对手的实时位置。
+  expect(online.markers()).toMatchObject([{ id: guest.id, pos: delayed.p, tagOpacity: 0 }]);
   delayed.p[0] = 2;
+  draw(.075);
+  expect(online.markers()[0].tagOpacity).toBeCloseTo(.5);
   expect(draw()).toMatchObject({ paint: 2, transparent: 0, meshes: view.meshes });
+  expect(online.markers()[0].tagOpacity).toBe(1);
   online.dispose();
 });

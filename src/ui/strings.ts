@@ -44,7 +44,7 @@ export const S = {
     backToRoom: '返回房间',
     reconnecting: '连接中断，正在重连…', disconnected: '与服务器断开连接',
     errors: {
-      network: '连不上服务器，请检查网络后重试', not_found: '房间不存在，检查房间码是否输错', full: '房间已满（8 人）',
+      network: '暂时连不上联机服务器，我没有想到目前的联机方法国内用不了，这不是你的问题，正在处理。', not_found: '房间不存在，检查房间码是否输错', full: '房间已满（8 人）',
       in_progress: '这个房间正在比赛，等这场结束再加入', rate_limited: '操作太频繁，请过一分钟再试',
       not_host: '只有房主可以操作', not_ready: '还有玩家没准备好', bad_message: '数据出错，请重试',
     },

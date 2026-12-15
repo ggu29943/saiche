@@ -316,7 +316,8 @@
 .ghosts-empty { margin: 2px 0; color: var(--text-dim); font: 500 13px/1.5 var(--font); }
 .ghosts-status {
   flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--text); font: 600 12px/1.3 var(--font);
-  text-overflow: ellipsis; white-space: nowrap;
+  /* 规格未指定：提示最多显示两行，再长才省略（联机连不上的说明比较长）。 */
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
 }
 .ghosts-status.is-error { color: var(--amber); }
 .ghost-action:is(.is-focused, :focus-visible):not([data-nav="touch"] *) {

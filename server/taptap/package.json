@@ -1,0 +1,21 @@
+{
+  "name": "apex-rooms-taptap",
+  "private": true,
+  "type": "module",
+  "description": "极限线联机房间服务器（TapTap 云引擎 / 任意 Node.js 环境）。规则在 ../rooms/roomCore.ts。",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "esbuild src/server.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/server.mjs --external:bufferutil --external:utf-8-validate \"--banner:js=import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
+    "start": "node dist/server.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "@types/ws": "8.5.13",
+    "esbuild": "0.24.2",
+    "typescript": "5.6.3",
+    "ws": "8.23.1"
+  }
+}

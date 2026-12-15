@@ -1,6 +1,6 @@
 // 联机连接（1.3.0）：一个房间一条 WebSocket。负责断线重连和对时（估算本机与服务器的时钟差）。
 import { version } from '../../package.json';
-import { onlineBase } from './endpoint';
+import { roomsBase } from './endpoint';
 import type { CarState, ClientMessage, ErrorCode, RoomInfo, ServerMessage } from './protocol';
 
 export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting' | 'closed';
@@ -20,7 +20,7 @@ const playerKey = (code: string) => 'apex.online.player.' + code;
 
 export async function createRoom(): Promise<string | 'network' | 'rate_limited'> {
   try {
-    const response = await fetch(onlineBase() + '/rooms', { method: 'POST', signal: AbortSignal.timeout(15000) });
+    const response = await fetch(roomsBase() + '/rooms', { method: 'POST', signal: AbortSignal.timeout(15000) });
     if (response.status === 429) return 'rate_limited';
     if (!response.ok) return 'network';
     const { code } = await response.json() as { code?: unknown };
@@ -55,7 +55,7 @@ export class OnlineClient {
   }
 
   private open(settle?: (result: JoinError | null) => void) {
-    const url = onlineBase().replace(/^http/, 'ws') + '/rooms/' + this.code + '/ws';
+    const url = roomsBase().replace(/^http/, 'ws') + '/rooms/' + this.code + '/ws';
     let socket: WebSocket;
     try { socket = new WebSocket(url); }
     catch { settle?.('network'); this.retry(); return; }

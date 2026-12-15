@@ -1,0 +1,8 @@
+{
+  "name": "apex-rooms",
+  "private": true,
+  "type": "module",
+  "description": "极限线联机房间服务器（打包好的部署版本，源码在 main 分支 server/taptap/）。",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.mjs" }
+}

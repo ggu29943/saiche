@@ -5,6 +5,8 @@ import type { InputManager } from '@/input/inputManager';
 import { h, MenuNav } from './dom';
 import { GhostsScreen } from './screens/ghosts';
 import { LobbyScreen } from './screens/lobby';
+import { AccountScreen } from './screens/account';
+import { nickname } from '@/game/ghostLibrary';
 import { PlayModeScreen } from './screens/playMode';
 import { RoomScreen } from './screens/room';
 import { OnlineResultsScreen } from './screens/onlineResults';
@@ -32,7 +34,7 @@ import type { TouchOverlay } from './touchOverlay';
 import { UpdateNotice } from './updateNotice';
 import { checkForUpdate, isDismissed, updatesEnabled } from '@/platform/update';
 
-export type MenuId = 'title' | 'mainMenu' | 'settings' | 'help' | 'ghosts' | 'playMode' | 'lobby' | 'room' | 'onlineResults' | 'carSelect' | 'trackSelect' | 'loading' |
+export type MenuId = 'title' | 'mainMenu' | 'settings' | 'account' | 'help' | 'ghosts' | 'playMode' | 'lobby' | 'room' | 'onlineResults' | 'carSelect' | 'trackSelect' | 'loading' |
   'countdown' | 'racing' | 'paused' | 'results';
 
 export class Menu {
@@ -61,6 +63,8 @@ export class Menu {
   online?: OnlineSession;
   /** 从房间点「选车」进的展厅：确认或返回都回房间。 */
   private carForRoom = false;
+  /** 起名页确定或返回后去哪儿。 */
+  private accountReturn: { saved: MenuId; cancel: MenuId } = { saved: 'mainMenu', cancel: 'mainMenu' };
 
   constructor(private readonly root: HTMLElement, private readonly change: (id: MenuId) => void,
     selection: Selection, showroom: () => Showroom | undefined, drive: () => DriveScene | undefined,
@@ -81,7 +85,7 @@ export class Menu {
     });
     const race = () => drive()?.race;
     this.help = new HelpScreen(() => { void this.show('mainMenu'); });
-    this.ghosts = new GhostsScreen(() => { void this.show('mainMenu'); });
+    this.ghosts = new GhostsScreen(() => { void this.show('mainMenu'); }, () => this.askName('ghosts', 'ghosts'));
     const applyTouchLayout = (layout: TouchLayout) => {
       this.touch.setLayout(layout);
       settingsScreen.refreshTouchLayout();
@@ -107,8 +111,15 @@ export class Menu {
         if (code) this.ghosts.importOnOpen(code);
         void this.show(code ? 'ghosts' : 'mainMenu');
       }, startup),
-      mainMenu: new MainMenu(id => { void this.show(id === 'drive' ? 'playMode' : id); }),
-      playMode: new PlayModeScreen(mode => { void this.show(mode === 'single' ? 'carSelect' : mode === 'multi' ? 'lobby' : 'mainMenu'); }),
+      mainMenu: new MainMenu(id => {
+        if (id === 'account') this.askName('mainMenu', 'mainMenu');
+        else void this.show(id === 'drive' ? 'playMode' : id);
+      }),
+      playMode: new PlayModeScreen(mode => {
+        if (mode === 'multi' && !nickname()) this.askName('lobby', 'playMode');
+        else void this.show(mode === 'single' ? 'carSelect' : mode === 'multi' ? 'lobby' : 'mainMenu');
+      }),
+      account: new AccountScreen(saved => { void this.show(saved ? this.accountReturn.saved : this.accountReturn.cancel); }),
       lobby: new LobbyScreen(session => { this.setOnline(session); void this.show('room'); }, () => { void this.show('playMode'); }),
       room: new RoomScreen(() => this.online, () => { this.carForRoom = true; void this.show('carSelect'); }, () => {
         this.online?.leave();
@@ -250,6 +261,12 @@ export class Menu {
     return this.enqueue(id);
   }
 
+  /** 第一次要用名字（多人、分享幽灵车）或点主菜单右上角的账号时，打开本地账号页。 */
+  private askName(saved: MenuId, cancel: MenuId) {
+    this.accountReturn = { saved, cancel };
+    void this.show('account');
+  }
+
   private enqueue(id: MenuId) {
     this.changes = this.changes.then(() => this.switchScreen(id)).catch(err => console.error(err));
     return this.changes;
@@ -277,7 +294,7 @@ export class Menu {
       if (!this.shell.isConnected) this.root.prepend(this.shell);
       this.shell.classList.toggle('is-selection', id === 'carSelect' || id === 'trackSelect' || id === 'loading');
       this.shell.classList.toggle('is-live', id === 'countdown' || id === 'racing');
-      this.shell.classList.toggle('is-dialog', ['settings', 'help', 'ghosts', 'playMode', 'lobby', 'room', 'onlineResults'].includes(id));
+      this.shell.classList.toggle('is-dialog', ['settings', 'account', 'help', 'ghosts', 'playMode', 'lobby', 'room', 'onlineResults'].includes(id));
       this.shell.classList.toggle('is-front', id === 'title' || id === 'mainMenu');
       this.shell.classList.toggle('is-race-dialog', id === 'paused' || id === 'results' || (id === 'settings' && this.settingsReturn === 'paused'));
       const layer = h('div', { class: id === 'racing' ? 'menu-layer' : 'menu-layer screen-enter' });

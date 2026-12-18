@@ -1,5 +1,7 @@
 import { CAR_IDS, CARS, TRACK_IDS } from '@/data';
 import { formatLap } from '@/game/formatTime';
+import { avatar } from '@/game/account';
+import { nickname } from '@/game/ghostLibrary';
 import { bestRecordKey, getJSON, type BestRecord } from '@/game/storage';
 import type { Track } from '@/track/track';
 import { button, keyHint, panel } from '../components';
@@ -39,7 +41,7 @@ export class MainMenu implements Screen {
   private focus?: FocusList;
   private selected = 0;
 
-  constructor(private readonly choose: (id: 'drive' | 'ghosts' | 'settings' | 'help' | 'title') => void) {}
+  constructor(private readonly choose: (id: 'drive' | 'ghosts' | 'settings' | 'help' | 'title' | 'account') => void) {}
 
   mount(parent: HTMLElement) {
     const choices = (['drive', 'ghosts', 'settings', 'help'] as const).map((id, i) => {
@@ -54,7 +56,17 @@ export class MainMenu implements Screen {
       );
       return item;
     });
+    // 右上角本地账号：头像 + 名字，点开改名、换头像。
+    const name = nickname();
+    const picture = avatar();
+    const account = h('button', { class: 'account-chip', type: 'button', 'aria-label': S.account.title }, [
+      picture ? h('img', { class: 'account-avatar', src: picture, alt: '' })
+        : h('span', { class: 'account-avatar', 'aria-hidden': 'true' }, [name ? [...name][0] : '?']),
+      h('span', { class: 'account-name' }, [name || S.account.noName]),
+    ]);
+    account.addEventListener('click', () => this.choose('account'));
     this.root = h('main', { class: 'menu-stage main-menu', 'aria-labelledby': 'menu-brand' }, [
+      account,
       h('header', { class: 'menu-brand' }, [
         h('h1', { id: 'menu-brand' }, [S.title]),
         h('p', { lang: 'en' }, [S.titleEn]),
@@ -68,7 +80,7 @@ export class MainMenu implements Screen {
       ]),
     ]);
     parent.append(this.root);
-    this.focus = new FocusList(choices);
+    this.focus = new FocusList([...choices, account]);
     this.focus.focus(this.selected);
   }
 

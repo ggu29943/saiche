@@ -1,7 +1,7 @@
-import { nickname, setNickname } from '@/game/ghostLibrary';
+import { nickname } from '@/game/ghostLibrary';
 import { OnlineSession } from '@/game/onlineSession';
 import type { JoinError } from '@/net/onlineClient';
-import { MAX_NAME, ROOM_CODE } from '@/net/protocol';
+import { ROOM_CODE } from '@/net/protocol';
 import { button, keyHint, panel, stripes } from '../components';
 import { FocusList, h, type MenuAction } from '../dom';
 import { menuStrings, S } from '../strings';
@@ -9,13 +9,12 @@ import type { Screen } from './screen';
 
 const copy = S.online;
 
-// 多人大厅：昵称、创建房间、凭房间码加入。成功后交给 enter() 进入房间页。
+// 多人大厅：显示本地账号名字、创建房间、凭房间码加入。成功后交给 enter() 进入房间页。
 export class LobbyScreen implements Screen {
   readonly id = 'lobby';
   private root?: HTMLElement;
   private focus?: FocusList;
   private status?: HTMLElement;
-  private name?: HTMLInputElement;
   private code?: HTMLInputElement;
   private busy = false;
 
@@ -23,12 +22,6 @@ export class LobbyScreen implements Screen {
 
   mount(parent: HTMLElement) {
     this.status = h('p', { class: 'ghosts-status', role: 'status', 'aria-live': 'polite' });
-    this.name = h('input', {
-      class: 'ghosts-input', type: 'text', maxlength: String(MAX_NAME * 2), autocomplete: 'nickname', enterkeyhint: 'done',
-      placeholder: copy.nicknamePlaceholder, 'aria-label': copy.nickname,
-    }) as HTMLInputElement;
-    this.name.value = nickname();
-    this.name.addEventListener('change', () => { setNickname(this.name!.value); this.name!.value = nickname(); });
     this.code = h('input', {
       class: 'ghosts-input ghosts-code', type: 'text', maxlength: '8', autocomplete: 'off', autocapitalize: 'characters',
       spellcheck: 'false', enterkeyhint: 'go', placeholder: copy.codePlaceholder, 'aria-label': copy.join,
@@ -44,7 +37,7 @@ export class LobbyScreen implements Screen {
       panel('dialog-panel settings-panel ghosts-panel', [
         h('header', { class: 'dialog-header' }, [h('h1', { id: 'lobby-title' }, [copy.lobby]), stripes()]),
         h('div', { class: 'panel-scroll' }, [
-          group(copy.nickname, [this.name]),
+          h('p', { class: 'ghosts-empty lobby-name' }, [copy.playingAs(nickname())]),
           group(copy.create, [create]),
           group(copy.join, [h('div', { class: 'ghost-import' }, [this.code, join])]),
         ]),
@@ -53,8 +46,8 @@ export class LobbyScreen implements Screen {
       ]),
     ]);
     parent.append(this.root);
-    this.focus = new FocusList([this.name, create, this.code, join, back]);
-    this.focus.focus(1);
+    this.focus = new FocusList([create, this.code, join, back]);
+    this.focus.focus(0);
   }
 
   private say(text: string, error = false) {
@@ -64,9 +57,7 @@ export class LobbyScreen implements Screen {
   }
 
   private async run(kind: 'create' | 'join') {
-    if (this.busy || !this.name || !this.code) return;
-    setNickname(this.name.value);
-    if (!nickname()) { this.say(copy.needName, true); this.name.focus(); return; }
+    if (this.busy || !this.code) return;
     const code = this.code.value.toUpperCase().replace(/[\s-]/g, '');
     if (kind === 'join' && !ROOM_CODE.test(code)) { this.say(copy.errors.not_found, true); return; }
     this.busy = true;
@@ -89,6 +80,6 @@ export class LobbyScreen implements Screen {
     this.focus?.dispose();
     this.focus = undefined;
     this.root?.remove();
-    this.root = this.status = this.name = this.code = undefined;
+    this.root = this.status = this.code = undefined;
   }
 }

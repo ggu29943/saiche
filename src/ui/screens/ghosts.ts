@@ -1,10 +1,9 @@
 import { CAR_IDS, CARS, TRACK_IDS, TRACKS } from '@/data';
 import { formatLap } from '@/game/formatTime';
 import {
-  cachedShare, friends, importGhost, nickname, ownRecord, removeFriend, setNickname, shareGhost, shareLink,
+  cachedShare, friends, importGhost, nickname, ownRecord, removeFriend, shareGhost, shareLink,
   type GhostError,
 } from '@/game/ghostLibrary';
-import { MAX_NAME_LENGTH } from '@/game/ghostShare';
 import { button, keyHint, panel, stripes } from '../components';
 import { FocusList, h, type MenuAction } from '../dom';
 import { menuStrings, S } from '../strings';
@@ -14,7 +13,7 @@ const copy = S.ghosts;
 const isError = (value: unknown): value is GhostError => typeof value === 'string';
 const date = (iso: string) => new Date(iso).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
 
-// 「幽灵车」页：昵称、分享自己的最佳圈、凭分享码导入好友幽灵车、管理已导入的好友幽灵车。
+// 「幽灵车」页：分享自己的最佳圈、凭分享码导入好友幽灵车、管理已导入的好友幽灵车。
 export class GhostsScreen implements Screen {
   readonly id = 'ghosts';
   private root?: HTMLElement;
@@ -26,7 +25,10 @@ export class GhostsScreen implements Screen {
   private busy = false;
   private focusKey?: string;
 
-  constructor(private readonly back: () => void) {}
+  /** 没起名字时点了「分享」：起完名字回到本页后接着分享这一圈。 */
+  private pendingShare?: { track: typeof TRACK_IDS[number]; car: typeof CAR_IDS[number] };
+
+  constructor(private readonly back: () => void, private readonly askName: () => void) {}
 
   /** 从分享链接进入：打开本页时自动导入。 */
   importOnOpen(code: string) { this.pendingCode = code; }
@@ -58,6 +60,9 @@ export class GhostsScreen implements Screen {
       this.codeInput!.value = code;
       void this.runImport();
     }
+    const share = this.pendingShare;
+    this.pendingShare = undefined;
+    if (share && nickname()) void this.runShare(share.track, share.car);
   }
 
   private say(text: string, error = false) {
@@ -74,13 +79,6 @@ export class GhostsScreen implements Screen {
       focusables.push(element);
       return element;
     };
-
-    const name = add(h('input', {
-      class: 'ghosts-input', type: 'text', maxlength: String(MAX_NAME_LENGTH * 2), autocomplete: 'nickname',
-      enterkeyhint: 'done', placeholder: copy.nicknamePlaceholder, 'aria-label': copy.nickname,
-    }) as HTMLInputElement, 'name');
-    name.value = nickname();
-    name.addEventListener('change', () => { setNickname(name.value); name.value = nickname(); this.render(); });
 
     const mine = TRACK_IDS.flatMap(track => CAR_IDS.map(car => ({ track, car, record: ownRecord(track, car) })))
       .filter(item => item.record);
@@ -144,7 +142,6 @@ export class GhostsScreen implements Screen {
     const group = (title: string, children: Node[]) => h('section', { class: 'settings-group ghosts-group' }, [h('h2', {}, [title]), ...children]);
     const keep = this.scroll.scrollTop;
     this.scroll.replaceChildren(
-      group(copy.nickname, [name]),
       group(copy.mine, shareRows.length ? shareRows : [h('p', { class: 'ghosts-empty' }, [copy.noRecords])]),
       group(copy.import, [h('div', { class: 'ghost-import' }, [this.codeInput, importButton])]),
       group(copy.friends, friendRows.length ? friendRows : [h('p', { class: 'ghosts-empty' }, [copy.noFriends])]),
@@ -165,9 +162,8 @@ export class GhostsScreen implements Screen {
   private async runShare(track: typeof TRACK_IDS[number], car: typeof CAR_IDS[number]) {
     if (this.busy) return;
     if (!nickname()) {
-      this.say(copy.needName, true);
-      this.focusKey = 'name';
-      this.render();
+      this.pendingShare = { track, car };
+      this.askName();
       return;
     }
     this.busy = true;

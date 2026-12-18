@@ -350,6 +350,9 @@
   #ui[data-touch] .main-menu-button > .unskew { grid-template-columns: 22px 1fr 13px; gap: 7px; }
   #ui[data-touch] .best-board { bottom: var(--touch-bottom); right: var(--touch-right); width: min(41vw, 370px); padding: 10px 16px; }
   #ui[data-touch] .best-board h2 { font-size: 15px; }
+  #ui[data-touch] .account-chip { top: var(--touch-top); right: var(--touch-right); max-width: 180px; padding: 3px 11px 3px 3px; gap: 7px; font-size: 13px; }
+  #ui[data-touch] .account-avatar:not(.account-avatar-large) { width: 26px; height: 26px; font-size: 12px; }
+  #ui[data-touch] .menu-shell:has(> .update-notice:not([hidden])) .account-chip { top: calc(var(--touch-top) + 52px); }
   #ui[data-touch] .best-group { margin-top: 7px; padding-top: 5px; }
   #ui[data-touch] .best-group dl { margin-top: 5px; }
 

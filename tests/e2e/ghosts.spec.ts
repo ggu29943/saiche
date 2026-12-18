@@ -59,14 +59,15 @@ test('shares the best lap with a nickname, imports a friend by code and deletes 
   await openGhosts(page);
 
   const share = page.getByRole('button', { name: '分享', exact: true });
+  // 1.3.2：还没起名字时点「分享」先弹起名页（本地账号），起完名字回来自动接着分享。
   await share.click();
-  await expect(page.locator('.ghosts-status')).toHaveText('先填写昵称再分享');
+  const name = page.getByRole('textbox', { name: '起个名字' });
+  await name.fill('   ');
+  await name.press('Enter');
+  await expect(page.locator('.ghosts-status')).toHaveText('名字不能为空');
   expect(uploads).toHaveLength(0);
-  const name = page.getByRole('textbox', { name: '我的昵称' });
   await name.fill('  测试车手  ');
-  await name.press('Tab');
-  await expect(name).toHaveValue('测试车手');
-  await share.click();
+  await name.press('Enter');
   await expect(page.locator('.ghost-code strong')).toHaveText('分享码 K7Q2XM');
   expect(uploads).toHaveLength(1);
   expect(readSharedMeta(uploads[0])).toMatchObject({ track: 'valley', car: 'hatch', lapMs, name: '测试车手' });
@@ -134,4 +135,38 @@ test('races against a friend ghost chosen on the track page', async ({ page }) =
   await page.waitForFunction(() => window.__apex.state().screen === 'countdown', undefined, { timeout: 60000 });
   await page.evaluate(() => window.__apex.skipCountdown());
   await expect(page.locator('.hud-opponent')).toHaveText('vs 小明');
+});
+
+test('local account: corner chip, name and avatar, multiplayer skips the name step', async ({ page }) => {
+  await page.goto('/?q=low');
+  await passIntro(page);
+  await page.keyboard.press('Enter');
+  const state = () => page.evaluate(() => window.__apex?.state().screen);
+  // 主菜单右上角：还没起名字时显示「起个名字」。
+  const chip = page.locator('.account-chip');
+  await expect(chip.locator('.account-name')).toHaveText('起个名字');
+  await chip.click();
+  await expect.poll(state).toBe('account');
+  // 上传头像：裁成 128×128 存在本机。
+  const png = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 300; canvas.height = 200;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#e33'; context.fillRect(0, 0, 300, 200);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('.account-screen input[type=file]').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await expect(page.locator('.account-avatar-large img')).toHaveCount(1);
+  const name = page.getByRole('textbox', { name: '起个名字' });
+  await name.fill('小克');
+  await name.press('Enter');
+  await expect.poll(state).toBe('mainMenu');
+  await expect(chip.locator('.account-name')).toHaveText('小克');
+  await expect(chip.locator('img.account-avatar')).toHaveCount(1);
+  // 起过名字后，点「多人」直接进大厅，大厅里没有名字输入框。
+  await page.getByRole('button', { name: '开始驾驶' }).click();
+  await page.getByRole('button', { name: /^多人/ }).click();
+  await expect.poll(state).toBe('lobby');
+  await expect(page.locator('.lobby-name')).toHaveText('当前名字：小克');
+  await expect(page.getByRole('textbox', { name: '起个名字' })).toHaveCount(0);
 });

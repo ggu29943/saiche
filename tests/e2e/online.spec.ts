@@ -33,8 +33,12 @@ async function openLobby(browser: Browser, name: string, serverDelayMs = 0) {
   await screen(page, 'mainMenu');
   await page.getByRole('button', { name: '开始驾驶' }).click();
   await page.getByRole('button', { name: /^多人/ }).click();
+  // 第一次进多人先起名字（本地账号），之后直接进大厅。
+  await screen(page, 'account');
+  const input = page.getByRole('textbox', { name: '起个名字' });
+  await input.fill(name);
+  await input.press('Enter');
   await screen(page, 'lobby');
-  await page.getByRole('textbox', { name: '我的昵称' }).fill(name);
   return { page, context, finish: () => sockets.at(-1)!.send(JSON.stringify({ type: 'finish' })) };
 }
 

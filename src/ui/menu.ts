@@ -37,7 +37,7 @@ import { checkForUpdate, isDismissed, updatesEnabled } from '@/platform/update';
 export type MenuId = 'title' | 'mainMenu' | 'settings' | 'account' | 'help' | 'ghosts' | 'playMode' | 'lobby' | 'room' | 'onlineResults' | 'carSelect' | 'trackSelect' | 'loading' |
   'countdown' | 'racing' | 'paused' | 'results';
 
-// 对话框和成绩板的排版顺着斜边走（1.3.2，行错开 8°，见 styles.css）：面板内容不再整体摆正，而是跟着面板一起斜；
+// 对话框和成绩板的排版顺着斜边走（1.3.2，行错开 9°，见 styles.css）：面板内容不再整体摆正，而是跟着面板一起斜；
 // 再把每一「行」（不超过 ROW_MAX 高的最外层元素）单独反向斜回来，字和控件是正的，
 // 每行的起点则沿着斜边一级级错开，像楼梯一样贴着斜边。按钮本来自带 -10° 斜切，在斜的空间里就不用再斜。
 const ROW_MAX = 72;

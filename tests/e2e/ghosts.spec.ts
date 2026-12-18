@@ -3,7 +3,7 @@ import { encodeSharedGhost, readSharedMeta, toBase64 } from '../../src/game/ghos
 import { passIntro } from './intro';
 
 // 幽灵车分享（1.2.0）。分享服务器一律用 page.route 模拟，测试不访问线上服务。
-const API = 'https://apex-ghost-share.apex-ghost-share.workers.dev';
+const API = 'https://api.apexlineas.com';
 
 function lap(seconds: number) {
   const values: number[] = [];

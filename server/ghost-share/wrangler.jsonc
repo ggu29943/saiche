@@ -4,6 +4,8 @@
   "name": "apex-ghost-share",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-13",
+  // 自己的域名（1.3.2）：workers.dev 在国内被墙。旧地址保留给老版本用。
+  "routes": [{ "pattern": "api.apexlineas.com", "custom_domain": true }],
   "observability": { "enabled": true, "traces": { "enabled": true } },
   "kv_namespaces": [
     // 首次部署时由 wrangler 自动创建（名称 apex-ghost-share-ghosts）。

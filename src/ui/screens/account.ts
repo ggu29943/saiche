@@ -26,6 +26,7 @@ export class AccountScreen implements Screen {
       enterkeyhint: 'done', placeholder: copy.placeholder, 'aria-label': copy.name,
     }) as HTMLInputElement;
     this.input.value = nickname();
+    this.input.addEventListener('input', () => this.drawAvatar());
     this.input.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); this.save(); }
     });

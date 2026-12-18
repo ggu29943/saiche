@@ -113,6 +113,25 @@ test('hides the keyboard selection highlight after touch taps and restores it fo
   expect(await ghosts.evaluate(el => getComputedStyle(el).backgroundImage)).toContain('gradient');
 });
 
+test('android back gesture and sticky hover do not bring the highlight back after touch', async ({ page }) => {
+  await page.goto('/?q=low');
+  await passIntro(page);
+  await page.getByRole('button', { name: '轻触开始' }).tap();
+  const settings = page.getByRole('button', { name: /设置/ });
+  await settings.tap();
+  await expect(page.locator('.settings-panel')).toBeVisible();
+  // APK 的返回键/返回手势在 native.ts 里转成程序派发的 Esc：不算换成了键盘。
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })));
+  await expect(settings).toHaveClass(/is-focused/);
+  await expect(page.locator('#ui')).toHaveAttribute('data-nav', 'touch');
+  expect(await settings.evaluate(el => getComputedStyle(el).backgroundImage)).toBe('none');
+  // 点过的按钮在手机上会一直处于 :hover，触屏时不画悬停边框。
+  await page.getByRole('button', { name: '开始驾驶' }).tap();
+  const multi = page.getByRole('button', { name: /^多人/ });
+  await multi.hover();
+  expect(await multi.evaluate(el => getComputedStyle(el).borderTopColor)).not.toBe('rgb(255, 77, 46)');
+});
+
 test('releases a held pedal when the last finger lifts but the pointerup was lost', async ({ page }) => {
   await page.goto('/?view=drive&track=coast&car=coupe&q=low');
   await expect(page.locator('#game canvas')).toHaveAttribute('data-ready', 'true', { timeout: 30000 });

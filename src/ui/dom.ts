@@ -72,7 +72,8 @@ export class MenuNav {
   private padId?: string;
   private readonly stickReady = [true, true];
 
-  constructor(private readonly dispatch: (action: MenuAction) => void, private readonly target: Window = window,
+  /** user 为 false：程序派发的按键（安卓返回键转成的 Esc），不算玩家真的用了键盘。 */
+  constructor(private readonly dispatch: (action: MenuAction, user?: boolean) => void, private readonly target: Window = window,
     private readonly enabled: (action: MenuAction) => boolean = () => true) {
     target.addEventListener('keydown', this.keydown);
   }
@@ -114,7 +115,7 @@ export class MenuNav {
     const action = keyActions.get(event.key.toLowerCase());
     if (!action || !this.enabled(action)) return;
     event.preventDefault();
-    if (!event.repeat || (action !== 'confirm' && action !== 'back')) this.dispatch(action);
+    if (!event.repeat || (action !== 'confirm' && action !== 'back')) this.dispatch(action, event.isTrusted);
   };
 
   dispose() { this.target.removeEventListener('keydown', this.keydown); }

@@ -29,7 +29,7 @@
 .select-arrow { position:absolute; top:395px; width:64px; height:64px; min-width:0; padding:0; font-size:44px; }
 .select-arrow.previous { left:58px; } .select-arrow.next { left:826px; }
 .select-confirm { position:absolute; right:91px; bottom:61px; min-width:170px; height:57px; background:var(--accent); color:white; font:800 20px var(--font); box-shadow:0 12px 40px rgba(255,77,46,.4); }
-.select-confirm:is(:hover,:focus-visible) { background:#ff6a3d; }
+.select-confirm:is(:hover,:focus-visible):not([data-nav="touch"] *) { background:#ff6a3d; }
 .select-footer { bottom:76px; color:var(--text-dim); font:500 13px/1 var(--font); }
 .select-pages { display:flex; gap:6px; margin-right:12px; }
 .select-pages i { background:var(--line); width:36px; height:6px; transform:skewX(-25deg); }

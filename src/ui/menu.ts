@@ -37,6 +37,43 @@ import { checkForUpdate, isDismissed, updatesEnabled } from '@/platform/update';
 export type MenuId = 'title' | 'mainMenu' | 'settings' | 'account' | 'help' | 'ghosts' | 'playMode' | 'lobby' | 'room' | 'onlineResults' | 'carSelect' | 'trackSelect' | 'loading' |
   'countdown' | 'racing' | 'paused' | 'results';
 
+// 对话框和成绩板的排版顺着 -10° 斜边走（1.3.2）：面板内容不再整体摆正，而是跟着面板一起斜；
+// 再把每一「行」（不超过 ROW_MAX 高的最外层元素）单独反向斜回来，字和控件是正的，
+// 每行的起点则沿着斜边一级级错开，像楼梯一样贴着斜边。按钮本来自带 -10° 斜切，在斜的空间里就不用再斜。
+const ROW_MAX = 72;
+const SLANTED = '.dialog-panel, .best-board';
+const FLAT = '.btn, .tag, .swatch';
+function markRows(content: HTMLElement) {
+  content.querySelectorAll('.slant-row, .slant-flat').forEach(element => element.classList.remove('slant-row', 'slant-flat'));
+  const visit = (parent: Element) => {
+    for (const child of parent.children) {
+      if (!(child instanceof HTMLElement) || getComputedStyle(child).display === 'none') continue;
+      if (child.matches(FLAT)) child.classList.add('slant-flat');
+      else if (child.offsetHeight <= ROW_MAX || !child.children.length) child.classList.add('slant-row');
+      else visit(child);
+    }
+  };
+  visit(content);
+}
+function slantLayout(layer: HTMLElement) {
+  for (const panel of layer.querySelectorAll<HTMLElement>(SLANTED)) {
+    const content = panel.querySelector<HTMLElement>(':scope > .panel-content');
+    if (!content) continue;
+    panel.classList.add('is-slanted');
+    let queued = false;
+    const update = () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; observer.disconnect(); markRows(content); watch(); });
+    };
+    const observer = new MutationObserver(update);
+    const watch = () => observer.observe(content, { childList: true, subtree: true });
+    markRows(content);
+    watch();
+    new ResizeObserver(update).observe(panel);
+  }
+}
+
 export class Menu {
   private readonly lines = new SpeedLines();
   private readonly shell = h('div', { class: 'menu-shell' }, [
@@ -156,11 +193,13 @@ export class Menu {
     // 触屏操作时不显示键盘/手柄的「当前选中」高亮，否则点过的按钮看起来像按下去弹不回来；
     // 一用键盘或手柄（MenuNav 只接收这两种输入）就恢复高亮。
     root.addEventListener('pointerdown', event => {
-      if (event.pointerType === 'touch') root.dataset.nav = 'touch';
-      else delete root.dataset.nav;
+      // 触控笔按手指算；只有真的用鼠标才恢复高亮。
+      if (event.pointerType === 'touch' || event.pointerType === 'pen') root.dataset.nav = 'touch';
+      else if (event.pointerType === 'mouse') delete root.dataset.nav;
     }, { capture: true });
-    this.nav = new MenuNav(action => {
-      delete root.dataset.nav;
+    this.nav = new MenuNav((action, user = true) => {
+      // 安卓返回键/返回手势会被转成一个程序派发的 Esc（native.ts），它不代表玩家改用了键盘，不能恢复高亮。
+      if (user) delete root.dataset.nav;
       if (this.touchEditor.isOpen) {
         if (action === 'back') this.touchEditor.finish();
         return;
@@ -300,7 +339,7 @@ export class Menu {
       const layer = h('div', { class: id === 'racing' ? 'menu-layer' : 'menu-layer screen-enter' });
       const screen = this.screens[id];
       this.shell.append(layer);
-      try { screen.mount(layer); }
+      try { screen.mount(layer); slantLayout(layer); }
       catch (error) { layer.remove(); throw error; }
       this.active = { screen, layer };
       this.change(id);

@@ -6,6 +6,8 @@
   "compatibility_date": "2026-12-13",
   // 自己的域名（1.3.2）：workers.dev 在国内被墙。旧地址保留给老版本用。
   "routes": [{ "pattern": "api.apexlineas.com", "custom_domain": true }],
+  // 有 routes 时 wrangler 默认关掉 workers.dev 地址；1.3.1 及更早的版本还连那个地址，必须保留。
+  "workers_dev": true,
   "observability": { "enabled": true, "traces": { "enabled": true } },
   "kv_namespaces": [
     // 首次部署时由 wrangler 自动创建（名称 apex-ghost-share-ghosts）。
@@ -22,6 +24,6 @@
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "RaceRoom" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RaceRoom"] }],
   "vars": {
-    "ALLOWED_ORIGINS": "https://ggu29943.github.io,https://localhost,http://localhost:4173,http://localhost:5173"
+    "ALLOWED_ORIGINS": "https://ggu29943.github.io,https://apexlineas.com,https://www.apexlineas.com,https://localhost,http://localhost:4173,http://localhost:5173"
   }
 }

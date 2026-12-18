@@ -382,3 +382,4 @@
 .account-avatar-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .account-avatar-row > [hidden] { display: none; }
 .menu-shell:has(> .update-notice:not([hidden])) .account-chip { top: 118px; }
+.lobby-name { margin: 2px 0 10px; }

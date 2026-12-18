@@ -158,15 +158,15 @@ test('local account: corner chip, name and avatar, multiplayer skips the name st
   await page.locator('.account-screen input[type=file]').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await expect(page.locator('.account-avatar-large img')).toHaveCount(1);
   const name = page.getByRole('textbox', { name: '起个名字' });
-  await name.fill('小克');
+  await name.fill('大小姐');
   await name.press('Enter');
   await expect.poll(state).toBe('mainMenu');
-  await expect(chip.locator('.account-name')).toHaveText('小克');
+  await expect(chip.locator('.account-name')).toHaveText('大小姐');
   await expect(chip.locator('img.account-avatar')).toHaveCount(1);
   // 起过名字后，点「多人」直接进大厅，大厅里没有名字输入框。
   await page.getByRole('button', { name: '开始驾驶' }).click();
   await page.getByRole('button', { name: /^多人/ }).click();
   await expect.poll(state).toBe('lobby');
-  await expect(page.locator('.lobby-name')).toHaveText('当前名字：小克');
+  await expect(page.locator('.lobby-name')).toHaveText('当前名字：大小姐');
   await expect(page.getByRole('textbox', { name: '起个名字' })).toHaveCount(0);
 });

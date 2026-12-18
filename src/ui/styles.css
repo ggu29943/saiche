@@ -96,8 +96,10 @@ html { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .btn { transition: none; }
 }
 
-/* 斜排版（1.3.2）：见 menu.ts 的 slantLayout()。内容跟面板一起斜，每行单独反向斜回来。 */
-.panel.is-slanted > .panel-content { transform: none; }
-.is-slanted .slant-row { transform: skewX(10deg); }
-.is-slanted .slant-flat { transform: none; }
-.is-slanted .main-menu-button.slant-flat:is(.is-focused, :focus-visible):not([data-nav="touch"] *) { transform: translateX(18px); }
+/* 斜排版（1.3.2）：见 menu.ts 的 slantLayout()。内容跟面板一起斜，每行单独反向斜回来，
+   行的起点沿斜线一级级错开。错开的斜度比框（10°）略小一点（8°），上下两端离框边不会显得太空。
+   剪切矩阵按 tan 相加：面板 tan10° + 内容 tan2.05° = tan8°；单独的按钮再补回 -2.05°，看着仍是 10°。 */
+.panel.is-slanted > .panel-content { transform: skewX(2.05deg); }
+.is-slanted .slant-row { transform: skewX(8deg); }
+.is-slanted .slant-flat { transform: skewX(-2.05deg); }
+.is-slanted .main-menu-button.slant-flat:is(.is-focused, :focus-visible):not([data-nav="touch"] *) { transform: translateX(18px) skewX(-2.05deg); }

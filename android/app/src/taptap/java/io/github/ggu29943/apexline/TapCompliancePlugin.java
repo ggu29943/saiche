@@ -37,10 +37,14 @@ public class TapCompliancePlugin extends Plugin {
     private static final String CLIENT_ID = "suoemalrineqb43bsc";
     private static final String CLIENT_TOKEN = "qLP5QRcyLUmYPq2rYi55WEQaGkAgK1u8hgUQVcuc";
 
-    private boolean initStarted;
-    private boolean initDone;
+    // SDK 的初始化和防沉迷会话属于整个进程，不属于某一个插件实例：退出游戏后系统常常保留进程，
+    // 再打开时 Activity 和插件都是新的，但 SDK 已经初始化过、不会再回调 onInitSuccess。所以这两个状态放在静态变量里。
+    private static boolean initStarted;
+    private static boolean initDone;
+    private static boolean complianceStarted;
     private boolean startupRunning;
-    private Runnable afterInit;
+    // 初始化完成后要做的事。也是静态的：进程里初始化还没回话时换了新的插件实例，新实例的任务也要接得上。
+    private static Runnable afterInit;
 
     private final TapTapComplianceCallback complianceCallback = new TapTapComplianceCallback() {
         @Override
@@ -53,14 +57,31 @@ public class TapCompliancePlugin extends Plugin {
         }
     };
 
-    @Override
-    public void load() {
+    // 回调只能在 SDK 初始化完成之后注册，否则 SDK 报「当前应用还未初始化」，之后防沉迷结果就传不回来。
+    private boolean callbackRegistered;
+
+    private void registerCallback() {
+        if (callbackRegistered) return;
         TapTapCompliance.registerComplianceCallback(complianceCallback);
+        callbackRegistered = true;
+    }
+
+    /** 重新走一遍防沉迷（不退出 TapTap 账号）：卡住超时后网页端点「重试」时调用。 */
+    @PluginMethod
+    public void restart(PluginCall call) {
+        call.resolve();
+        runOnMain(() -> {
+            if (complianceStarted) TapTapCompliance.exit();
+            complianceStarted = false;
+            startupRunning = false;
+            ensureInit(this::loginThenStartup);
+        });
     }
 
     @Override
     protected void handleOnDestroy() {
-        TapTapCompliance.unregisterComplianceCallback(complianceCallback);
+        if (callbackRegistered) TapTapCompliance.unregisterComplianceCallback(complianceCallback);
+        callbackRegistered = false;
     }
 
     @PluginMethod
@@ -76,6 +97,7 @@ public class TapCompliancePlugin extends Plugin {
         runOnMain(() -> {
             TapTapCompliance.exit();
             TapTapLogin.logout();
+            complianceStarted = false;
             startupRunning = false;
             ensureInit(this::loginThenStartup);
         });
@@ -86,7 +108,8 @@ public class TapCompliancePlugin extends Plugin {
         if (activity != null) activity.runOnUiThread(task);
     }
 
-    private void ensureInit(Runnable next) {
+    private void ensureInit(Runnable task) {
+        Runnable next = () -> { registerCallback(); task.run(); };
         if (initDone) { next.run(); return; }
         afterInit = next;
         if (initStarted) return;
@@ -94,11 +117,11 @@ public class TapCompliancePlugin extends Plugin {
         TapTapSdk.addInitCallback(new TapInitCallback() {
             @Override
             public void onInitSuccess() {
+                initDone = true;
                 runOnMain(() -> {
-                    initDone = true;
-                    Runnable task = afterInit;
+                    Runnable pending = afterInit;
                     afterInit = null;
-                    if (task != null) task.run();
+                    if (pending != null) pending.run();
                 });
             }
 
@@ -152,6 +175,9 @@ public class TapCompliancePlugin extends Plugin {
         Activity activity = getActivity();
         if (activity == null) return;
         startupRunning = true;
+        // 进程里还留着上一次的防沉迷会话（游戏退出但进程没被杀）时，先结束它，否则新的 startup 可能收不到回调。
+        if (complianceStarted) TapTapCompliance.exit();
+        complianceStarted = true;
         TapTapCompliance.startup(activity, account.getOpenId());
     }
 }

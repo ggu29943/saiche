@@ -13,6 +13,7 @@ export type TapEvent =
 
 interface TapCompliancePlugin {
   start(): Promise<void>;
+  restart(): Promise<void>;
   switchAccount(): Promise<void>;
   addListener(event: 'tap', listener: (event: TapEvent) => void): Promise<PluginListenerHandle>;
 }
@@ -30,6 +31,7 @@ export type GateState =
   | { kind: 'action'; text: string; action: 'login' | 'retry' | 'switch'; error?: boolean };
 
 const copy = S.tap;
+const BUSY_TIMEOUT_MS = 15_000;
 
 /** 把插件事件翻译成闸门状态。返回 null 表示这个事件不改变状态（比如健康提醒弹窗）。 */
 export function gateState(event: TapEvent): GateState | null {
@@ -82,8 +84,14 @@ export async function startTapGate() {
   document.body.append(overlay);
 
   let action: 'login' | 'retry' | 'switch' = 'login';
+  let stuck: number | undefined;
   const show = (state: GateState) => {
     if (!overlay) return;
+    // 等待超过 15 秒还没结果（SDK 没回话），换成「重试」按钮，不让玩家一直干等。
+    window.clearTimeout(stuck);
+    if (state.kind === 'busy') {
+      stuck = window.setTimeout(() => show({ kind: 'action', text: copy.stuck, action: 'retry', error: true }), BUSY_TIMEOUT_MS);
+    }
     overlay.hidden = state.kind === 'open';
     if (state.kind === 'open') return;
     text.textContent = state.text;
@@ -97,7 +105,7 @@ export async function startTapGate() {
   };
   const run = (next: 'login' | 'retry' | 'switch') => {
     show({ kind: 'busy', text: copy.busy });
-    void (next === 'switch' ? plugin.switchAccount() : plugin.start());
+    void (next === 'switch' ? plugin.switchAccount() : next === 'retry' ? plugin.restart() : plugin.start());
   };
   button.addEventListener('click', () => run(action));
   exit.addEventListener('click', () => {

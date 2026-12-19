@@ -23,9 +23,10 @@ export const S = {
   tap: {
     title: 'TapTap 登录', login: 'TapTap 登录', retry: '重试', switchAccount: '切换账号', exit: '退出游戏',
     busy: '正在连接 TapTap…',
+    stuck: '连接 TapTap 时间太长了，点「重试」再试一次。',
     needLogin: '本游戏需要使用 TapTap 账号登录，并按国家规定完成实名认证。',
     loginFail: 'TapTap 登录失败，请检查网络后重试。',
-    initFail: (code: number) => `TapTap 服务初始化失败（${code}），请更新到最新版本后重试。`,
+    initFail: (code: number) => `TapTap 服务初始化失败（${code}）。请稍后重试；一直失败的话请到 TapTap 下载最新版本。`,
     realName: '需要完成实名认证才能开始游戏。',
     network: '连接 TapTap 失败，请检查网络后重试。',
     period: '根据国家防沉迷规定，未成年人只能在周五、周六、周日和法定节假日的 20:00–21:00 游戏，当前不在可玩时间。',

@@ -27,15 +27,16 @@ jobs:
           java-version: 21
       - run: npm ci
       - run: npm run android:sync
-      - run: ./gradlew assembleDebug
+      # 普通版（standard）：不带 TapTap SDK，发到 GitHub 的 latest-debug。
+      - run: ./gradlew assembleStandardDebug
         working-directory: android
       - uses: actions/upload-artifact@v4
         with:
           name: apex-line-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/standard/debug/app-standard-debug.apk
           if-no-files-found: error
       - name: Prepare APK for release
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk apex-line-debug.apk
+        run: cp android/app/build/outputs/apk/standard/debug/app-standard-debug.apk apex-line-debug.apk
       - name: Publish latest debug APK
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,3 +48,42 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "极限线 v${version} 最新测试版（debug APK）" \
             --notes "由提交 ${GITHUB_SHA::7} 自动构建。安卓 7 及以上可安装；调试签名，不能上架应用商店；安装前需在手机上允许「安装未知来源应用」。"
+
+  # TapTap 版：带 TapTap 登录 + 防沉迷，用私密签名（仓库密钥 TAPTAP_KEYSTORE / TAPTAP_KEYSTORE_PASSWORD）。
+  # 只作为构建产物保存，不公开发布；上传 TapTap 由人工（或 taptap-cli）完成。没配密钥时跳过。
+  taptap:
+    runs-on: ubuntu-latest
+    env:
+      TAPTAP_KEYSTORE: ${{ secrets.TAPTAP_KEYSTORE }}
+      TAPTAP_KEYSTORE_PASSWORD: ${{ secrets.TAPTAP_KEYSTORE_PASSWORD }}
+    steps:
+      - if: env.TAPTAP_KEYSTORE == ''
+        run: echo "没有配置 TAPTAP_KEYSTORE，跳过 TapTap 版"
+      - if: env.TAPTAP_KEYSTORE != ''
+        uses: actions/checkout@v4
+      - if: env.TAPTAP_KEYSTORE != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: env.TAPTAP_KEYSTORE != ''
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: env.TAPTAP_KEYSTORE != ''
+        run: npm ci && npm run android:sync
+      - if: env.TAPTAP_KEYSTORE != ''
+        name: Build TapTap APK
+        working-directory: android
+        run: |
+          echo "$TAPTAP_KEYSTORE" | base64 -d > "$RUNNER_TEMP/taptap.jks"
+          TAPTAP_KEYSTORE_FILE="$RUNNER_TEMP/taptap.jks" ./gradlew assembleTaptapRelease
+          rm -f "$RUNNER_TEMP/taptap.jks"
+      - if: env.TAPTAP_KEYSTORE != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: apex-line-taptap-apk
+          path: android/app/build/outputs/apk/taptap/release/app-taptap-release.apk
+          if-no-files-found: error
+          retention-days: 30

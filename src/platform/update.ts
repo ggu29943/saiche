@@ -16,6 +16,8 @@ export type UpdateResult = { status: 'latest' } | { status: 'update'; info: Upda
 
 /** 只有安卓 APK 需要检查；网页版打开就是最新的。地址带 ?updatecheck 时在浏览器里也启用，方便测试。 */
 export function updatesEnabled() {
+  // TapTap 版（带 TapCompliance 插件）由 TapTap 负责更新；GitHub 上的普通版签名不同，装不上去，所以不查。
+  if (Capacitor.isPluginAvailable('TapCompliance')) return false;
   return Capacitor.isNativePlatform() || new URLSearchParams(location.search).has('updatecheck');
 }
 

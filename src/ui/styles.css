@@ -103,3 +103,20 @@ html { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .is-slanted .slant-row { transform: skewX(9deg); }
 .is-slanted .slant-flat { transform: skewX(-1.03deg); }
 .is-slanted .main-menu-button.slant-flat:is(.is-focused, :focus-visible):not([data-nav="touch"] *) { transform: translateX(18px) skewX(-1.03deg); }
+
+/* TapTap 版登录 + 防沉迷遮罩（1.4.0，见 platform/tapGate.ts）。盖住整个游戏，没通过前什么都点不到。 */
+.tap-gate {
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px;
+  background: rgba(5, 7, 10, .92); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.tap-gate[hidden] { display: none; }
+.tap-gate-box { display: grid; justify-items: center; gap: 16px; max-width: 420px; text-align: center; }
+.tap-gate-text { margin: 0; color: var(--text); font: 600 16px/1.6 var(--font); }
+.tap-gate-text.is-error { color: var(--amber); }
+/* 登录按钮用 TapTap 品牌青绿色，文字「TapTap 登录」。 */
+.tap-gate-button {
+  min-width: 220px; height: 48px; padding: 0 24px; border: 0; border-radius: 24px;
+  background: #00D9C5; color: #062b28; font: 700 17px/1 var(--font); cursor: pointer;
+}
+.tap-gate-exit { border: 0; background: none; color: var(--text-dim); font: 500 14px/1 var(--font); padding: 8px; cursor: pointer; }
+.tap-gate :is(.tap-gate-button, .tap-gate-exit)[hidden] { display: none; }

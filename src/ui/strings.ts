@@ -20,6 +20,18 @@ export const S = {
       too_large: '录像太大，无法分享',
     },
   },
+  tap: {
+    title: 'TapTap 登录', login: 'TapTap 登录', retry: '重试', switchAccount: '切换账号', exit: '退出游戏',
+    busy: '正在连接 TapTap…',
+    needLogin: '本游戏需要使用 TapTap 账号登录，并按国家规定完成实名认证。',
+    loginFail: 'TapTap 登录失败，请检查网络后重试。',
+    initFail: (code: number) => `TapTap 服务初始化失败（${code}），请更新到最新版本后重试。`,
+    realName: '需要完成实名认证才能开始游戏。',
+    network: '连接 TapTap 失败，请检查网络后重试。',
+    period: '根据国家防沉迷规定，未成年人只能在周五、周六、周日和法定节假日的 20:00–21:00 游戏，当前不在可玩时间。',
+    duration: '根据国家防沉迷规定，今天的可玩时间已经用完了。',
+    ageLimit: '根据适龄提示，你的年龄暂时不能玩这款游戏。',
+  },
   account: {
     title: '本地账号', name: '起个名字', placeholder: '最多 12 个字', confirm: '确定', empty: '名字不能为空',
     hint: '多人比赛和分享幽灵车时别人看到的名字。只存在这台设备上，以后点主菜单右上角可以改。',

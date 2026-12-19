@@ -1,6 +1,7 @@
 import { avatar, clearAvatar, saveAvatar } from '@/game/account';
 import { nickname, setNickname } from '@/game/ghostLibrary';
-import { tapLoginAvailable, tapLogout } from '@/platform/tapGate';
+import { applySave, packSave, parseSave, saveSummary } from '@/game/cloudSave';
+import { tapCloud, tapLoginAvailable, tapLogout } from '@/platform/tapGate';
 import { MAX_NAME_LENGTH } from '@/game/ghostShare';
 import { button, keyHint, panel, stripes } from '../components';
 import { FocusList, h, type MenuAction } from '../dom';
@@ -48,6 +49,7 @@ export class AccountScreen implements Screen {
     this.drawAvatar();
     const back = button(S.settings.back, () => this.done(false), 'dialog-back');
     // 只有 TapTap 版有：退出 TapTap 登录（退出后盖回登录遮罩，可以换号登录）。
+    const cloud = this.cloudSection();
     const logout = tapLoginAvailable() ? button(S.tap.logout, () => { void tapLogout(); }, 'ghost-action ghost-remove') : undefined;
     this.root = h('main', { class: 'menu-stage menu-dialog settings-screen account-screen', 'aria-labelledby': 'account-title' }, [
       panel('dialog-panel settings-panel ghosts-panel account-panel', [
@@ -62,6 +64,7 @@ export class AccountScreen implements Screen {
             h('h2', {}, [copy.avatar]),
             h('div', { class: 'account-avatar-row' }, [this.picture, upload, remove, file]),
           ]),
+          ...(cloud ? [cloud.section] : []),
           ...(logout ? [h('section', { class: 'settings-group ghosts-group' }, [h('h2', {}, [S.tap.account]), logout])] : []),
         ]),
         h('footer', { class: 'dialog-footer' }, [back, this.status,
@@ -69,8 +72,65 @@ export class AccountScreen implements Screen {
       ]),
     ]);
     parent.append(this.root);
-    this.focus = new FocusList([this.input, ok, upload, remove, ...(logout ? [logout] : []), back]);
+    this.focus = new FocusList([this.input, ok, upload, remove, ...(cloud ? cloud.buttons : []), ...(logout ? [logout] : []), back]);
     this.focus.focus(0);
+  }
+
+  /** TapTap 版的云存档：上传、从云端恢复（恢复要连点两次确认，恢复后重新载入游戏）。 */
+  private cloudSection() {
+    const plugin = tapCloud();
+    if (!plugin) return undefined;
+    const tap = S.tap;
+    const status = h('p', { class: 'ghosts-empty cloud-status' }, [tap.cloudChecking]);
+    let busy = false;
+    let confirmRestore = false;
+    const fail = (error: unknown) => {
+      const code = String((error as { code?: unknown })?.code ?? '');
+      this.say(tap.cloudErrors[code] ?? tap.cloudFail(code || '?'), true);
+    };
+    const when = (ms?: number) => (ms && ms > 0 ? new Date(ms > 1e12 ? ms : ms * 1000).toLocaleString('zh-CN', { hour12: false }) : '');
+    const refresh = () => plugin.cloudInfo().then(info => {
+      status.textContent = info.exists ? tap.cloudAt(when(info.modifiedTime) || info.summary || '') : tap.cloudNone;
+    }, () => { status.textContent = tap.cloudNone; });
+    const uploadButton = button(tap.upload, () => {
+      if (busy) return;
+      busy = true;
+      confirmRestore = false;
+      restoreButton.querySelector('.unskew')!.textContent = tap.restore;
+      this.say(tap.uploading);
+      const save = packSave();
+      plugin.cloudUpload({ data: JSON.stringify(save), summary: saveSummary(save) })
+        .then(() => { this.say(tap.uploaded); void refresh(); }, fail)
+        .finally(() => { busy = false; });
+    }, 'ghost-action');
+    const restoreButton = button(tap.restore, () => {
+      if (busy) return;
+      if (!confirmRestore) {
+        confirmRestore = true;
+        restoreButton.querySelector('.unskew')!.textContent = tap.restoreConfirm;
+        this.say(tap.restoreWarn, true);
+        return;
+      }
+      busy = true;
+      this.say(tap.downloading);
+      plugin.cloudDownload().then(result => {
+        const save = result.data ? parseSave(result.data) : null;
+        if (!result.data) { this.say(tap.cloudNone, true); return; }
+        if (!save) { this.say(tap.badSave, true); return; }
+        applySave(save);
+        location.reload();
+      }, fail).finally(() => {
+        busy = false;
+        confirmRestore = false;
+        restoreButton.querySelector('.unskew')!.textContent = tap.restore;
+      });
+    }, 'ghost-action');
+    void refresh();
+    const section = h('section', { class: 'settings-group ghosts-group' }, [
+      h('h2', {}, [tap.cloud]), h('p', { class: 'ghosts-empty' }, [tap.cloudHint]), status,
+      h('div', { class: 'account-avatar-row' }, [uploadButton, restoreButton]),
+    ]);
+    return { section, buttons: [uploadButton, restoreButton] };
   }
 
   private say(text: string, error = false) {

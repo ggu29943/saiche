@@ -99,6 +99,7 @@ dependencies {
     taptapImplementation 'com.taptap.sdk:tap-core:4.11.3'
     taptapImplementation 'com.taptap.sdk:tap-login:4.11.3'
     taptapImplementation 'com.taptap.sdk:tap-compliance:4.11.3'
+    taptapImplementation 'com.taptap.sdk:tap-cloudsave:4.11.3'
 }
 
 apply from: 'capacitor.build.gradle'

@@ -15,6 +15,9 @@ interface TapCompliancePlugin {
   start(): Promise<void>;
   restart(): Promise<void>;
   logout(): Promise<void>;
+  cloudInfo(): Promise<{ exists: boolean; modifiedTime?: number; summary?: string }>;
+  cloudUpload(options: { data: string; summary: string }): Promise<{ modifiedTime?: number }>;
+  cloudDownload(): Promise<{ data?: string | null }>;
   switchAccount(): Promise<void>;
   addListener(event: 'tap', listener: (event: TapEvent) => void): Promise<PluginListenerHandle>;
 }
@@ -57,6 +60,10 @@ export function gateState(event: TapEvent): GateState | null {
 let overlay: HTMLElement | undefined;
 
 let logoutHook: (() => Promise<void>) | undefined;
+let cloudPlugin: TapCompliancePlugin | undefined;
+
+/** TapTap 云存档（只有 TapTap 版有）。失败时抛出的错误带 code（如 400001 上传太频繁）。 */
+export const tapCloud = () => cloudPlugin;
 
 /** 是否是 TapTap 版（有 TapTap 登录，可以退出登录）。 */
 export const tapLoginAvailable = () => !!logoutHook;
@@ -117,6 +124,7 @@ export async function startTapGate() {
     void (next === 'switch' ? plugin.switchAccount() : next === 'retry' ? plugin.restart() : plugin.start());
   };
   button.addEventListener('click', () => run(action));
+  cloudPlugin = plugin;
   logoutHook = async () => {
     show({ kind: 'busy', text: copy.busy });
     await plugin.logout();

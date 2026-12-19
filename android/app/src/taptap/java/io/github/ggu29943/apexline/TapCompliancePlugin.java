@@ -18,6 +18,14 @@ import com.taptap.sdk.kit.internal.exception.TapTapException;
 import com.taptap.sdk.login.Scopes;
 import com.taptap.sdk.login.TapTapAccount;
 import com.taptap.sdk.login.TapTapLogin;
+import com.taptap.sdk.cloudsave.ArchiveData;
+import com.taptap.sdk.cloudsave.ArchiveMetadata;
+import com.taptap.sdk.cloudsave.TapTapCloudSave;
+import com.taptap.sdk.cloudsave.internal.TapCloudSaveRequestCallback;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -193,5 +201,100 @@ public class TapCompliancePlugin extends Plugin {
         if (complianceStarted) TapTapCompliance.exit();
         complianceStarted = true;
         TapTapCompliance.startup(activity, account.getOpenId());
+    }
+
+    // ===== 云存档（1.4.1）：只存一份，名字固定；网页端把整个本地存档打成 JSON 交过来。 =====
+    // 存档名只能用英文、数字、_ 和 -（官方限制）。
+    private static final String ARCHIVE_NAME = "apexline_save";
+
+    /** 云端存档的情况：{ exists, modifiedTime(毫秒，可能 -1), summary }。 */
+    @PluginMethod
+    public void cloudInfo(PluginCall call) {
+        withArchive(call, archive -> {
+            JSObject result = new JSObject();
+            result.put("exists", archive != null);
+            if (archive != null) {
+                result.put("modifiedTime", archive.getModifiedTime());
+                result.put("summary", archive.getSummary());
+            }
+            call.resolve(result);
+        });
+    }
+
+    /** 上传：{ data: JSON 字符串, summary: 给人看的说明 }。云端已有就覆盖，没有就新建。 */
+    @PluginMethod
+    public void cloudUpload(PluginCall call) {
+        String data = call.getString("data");
+        String summary = call.getString("summary", "极限线存档");
+        if (data == null) { call.reject("no data"); return; }
+        File file = new File(getContext().getCacheDir(), "apexline-cloud.json");
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            out.write(data.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception error) {
+            call.reject("write failed", error);
+            return;
+        }
+        ArchiveMetadata metadata = new ArchiveMetadata(ARCHIVE_NAME, summary.isEmpty() ? "极限线存档" : summary, "", 0);
+        withArchive(call, archive -> {
+            TapCloudSaveRequestCallback done = new RequestCallback(call) {
+                @Override public void onArchiveCreated(ArchiveData result) { finish(result); }
+                @Override public void onArchiveUpdated(ArchiveData result) { finish(result); }
+                private void finish(ArchiveData result) {
+                    file.delete();
+                    JSObject out = new JSObject();
+                    out.put("modifiedTime", result.getModifiedTime());
+                    call.resolve(out);
+                }
+            };
+            if (archive == null) TapTapCloudSave.createArchive(metadata, file.getAbsolutePath(), null, done);
+            else TapTapCloudSave.updateArchive(archive.getUuid(), metadata, file.getAbsolutePath(), null, done);
+        });
+    }
+
+    /** 下载：{ data: JSON 字符串 }；云端没有存档时 data 为 null。 */
+    @PluginMethod
+    public void cloudDownload(PluginCall call) {
+        withArchive(call, archive -> {
+            if (archive == null) { call.resolve(new JSObject()); return; }
+            TapTapCloudSave.getArchiveData(archive.getUuid(), archive.getFileId(), new RequestCallback(call) {
+                @Override public void onArchiveDataResult(byte[] bytes) {
+                    JSObject out = new JSObject();
+                    out.put("data", new String(bytes, StandardCharsets.UTF_8));
+                    call.resolve(out);
+                }
+            });
+        });
+    }
+
+    private interface ArchiveTask { void run(ArchiveData archive); }
+
+    /** 先确认已登录，再查存档列表，找到名字对的那一份（没有就传 null）。 */
+    private void withArchive(PluginCall call, ArchiveTask task) {
+        runOnMain(() -> {
+            if (!initDone || TapTapLogin.getCurrentTapAccount() == null) { call.reject("not logged in", "LOGIN"); return; }
+            TapTapCloudSave.getArchiveList(new RequestCallback(call) {
+                @Override public void onArchiveListResult(List<ArchiveData> list) {
+                    ArchiveData found = null;
+                    for (ArchiveData item : list) {
+                        if (ARCHIVE_NAME.equals(item.getName()) && (found == null || item.getModifiedTime() > found.getModifiedTime())) found = item;
+                    }
+                    ArchiveData archive = found;
+                    runOnMain(() -> task.run(archive));
+                }
+            });
+        });
+    }
+
+    /** 默认什么都不做的请求回调；出错时把错误码交给网页端（400001 上传太频繁等）。 */
+    private static class RequestCallback implements TapCloudSaveRequestCallback {
+        private final PluginCall call;
+        RequestCallback(PluginCall call) { this.call = call; }
+        @Override public void onArchiveCreated(ArchiveData archive) {}
+        @Override public void onArchiveUpdated(ArchiveData archive) {}
+        @Override public void onArchiveDeleted(ArchiveData archive) {}
+        @Override public void onArchiveListResult(List<ArchiveData> list) {}
+        @Override public void onArchiveDataResult(byte[] data) {}
+        @Override public void onArchiveCoverResult(byte[] cover) {}
+        @Override public void onRequestError(int code, String message) { call.reject(String.valueOf(message), String.valueOf(code)); }
     }
 }

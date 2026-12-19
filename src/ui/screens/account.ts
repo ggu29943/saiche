@@ -1,5 +1,6 @@
 import { avatar, clearAvatar, saveAvatar } from '@/game/account';
 import { nickname, setNickname } from '@/game/ghostLibrary';
+import { tapLoginAvailable, tapLogout } from '@/platform/tapGate';
 import { MAX_NAME_LENGTH } from '@/game/ghostShare';
 import { button, keyHint, panel, stripes } from '../components';
 import { FocusList, h, type MenuAction } from '../dom';
@@ -46,6 +47,8 @@ export class AccountScreen implements Screen {
     this.picture = h('span', { class: 'account-avatar account-avatar-large' });
     this.drawAvatar();
     const back = button(S.settings.back, () => this.done(false), 'dialog-back');
+    // 只有 TapTap 版有：退出 TapTap 登录（退出后盖回登录遮罩，可以换号登录）。
+    const logout = tapLoginAvailable() ? button(S.tap.logout, () => { void tapLogout(); }, 'ghost-action ghost-remove') : undefined;
     this.root = h('main', { class: 'menu-stage menu-dialog settings-screen account-screen', 'aria-labelledby': 'account-title' }, [
       panel('dialog-panel settings-panel ghosts-panel account-panel', [
         h('header', { class: 'dialog-header' }, [h('h1', { id: 'account-title' }, [copy.title]), stripes()]),
@@ -59,13 +62,14 @@ export class AccountScreen implements Screen {
             h('h2', {}, [copy.avatar]),
             h('div', { class: 'account-avatar-row' }, [this.picture, upload, remove, file]),
           ]),
+          ...(logout ? [h('section', { class: 'settings-group ghosts-group' }, [h('h2', {}, [S.tap.account]), logout])] : []),
         ]),
         h('footer', { class: 'dialog-footer' }, [back, this.status,
           h('div', { class: 'dialog-hints' }, [keyHint(menuStrings.selectKeys, menuStrings.move), keyHint(menuStrings.backKey, menuStrings.back)])]),
       ]),
     ]);
     parent.append(this.root);
-    this.focus = new FocusList([this.input, ok, upload, remove, back]);
+    this.focus = new FocusList([this.input, ok, upload, remove, ...(logout ? [logout] : []), back]);
     this.focus.focus(0);
   }
 

@@ -90,6 +90,20 @@ public class TapCompliancePlugin extends Plugin {
         runOnMain(() -> ensureInit(this::loginThenStartup));
     }
 
+    /** 玩家在游戏里点「退出 TapTap 登录」：结束防沉迷、清掉本机的登录缓存。之后网页端盖回登录遮罩。 */
+    @PluginMethod
+    public void logout(PluginCall call) {
+        runOnMain(() -> {
+            if (initDone) {
+                if (complianceStarted) TapTapCompliance.exit();
+                TapTapLogin.logout();
+            }
+            complianceStarted = false;
+            startupRunning = false;
+            call.resolve();
+        });
+    }
+
     /** 防沉迷里点了「切换账号」或回调要求重新登录时：退出当前账号，再走一遍 start。 */
     @PluginMethod
     public void switchAccount(PluginCall call) {

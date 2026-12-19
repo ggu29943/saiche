@@ -24,6 +24,7 @@ export const S = {
     title: 'TapTap 登录', login: 'TapTap 登录', retry: '重试', switchAccount: '切换账号', exit: '退出游戏',
     busy: '正在连接 TapTap…',
     stuck: '连接 TapTap 时间太长了，点「重试」再试一次。',
+    loggedOut: '已退出 TapTap 登录。', account: 'TapTap 账号', logout: '退出登录',
     needLogin: '本游戏需要使用 TapTap 账号登录，并按国家规定完成实名认证。',
     loginFail: 'TapTap 登录失败，请检查网络后重试。',
     initFail: (code: number) => `TapTap 服务初始化失败（${code}）。请稍后重试；一直失败的话请到 TapTap 下载最新版本。`,

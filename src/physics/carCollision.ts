@@ -23,10 +23,15 @@ function radius(body: ReturnType<typeof box>, axis: V3) {
   return HALF[0] * Math.abs(dot(x, axis)) + HALF[1] * Math.abs(dot(y, axis)) + HALF[2] * Math.abs(dot(z, axis));
 }
 
+/** 外接球粗筛。联网时远处的车辆可在生成完整碰撞姿态之前排除。 */
+export function inCarRange(a: V3, b: V3) {
+  const x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
+  return x * x + y * y + z * z <= DIAMETER * DIAMETER;
+}
+
 /** 两个有向盒的分离轴测试。最短分离法线从对方指向本车，贴边不算穿透。 */
 export function carContact(local: Pose, other: Pose) {
-  const offset = sub(local.pos, other.pos);
-  if (dot(offset, offset) > DIAMETER * DIAMETER) return null;
+  if (!inCarRange(local.pos, other.pos)) return null;
   const a = box(local), b = box(other);
   const delta = sub(a.center, b.center);
   let penetration = Infinity, normal: V3 = [0, 0, 0];

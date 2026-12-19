@@ -4,7 +4,7 @@ import { nickname } from './ghostLibrary';
 import { OnlineClient, createRoom, type ConnectionStatus, type JoinError } from '@/net/onlineClient';
 import { directAllowed } from '@/net/endpoint';
 import { PeerMesh, type Path } from '@/net/peerMesh';
-import { isFrozen, raceElapsed, type CarId, type CarState, type ErrorCode, type PlayerInfo, type RoomInfo, type TrackId } from '@/net/protocol';
+import { isFrozen, raceElapsed, type CarId, type CarState, type ErrorCode, type PlayerInfo, type RoomConfig, type RoomInfo } from '@/net/protocol';
 
 /** 每位玩家保留最近 2 秒的位置，足够延后 200 ms 插值。 */
 const BUFFER_MS = 2000;
@@ -18,25 +18,27 @@ export class OnlineSession {
   private readonly listeners = new Set<() => void>();
   /** 比赛中和其他玩家的直连（只用来发位置）。 */
   private mesh?: PeerMesh;
+  private pendingConfig?: RoomConfig;
+  private loadedRace?: number;
 
   private constructor(readonly client: OnlineClient, room: RoomInfo) { this.room = room; }
 
-  static async create(): Promise<OnlineSession | JoinError> {
-    const code = await createRoom();
-    return code === 'network' || code === 'rate_limited' ? code : OnlineSession.join(code);
+  static async create(signal?: AbortSignal): Promise<OnlineSession | JoinError> {
+    const code = await createRoom(signal);
+    return code === 'network' || code === 'rate_limited' ? code : OnlineSession.join(code, signal);
   }
 
-  static async join(code: string): Promise<OnlineSession | JoinError> {
+  static async join(code: string, signal?: AbortSignal): Promise<OnlineSession | JoinError> {
     let session: OnlineSession | undefined;
     const client = new OnlineClient(code.toUpperCase(), nickname(), {
-      room: room => session?.update(room),
+      room: (room, welcome) => session?.update(room, welcome),
       state: (id, state) => session?.push(id, state),
-      error: error => { if (session) { session.lastError = error; session.emit(); } },
-      status: status => { if (session) { session.status = status; session.emit(); } },
+      error: error => session?.connectionChanged(session.status, error),
+      status: status => session?.connectionChanged(status),
       signal: (from, data) => { void session?.mesh?.handleSignal(from, data); },
     });
-    const error = await client.connect();
-    if (error || !client.room) { client.close(); return error ?? 'network'; }
+    const error = await client.connect(signal);
+    if (error || !client.room || signal?.aborted) { client.close(); return error ?? 'network'; }
     session = new OnlineSession(client, client.room);
     session.syncMesh();
     return session;
@@ -48,7 +50,7 @@ export class OnlineSession {
   get isHost() { return this.room.host === this.you; }
   /** 除房主外的在线玩家都准备好了，房主才能开始。 */
   get canStart() {
-    return this.isHost && this.room.phase === 'lobby' &&
+    return this.status === 'open' && this.isHost && this.room.phase === 'lobby' &&
       this.room.players.every(player => player.id === this.you || !player.connected || player.ready);
   }
   serverNow() { return this.client.serverNow(); }
@@ -62,16 +64,35 @@ export class OnlineSession {
   subscribe(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   private emit() { for (const listener of [...this.listeners]) listener(); }
 
-  private update(room: RoomInfo) {
-    if (room.race !== this.room.race) this.remote.clear();
+  private connectionChanged(status: ConnectionStatus, error?: ErrorCode) {
+    this.status = status;
+    this.lastError = error;
+    this.pendingConfig = undefined;
+    if (status !== 'open') this.closeMesh();
+    // welcome 紧接着会送来完整快照。不要先把上一次连接的画面再显示一遍。
+    if (status === 'open' && !error) return;
+    this.emit();
+  }
+
+  private update(room: RoomInfo, welcome = false) {
+    if (room.race !== this.room.race || room.phase === 'lobby') {
+      this.remote.clear();
+      this.loadedRace = undefined;
+    }
     this.room = room;
+    const pending = this.pendingConfig;
+    if (room.phase !== 'lobby' || !this.isHost || (pending && pending.track === room.track &&
+      pending.laps === room.laps && pending.collisions === room.collisions)) this.pendingConfig = undefined;
     this.lastError = undefined;
     for (const id of [...this.remote.keys()]) if (!room.players.some(player => player.id === id)) this.remote.delete(id);
     this.syncMesh();
+    // 断网时本地可能已完成预热，重连后只补发同一场、服务器还在等的 loaded。
+    if (welcome && this.loadedRace === room.race) this.loaded();
     this.emit();
   }
 
   private push(id: string, state: CarState) {
+    if (id === this.you || this.room.phase === 'lobby' || !this.room.players.some(player => player.id === id)) return;
     const buffer = this.remote.get(id) ?? [];
     // 乱序到达的旧包直接丢掉。
     if (buffer.length && state.t <= buffer[buffer.length - 1].t) return;
@@ -82,13 +103,23 @@ export class OnlineSession {
 
   pick(car: CarId, paint: number) { this.client.send({ type: 'pick', car, paint }); }
   ready(value: boolean) { this.client.send({ type: 'ready', value }); }
-  configure(track: TrackId, laps: RoomInfo['laps'], collisions = this.room.collisions) {
-    this.client.send({ type: 'config', track, laps, collisions });
+  get config(): RoomConfig { return this.pendingConfig ?? this.room; }
+
+  configure(change: Partial<RoomConfig>) {
+    if (!this.isHost || this.room.phase !== 'lobby' || this.status !== 'open') return;
+    // 每条 config 都要发送完整三项。连续操作要沿用尚未被服务器确认的选项。
+    const { track, laps, collisions } = this.config;
+    this.pendingConfig = { track, laps, collisions, ...change };
+    this.client.send({ type: 'config', ...this.pendingConfig });
   }
   start() { this.client.send({ type: 'start' }); }
   pause() { this.client.send({ type: 'pause' }); }
   resume() { this.client.send({ type: 'resume' }); }
-  loaded() { this.client.send({ type: 'loaded' }); }
+  loaded() {
+    if (this.room.phase !== 'loading' || this.me?.status !== 'loading') return;
+    this.loadedRace = this.room.race;
+    if (this.status === 'open') this.client.send({ type: 'loaded' });
+  }
   /** 发自己的位置：直连更快的玩家直接发，其余（或还没连上的）靠服务器中转。 */
   sendState(state: CarState) {
     if (!this.mesh || this.mesh.send(state)) this.client.send({ type: 'state', ...state });
@@ -98,10 +129,10 @@ export class OnlineSession {
   private syncMesh() {
     const me = this.me;
     const racing = this.room.phase !== 'lobby' && me !== undefined && me.status !== 'lobby' && me.status !== 'dnf';
-    if (!racing || !directAllowed()) { this.mesh?.dispose(); this.mesh = undefined; return; }
+    if (!racing || !directAllowed()) { this.closeMesh(); return; }
     this.mesh ??= new PeerMesh(this.you, (to, data) => this.client.send({ type: 'signal', to, data }),
       (id, state) => this.push(id, state), () => this.client.latency);
-    this.mesh.sync(this.room.players.filter(player => player.id !== this.you && player.status !== 'lobby' && player.status !== 'dnf')
+    this.mesh.sync(this.room.players.filter(player => player.connected && player.status !== 'lobby' && player.status !== 'dnf')
       .map(player => player.id));
   }
 
@@ -109,5 +140,11 @@ export class OnlineSession {
   paths(): Record<string, Path> { return this.mesh?.paths() ?? {}; }
   finish() { this.client.send({ type: 'finish' }); }
   quit() { this.client.send({ type: 'quit' }); }
-  leave() { this.mesh?.dispose(); this.mesh = undefined; this.client.close(); this.listeners.clear(); }
+  private closeMesh() { this.mesh?.dispose(); this.mesh = undefined; }
+  leave() {
+    this.closeMesh();
+    this.client.close();
+    this.remote.clear();
+    this.listeners.clear();
+  }
 }

@@ -5,7 +5,8 @@
 // 比赛中只有位置（state）走单独的转发消息。
 
 export const ROOM_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-export const ROOM_CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{5}$/;
+export const ROOM_CODE = new RegExp(`^[${ROOM_ALPHABET}]{5}$`);
+export const GHOST_CODE = new RegExp(`^[${ROOM_ALPHABET}]{6}$`);
 export const MAX_PLAYERS = 8;
 export const LAP_CHOICES = [1, 3, 5] as const;
 export const TRACKS = ['valley', 'coast'] as const;
@@ -52,13 +53,16 @@ export interface PlayerInfo {
 export interface ResultRow { id: string; name: string; car: CarId; slot: number; place: number | null; raceMs: number | null }
 export interface RaceResults { race: number; track: TrackId; laps: LapCount; rows: ResultRow[] }
 
-export interface RoomInfo {
-  code: string;
-  phase: Phase;
-  host: string;
+export interface RoomConfig {
   track: TrackId;
   laps: LapCount;
   collisions: boolean;
+}
+
+export interface RoomInfo extends RoomConfig {
+  code: string;
+  phase: Phase;
+  host: string;
   /** 第几场比赛，从 1 开始；每次开始比赛加 1。 */
   race: number;
   /** 服务器时间（ms）：绿灯亮起的时刻。倒计时和比赛期间有值。 */
@@ -92,7 +96,7 @@ export type ClientMessage =
   | { type: 'hello'; name: string; playerId?: string; version: string }
   | { type: 'pick'; car: CarId; paint: number }
   | { type: 'ready'; value: boolean }
-  | { type: 'config'; track: TrackId; laps: LapCount; collisions: boolean }
+  | ({ type: 'config' } & RoomConfig)
   | { type: 'start' }
   | { type: 'pause' }
   /** 直连握手：服务器原样转给房间里的 to。 */
@@ -124,11 +128,25 @@ export function cleanName(name: string) {
   return [...name.replace(/[\u0000-\u001f\u007f]/g, '').trim()].slice(0, MAX_NAME).join('');
 }
 
+/** 中转和直连的封包不同，进入插值、碰撞缓冲的快照必须遵守同一组约束。 */
+export function parseCarState(value: unknown): CarState | null {
+  if (!value || typeof value !== 'object') return null;
+  const { t, p, q, v, w, lap, dist, resetAt } = value as Partial<CarState>;
+  if (!finite(t) || !vector(p, 3) || !vector(q, 4) || !finite(v) || !vector(w, 3)) return null;
+  if (Math.hypot(...q) < 1e-6 || !finite(lap) || !Number.isSafeInteger(lap) || !finite(dist)) return null;
+  if (resetAt !== undefined && (!finite(resetAt) || resetAt < 0 || resetAt > t)) return null;
+  return { t, p, q, v, w, lap, dist, ...(resetAt !== undefined ? { resetAt } : {}) };
+}
+
+/** ASCII 状态包的长度就是字节数。 */
+export function messageBytes(raw: string) {
+  return /[^\x00-\x7f]/.test(raw) ? new TextEncoder().encode(raw).length : raw.length;
+}
+
 /** 校验客户端消息；不合法返回 null。服务器对每条消息都调用。 */
 export function parseClient(raw: string): ClientMessage | null {
   if (raw.length > MAX_SIGNAL_BYTES) return null;
-  // ASCII 状态包的长度就是字节数，只有包含非 ASCII 字符的消息才需要计算 UTF-8 长度。
-  const bytes = /[^\x00-\x7f]/.test(raw) ? new TextEncoder().encode(raw).length : raw.length;
+  const bytes = messageBytes(raw);
   if (bytes > MAX_SIGNAL_BYTES) return null;
   let data: Record<string, unknown>;
   try {
@@ -156,13 +174,10 @@ export function parseClient(raw: string): ClientMessage | null {
     case 'config':
       return oneOf(TRACKS, data.track) && oneOf(LAP_CHOICES, data.laps) && typeof data.collisions === 'boolean'
         ? { type: 'config', track: data.track, laps: data.laps, collisions: data.collisions } : null;
-    case 'state':
-      if (!finite(data.t) || !vector(data.p, 3) || !vector(data.q, 4) || !finite(data.v) || !Number.isSafeInteger(data.lap) || !finite(data.dist)) return null;
-      if (!vector(data.w, 3) || Math.hypot(...data.q) < 1e-6) return null;
-      if (data.resetAt !== undefined && (!finite(data.resetAt) || data.resetAt < 0 || data.resetAt > data.t)) return null;
-      return { type: 'state', t: data.t, p: data.p as CarState['p'], q: data.q as CarState['q'], v: data.v,
-        w: data.w as CarState['w'], lap: data.lap as number, dist: data.dist,
-        ...(data.resetAt !== undefined ? { resetAt: data.resetAt } : {}) };
+    case 'state': {
+      const state = parseCarState(data);
+      return state ? { type: 'state', ...state } : null;
+    }
     case 'ping': return finite(data.c) ? { type: 'ping', c: data.c } : null;
     case 'start': case 'loaded': case 'finish': case 'quit': case 'leave': case 'pause': case 'resume':
       return { type: data.type };
@@ -170,11 +185,20 @@ export function parseClient(raw: string): ClientMessage | null {
   }
 }
 
+export type Progress = Pick<PlayerInfo, 'id' | 'status' | 'place'> & Pick<CarState, 'lap' | 'dist'>;
+
+function group(p: Progress) {
+  return p.status === 'finished' ? 0 : p.status === 'dnf' ? 2 : 1;
+}
+
 /** 名次排序：已完成的按完成先后；其余按圈数、圈内距离从高到低；DNF 最后。 */
-export function rankPlayers<T extends { id: string; status: PlayerStatus; place: number | null; lap: number; dist: number }>(players: readonly T[]) {
-  const group = (p: T) => p.status === 'finished' ? 0 : p.status === 'dnf' ? 2 : 1;
-  return [...players].sort((a, b) => group(a) - group(b) ||
-    (group(a) === 0 ? (a.place ?? 0) - (b.place ?? 0) : b.lap - a.lap || b.dist - a.dist) || a.id.localeCompare(b.id));
+export function compareProgress(a: Progress, b: Progress) {
+  return group(a) - group(b) ||
+    (a.status === 'finished' ? (a.place ?? 0) - (b.place ?? 0) : b.lap - a.lap || b.dist - a.dist) || a.id.localeCompare(b.id);
+}
+
+export function rankPlayers<T extends Progress>(players: readonly T[]) {
+  return [...players].sort(compareProgress);
 }
 
 /** 车是否处于房主暂停中：暂停后到恢复倒数结束之前都算。 */

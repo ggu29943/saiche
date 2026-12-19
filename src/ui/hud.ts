@@ -83,6 +83,7 @@ export class Hud {
   private readonly position=panel('hud-position',[h('span',{class:'hud-position-label'},[S.online.positionLabel]),this.placeValue,this.placeNote]);
   private readonly tagLayer=h('div',{class:'hud-tags'});
   private readonly tags=new Map<string,HTMLElement>();
+  private readonly visibleTags=new Set<string>();
   private readonly projected=new Vector3();
 
   constructor(private readonly drive: DriveScene) {
@@ -173,7 +174,8 @@ export class Hud {
   /** 把其他玩家的位置投影到屏幕上，在车顶上方显示昵称；太远或在镜头后面就不显示。 */
   private updateTags(markers: ReturnType<NonNullable<DriveScene['online']>['markers']>) {
     const camera=this.drive.display.camera;
-    const seen=new Set<string>();
+    const seen=this.visibleTags;
+    seen.clear();
     for(const marker of markers) {
       let tag=this.tags.get(marker.id);
       if(!tag) {
@@ -183,17 +185,15 @@ export class Hud {
         this.tagLayer.append(tag);
       }
       const point=this.projected.set(marker.pos[0],marker.pos[1]+1.3,marker.pos[2]);
-      const far=point.distanceTo(camera.position)>TAG_RANGE;
+      if(marker.tagOpacity<=0 || point.distanceToSquared(camera.position)>TAG_RANGE*TAG_RANGE) continue;
       point.project(camera);
-      const visible=marker.tagOpacity>0 && !far && point.z<1 && Math.abs(point.x)<1.1 && Math.abs(point.y)<1.1;
-      tag.style.display=visible?'':'none';
+      if(!(point.z<1 && Math.abs(point.x)<1.1 && Math.abs(point.y)<1.1)) continue;
+      tag.style.display='';
       tag.style.opacity=String(marker.tagOpacity);
-      if(visible) {
-        tag.style.left=((point.x+1)*50).toFixed(2)+'%';
-        tag.style.top=((1-point.y)*50).toFixed(2)+'%';
-        seen.add(marker.id);
-      }
+      tag.style.left=((point.x+1)*50).toFixed(2)+'%';
+      tag.style.top=((1-point.y)*50).toFixed(2)+'%';
+      seen.add(marker.id);
     }
-    for(const [id,tag] of this.tags) if(!seen.has(id)) tag.style.display='none';
+    for(const [id,tag] of this.tags) if(!seen.has(id) && tag.style.display!=='none') tag.style.display='none';
   }
 }

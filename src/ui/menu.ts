@@ -287,9 +287,9 @@ export class Menu {
       if (this.carEntry) return this.carEntry;
       this.requestScene(id);
       // Keep the current menu interactive while a slow first entry waits for its car.
-      const pending: Promise<void> = this.prepareCarSelect().then(() => {
-        if (this.carEntry === pending) return this.enqueue(id);
-      }).catch((error: unknown) => {
+      const pending: Promise<void> = this.prepareCarSelect().then(() =>
+        this.carEntry === pending ? this.enqueue(id) : undefined
+      ).catch((error: unknown) => {
         if (!(error instanceof DOMException && error.name === 'AbortError')) console.error(error);
       }).finally(() => { if (this.carEntry === pending) this.carEntry = undefined; });
       this.carEntry = pending;

@@ -119,10 +119,20 @@ const id = b.id; b.ws.close(); await sleep(500);
 const b2 = new Player('玩家B'); await b2.connect(code, id);
 check('reconnect keeps id (lobby leave removes, so new id expected)', typeof b2.id === 'string');
 
+// 同一个连接重复 hello 不应占用第二个格位。新连接持同一个 id 接管后，旧连接的 close 不能移除玩家。
+b2.send({ type: 'hello', name: '玩家B', version: '1.3.0' });
+check('duplicate hello is rejected', await b2.until(() => b2.errors.includes('bad_message')));
+const replacement = new Player('玩家B');
+await replacement.connect(code, b2.id);
+check('new socket replaces the previous one', replacement.id === b2.id && await b2.until(() => b2.closed === 4000));
+replacement.send({ type: 'config', track: 'valley', laps: 5, collisions: false });
+check('replacement keeps its slot and host rights', await replacement.until(() =>
+  replacement.room?.players.length === 1 && replacement.room.host === replacement.id && replacement.room.laps === 5));
+
 // 满员：再进 8 人，第 9 个被拒
 const crowd = [];
 for (let i = 0; i < 8; i++) { const p = new Player('P' + i); try { await p.connect(code); } catch {} crowd.push(p); }
 check('ninth player rejected as full', crowd.some(p => p.errors.includes('full')), crowd.map(p => p.errors.join('') || 'ok').join(','));
-for (const p of [b2, ...crowd]) try { p.ws.close(); } catch {}
+for (const p of [replacement, ...crowd]) try { p.ws.close(); } catch {}
 await sleep(300);
 process.exit(failed ? 1 : 0);

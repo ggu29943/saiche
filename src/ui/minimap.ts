@@ -34,20 +34,21 @@ export class Minimap {
       this.others.push(dot);
       this.element.insertBefore(dot,this.player);
     }
-    this.others.forEach((dot,i)=>{
+    for(let i=0;i<this.others.length;i++) {
+      const dot=this.others[i];
       const other=others[i];
       dot.style.display=other?'':'none';
-      if(!other) return;
-      dot.setAttribute('fill',other.color);
-      this.place(dot,{x:other.pos[0],z:other.pos[2]});
-    });
-    this.place(this.player,player);
+      if(!other) continue;
+      if(dot.getAttribute('fill')!==other.color) dot.setAttribute('fill',other.color);
+      this.place(dot,other.pos[0],other.pos[2]);
+    }
+    this.place(this.player,player.x,player.z);
     this.ghost.style.display=ghost?'':'none';
-    if(ghost) this.place(this.ghost,ghost);
+    if(ghost) this.place(this.ghost,ghost.x,ghost.z);
   }
 
-  private place(circle: SVGCircleElement, position: {x:number;z:number}) {
-    const [x,y]=this.track.minimapPoint(position.x,position.z);
+  private place(circle: SVGCircleElement, worldX: number, worldZ: number) {
+    const [x,y]=this.track.minimapPoint(worldX,worldZ);
     circle.style.setProperty('cx',x.toFixed(2)+'px');
     circle.style.setProperty('cy',y.toFixed(2)+'px');
   }

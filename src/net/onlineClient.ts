@@ -1,13 +1,13 @@
 // 联机连接（1.3.0）：一个房间一条 WebSocket。负责断线重连和对时（估算本机与服务器的时钟差）。
 import { version } from '../../package.json';
 import { onlineBase } from './endpoint';
-import type { CarState, ClientMessage, ErrorCode, RoomInfo, ServerMessage } from './protocol';
+import { ROOM_CODE, parseCarState, type CarState, type ClientMessage, type ErrorCode, type RoomInfo, type ServerMessage } from './protocol';
 
 export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting' | 'closed';
 export type JoinError = ErrorCode | 'network';
 
 export interface OnlineEvents {
-  room(room: RoomInfo): void;
+  room(room: RoomInfo, welcome?: boolean): void;
   state(id: string, state: CarState): void;
   error(code: ErrorCode): void;
   status(status: ConnectionStatus): void;
@@ -16,16 +16,27 @@ export interface OnlineEvents {
 }
 
 const MAX_RETRIES = 3;
+// 规格未指定：建房和等待 welcome 沿用同一个请求时限。
+const CONNECT_TIMEOUT_MS = 15_000;
 const playerKey = (code: string) => 'apex.online.player.' + code;
 
-export async function createRoom(): Promise<string | 'network' | 'rate_limited'> {
+export async function createRoom(signal?: AbortSignal): Promise<string | 'network' | 'rate_limited'> {
+  if (signal?.aborted) return 'network';
+  const request = new AbortController();
+  const abort = () => request.abort();
+  const timeout = window.setTimeout(abort, CONNECT_TIMEOUT_MS);
+  signal?.addEventListener('abort', abort);
   try {
-    const response = await fetch(onlineBase() + '/rooms', { method: 'POST', signal: AbortSignal.timeout(15000) });
+    const response = await fetch(onlineBase() + '/rooms', { method: 'POST', signal: request.signal });
     if (response.status === 429) return 'rate_limited';
     if (!response.ok) return 'network';
     const { code } = await response.json() as { code?: unknown };
-    return typeof code === 'string' ? code : 'network';
+    return typeof code === 'string' && ROOM_CODE.test(code) ? code : 'network';
   } catch { return 'network'; }
+  finally {
+    window.clearTimeout(timeout);
+    signal?.removeEventListener('abort', abort);
+  }
 }
 
 export class OnlineClient {
@@ -33,6 +44,7 @@ export class OnlineClient {
   private retries = 0;
   private closedByUs = false;
   private pingTimer?: number;
+  private welcomeTimer?: number;
   private retryTimer?: number;
   /** 最近几次对时样本：[往返时间, 时钟差]。取往返最短的那次，最不受网络抖动影响。 */
   private samples: [number, number][] = [];
@@ -46,10 +58,15 @@ export class OnlineClient {
   serverNow() { return Date.now() + this.offset; }
 
   /** 首次连接：成功收到 welcome 时 resolve，被拒绝或连不上时返回错误码。 */
-  connect(): Promise<JoinError | null> {
+  connect(signal?: AbortSignal): Promise<JoinError | null> {
     return new Promise(resolve => {
-      let settled = false;
-      const settle = (result: JoinError | null) => { if (!settled) { settled = true; resolve(result); } };
+      if (signal?.aborted) { resolve('network'); return; }
+      const abort = () => settle('network');
+      const settle = (result: JoinError | null) => {
+        signal?.removeEventListener('abort', abort);
+        resolve(result);
+      };
+      signal?.addEventListener('abort', abort);
       this.open(settle);
     });
   }
@@ -58,26 +75,38 @@ export class OnlineClient {
     const url = onlineBase().replace(/^http/, 'ws') + '/rooms/' + this.code + '/ws';
     let socket: WebSocket;
     try { socket = new WebSocket(url); }
-    catch { settle?.('network'); this.retry(); return; }
+    catch {
+      if (settle) settle('network');
+      else this.retry();
+      return;
+    }
     this.socket = socket;
+    this.welcomeTimer = window.setTimeout(() => {
+      settle?.('network');
+      socket.close(3000, 'welcome timeout');
+    }, CONNECT_TIMEOUT_MS);
     this.events.status(this.retries ? 'reconnecting' : 'connecting');
     socket.onopen = () => {
-      let playerId: string | undefined;
-      try { playerId = sessionStorage.getItem(playerKey(this.code)) ?? undefined; } catch { /* 隐私模式 */ }
+      if (socket !== this.socket) return;
+      let playerId = this.you || undefined;
+      try { playerId ??= sessionStorage.getItem(playerKey(this.code)) ?? undefined; } catch { /* 隐私模式 */ }
       this.raw({ type: 'hello', name: this.name, playerId, version });
       this.ping();
     };
     socket.onmessage = event => {
+      if (socket !== this.socket) return;
       let message: ServerMessage;
       try { message = JSON.parse(String(event.data)) as ServerMessage; } catch { return; }
+      if (!message || typeof message !== 'object') return;
       switch (message.type) {
         case 'welcome':
+          window.clearTimeout(this.welcomeTimer);
           this.you = message.you;
           this.retries = 0;
           try { sessionStorage.setItem(playerKey(this.code), message.you); } catch { /* 隐私模式 */ }
           this.room = message.room;
           this.events.status('open');
-          this.events.room(message.room);
+          this.events.room(message.room, true);
           settle?.(null);
           break;
         case 'room':
@@ -85,8 +114,8 @@ export class OnlineClient {
           this.events.room(message.room);
           break;
         case 'state': {
-          const { type: _type, id, ...state } = message;
-          this.events.state(id, state);
+          const state = parseCarState(message);
+          if (state && typeof message.id === 'string') this.events.state(message.id, state);
           break;
         }
         case 'pong': this.sample(message.c, message.s); break;
@@ -98,10 +127,12 @@ export class OnlineClient {
       }
     };
     socket.onclose = event => {
-      window.clearTimeout(this.pingTimer);
       if (this.socket !== socket) return;
+      this.socket = undefined;
+      window.clearTimeout(this.welcomeTimer);
+      window.clearTimeout(this.pingTimer);
       // 4xxx：服务器明确拒绝（房间不存在、已满、比赛进行中、被顶替），不重连。
-      if (this.closedByUs || event.code >= 4000) {
+      if (event.code >= 4000) {
         settle?.(event.code === 4404 ? 'not_found' : event.code === 4429 ? 'full' : event.code === 4409 ? 'in_progress' : 'network');
         this.events.status('closed');
         return;
@@ -127,7 +158,7 @@ export class OnlineClient {
 
   private sample(sent: number, server: number) {
     const now = Date.now(), rtt = now - sent;
-    if (rtt < 0 || rtt > 10_000) return;
+    if (!Number.isFinite(sent) || !Number.isFinite(server) || rtt < 0 || rtt > 10_000) return;
     this.samples.push([rtt, server - (sent + rtt / 2)]);
     if (this.samples.length > 8) this.samples.shift();
     this.offset = this.samples.reduce((best, item) => item[0] < best[0] ? item : best)[1];
@@ -143,11 +174,17 @@ export class OnlineClient {
   send(message: Exclude<ClientMessage, { type: 'hello' | 'ping' }>) { this.raw(message); }
 
   close() {
+    if (this.closedByUs) return;
     this.closedByUs = true;
+    window.clearTimeout(this.welcomeTimer);
     window.clearTimeout(this.pingTimer);
     window.clearTimeout(this.retryTimer);
     if (this.socket?.readyState === WebSocket.OPEN) this.raw({ type: 'leave' });
-    this.socket?.close(1000, 'bye');
-    try { sessionStorage.removeItem(playerKey(this.code)); } catch { /* 隐私模式 */ }
+    const socket = this.socket;
+    this.socket = undefined;
+    socket?.close(1000, 'bye');
+    if (this.you) {
+      try { sessionStorage.removeItem(playerKey(this.code)); } catch { /* 隐私模式 */ }
+    }
   }
 }

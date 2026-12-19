@@ -84,7 +84,7 @@ export class GhostsScreen implements Screen {
       .filter(item => item.record);
     const shareRows = mine.map(({ track, car, record }) => {
       const key = `share-${track}-${car}`;
-      const cached = cachedShare(track, car);
+      const cached = cachedShare(track, car, record);
       const label = h('div', { class: 'ghost-label' }, [
         h('span', {}, [`${TRACKS[track].name} · ${CARS[car].name}`]),
         h('span', { class: 'num ghost-time' }, [formatLap(record!.best.lapMs)]),

@@ -2,6 +2,7 @@ import { GHOST_HZ, PHYSICS_DT } from '@/config/constants';
 import { qNorm, type Q } from '@/math/quat';
 import { clamp, lerp } from '@/math/scalar';
 import type { V3 } from '@/math/vec3';
+import { fromBase64, toBase64 } from './base64';
 
 const stride = 9;
 const sampleSteps = Math.round(1 / (GHOST_HZ * PHYSICS_DT));
@@ -27,23 +28,25 @@ export class GhostRecorder {
 
 export function encodeGhost(frames: Float32Array) {
   const bytes = new Uint8Array(frames.buffer, frames.byteOffset, frames.byteLength);
-  const chunks: string[] = [];
-  for (let i = 0; i < bytes.length; i += 0x8000) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)));
-  return btoa(chunks.join(''));
+  return toBase64(bytes);
 }
 
 export function decodeGhost(encoded: string): Float32Array | null {
-  try {
-    const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
-    if (!bytes.length || bytes.length % (stride * 4) !== 0) return null;
-    const frames = new Float32Array(bytes.buffer);
-    if (!frames.every(Number.isFinite)) return null;
-    for (let i = 0; i < frames.length; i += stride) {
-      if (frames[i] < 0 || (i > 0 && frames[i] <= frames[i - stride])) return null;
-      if (Math.hypot(frames[i+5], frames[i+6], frames[i+7], frames[i+8]) < .001) return null;
-    }
-    return frames;
-  } catch { return null; }
+  const bytes = fromBase64(encoded);
+  if (!bytes?.length || bytes.length % (stride * 4) !== 0) return null;
+  const frames = new Float32Array(bytes.buffer);
+  if (!frames.every(Number.isFinite)) return null;
+  for (let i = 0; i < frames.length; i += stride) {
+    if (frames[i] < 0 || (i > 0 && frames[i] <= frames[i - stride])) return null;
+    if (Math.hypot(frames[i+5], frames[i+6], frames[i+7], frames[i+8]) < .001) return null;
+  }
+  return frames;
+}
+
+/** 存储写入失败时可能留下旧录像，末帧必须与当前最佳圈相符。 */
+export function matchingGhost(encoded: string | null, lapMs: number) {
+  const frames = encoded && decodeGhost(encoded);
+  return frames && Math.abs(frames[frames.length - stride] * 1000 - lapMs) <= 35 ? frames : null;
 }
 
 export class GhostTrack {

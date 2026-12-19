@@ -12,6 +12,9 @@ export interface BestRecord {
 export const bestRecordKey = (trackId: TrackData['id'], carId: CarConfig['id']) =>
   STORAGE_PREFIX + 'best.v1.' + trackId + '.' + carId;
 
+export const ownGhostKey = (trackId: TrackData['id'], carId: CarConfig['id']) =>
+  STORAGE_PREFIX + 'ghost.v1.' + trackId + '.' + carId;
+
 let warnedWrite = false;
 function warnWrite() {
   if (warnedWrite) return;

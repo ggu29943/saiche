@@ -58,3 +58,19 @@ test('rejects corrupt, foreign or truncated payloads', async () => {
   expect(readSharedMeta(new TextEncoder().encode('APXG'))).toBeNull();
   expect(cleanName('\u0007 ab\u0000c ')).toBe('abc');
 });
+
+test('APXG headers respect offsets and reject a list masquerading as a track identifier', async () => {
+  const { packGhost, readGhostHeader } = await import('@/net/ghostFormat');
+  const meta = { track: 'valley', car: 'hatch', lapMs: 86000, name: 'Racer', game: '1.3.0' } as const;
+  const packed = packGhost(meta, new Uint8Array([7, 8, 9]));
+  const backing = new Uint8Array(packed.length + 12);
+  backing.set(packed, 6);
+  const data = backing.subarray(6, 6 + packed.length);
+  expect(readSharedMeta(data)).toEqual(meta);
+  expect(data.slice(readGhostHeader(data)!.offset)).toEqual(new Uint8Array([7, 8, 9]));
+  const bad = JSON.stringify({ ...meta, track: ['valley'] });
+  const bytes = new TextEncoder().encode(bad);
+  const malformed = Uint8Array.from([65, 80, 88, 71, 1, bytes.length, 0, ...bytes, 42]);
+  expect(readGhostHeader(malformed)).toBeNull();
+  expect(readSharedMeta(malformed)).toBeNull();
+});

@@ -46,7 +46,11 @@ export class Track {
   readonly s: number[] = [];
   readonly curv: number[] = [];
   readonly kerb: boolean[] = [];
-  private grid = new Map<string,number[]>();
+  private readonly grid = new Map<string, number[]>();
+  // 规格未指定：只缓存上次查询格的 3×3 采样序列。网格建好后不再变，距离仍按每个查询点重算。
+  private cellX = NaN;
+  private cellZ = NaN;
+  private readonly nearby: number[] = [];
   private mapScale = 1;
   private mapOffsetX = 0;
   private mapOffsetY = 0;
@@ -101,19 +105,27 @@ export class Track {
   runoffSurface(s: number) {
     return this.data.runoffOverrides.find(o => o.from<=s && s<=o.to)?.surface ?? this.data.runoffSurface;
   }
-  nearestIndex(x: number, z: number) {
-    const cx = Math.floor(x/CELL), cz = Math.floor(z/CELL);
-    let best = 1e18, index = -1;
-    for (let dx=-1; dx<=1; dx++) {
-      for (let dz=-1; dz<=1; dz++) {
-        const cell = this.grid.get((cx+dx)+','+(cz+dz));
-        if (!cell) continue;
-        for (const i of cell) {
-          const p = this.pos[i];
-          const d = (p[0]-x)**2 + (p[2]-z)**2;
-          if (d<best || (d===best && i<index)) { best=d; index=i; }
-        }
+  private collectNearby(cx: number, cz: number) {
+    this.cellX = cx;
+    this.cellZ = cz;
+    this.nearby.length = 0;
+    // 保持规格 04 §4.1 的 dx、dz、格内插入顺序。
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const cell = this.grid.get((cx + dx) + ',' + (cz + dz));
+        if (cell) this.nearby.push(...cell);
       }
+    }
+  }
+
+  nearestIndex(x: number, z: number) {
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    if (cx !== this.cellX || cz !== this.cellZ) this.collectNearby(cx, cz);
+    let best = 1e18, index = -1;
+    for (const i of this.nearby) {
+      const p = this.pos[i];
+      const d = (p[0] - x) ** 2 + (p[2] - z) ** 2;
+      if (d < best || (d === best && i < index)) { best = d; index = i; }
     }
     return index;
   }
@@ -125,18 +137,22 @@ export class Track {
     const i = this.nearestIndex(x,z);
     if (i<0) return null;
     let best = Infinity, a = 0, f = 0;
-    for (const from of [pmod(i-1,this.count),i]) {
-      const A = this.pos[from], B = this.pos[pmod(from+1,this.count)];
+    // 最近点左右各一条线段。索引已在环内，只有两个端点需要回绕。
+    for (let side = 0; side < 2; side++) {
+      const from = side === 0 ? (i === 0 ? this.count - 1 : i - 1) : i;
+      const A = this.pos[from], B = this.pos[from + 1 === this.count ? 0 : from + 1];
       const ex = B[0]-A[0], ez = B[2]-A[2];
       const fraction = clamp(((x-A[0])*ex+(z-A[2])*ez)/(ex*ex+ez*ez),0,1);
       const d2 = (x-(A[0]+ex*fraction))**2+(z-(A[2]+ez*fraction))**2;
       if (d2<best) { best=d2; a=from; f=fraction; }
     }
-    const b = pmod(a+1,this.count), P = lerpN(this.pos[a],this.pos[b],1-f,f);
+    const b = a + 1 === this.count ? 0 : a + 1;
+    const A = this.pos[a], B = this.pos[b], w = 1 - f;
+    const px = A[0] * w + B[0] * f, py = A[1] * w + B[1] * f, pz = A[2] * w + B[2] * f;
     const L = this.leftAt({a,f});
     return {
-      a, f, s:pmod(this.s[a]+f*this.step,this.length), d:(x-P[0])*L[0]+(z-P[2])*L[2],
-      yc:P[1], hw:this.hw[a]*(1-f)+this.hw[b]*f, bank:this.bank[a]*(1-f)+this.bank[b]*f,
+      a, f, s:pmod(this.s[a]+f*this.step,this.length), d:(x-px)*L[0]+(z-pz)*L[2],
+      yc:py, hw:this.hw[a]*(1-f)+this.hw[b]*f, bank:this.bank[a]*(1-f)+this.bank[b]*f,
       kerb:this.kerb[a] || this.kerb[b],
     };
   }

@@ -20,6 +20,8 @@ apply from: "variables.gradle"
 allprojects {
     repositories {
         google()
+        // TapTap SDK 的仓库（4.11.1 起），只有 TapTap 版用得到。
+        maven { url 'https://tapsdk-files.tapimg.com/android/maven' }
         mavenCentral()
     }
 }

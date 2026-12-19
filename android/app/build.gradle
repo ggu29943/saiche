@@ -35,6 +35,31 @@ android {
             enableV1Signing true
             enableV2Signing true
         }
+        // TapTap 版的私密签名（1.4.0）：钥匙不进仓库，由环境变量给出（GitHub Actions 从仓库密钥解出）。
+        // 没给环境变量时不配置，TapTap 版就打不出来，普通版不受影响。
+        if (System.getenv('TAPTAP_KEYSTORE_FILE')) {
+            taptap {
+                storeFile file(System.getenv('TAPTAP_KEYSTORE_FILE'))
+                storePassword System.getenv('TAPTAP_KEYSTORE_PASSWORD')
+                keyAlias 'apexline'
+                keyPassword System.getenv('TAPTAP_KEYSTORE_PASSWORD')
+                enableV1Signing true
+                enableV2Signing true
+            }
+        }
+    }
+    // 两个渠道包（1.4.0）：
+    // standard 普通版：GitHub 自动发布的测试包，不带 TapTap SDK、没有登录和防沉迷。
+    // taptap   TapTap 版：只传 TapTap，带 TapTap 登录 + 防沉迷（合规认证），用私密签名。
+    flavorDimensions = ['channel']
+    productFlavors {
+        standard {
+            dimension 'channel'
+        }
+        taptap {
+            dimension 'channel'
+            if (signingConfigs.findByName('taptap')) signingConfig signingConfigs.taptap
+        }
     }
     buildTypes {
         debug {
@@ -63,6 +88,10 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
+    // TapTap SDK 只进 TapTap 版（版本见官方文档 developer.taptap.cn，2026-12 为 4.11.3）。
+    taptapImplementation 'com.taptap.sdk:tap-core:4.11.3'
+    taptapImplementation 'com.taptap.sdk:tap-login:4.11.3'
+    taptapImplementation 'com.taptap.sdk:tap-compliance:4.11.3'
 }
 
 apply from: 'capacitor.build.gradle'

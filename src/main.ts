@@ -13,4 +13,4 @@ for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(
 
 const app = new App(document.getElementById('game')!, document.getElementById('ui')!);
 void initializeNative(() => app.menuId).catch(console.error);
-void startTapGate().catch(console.error);
+void startTapGate(blocked => app.setTapBlocked(blocked)).catch(console.error);

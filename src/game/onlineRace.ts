@@ -115,12 +115,21 @@ export class OnlineRace {
     if (this.collisions) this.resetAt = Math.max(0, Math.round(this.session.raceNow()));
   }
 
-  sendState(vehicle: Vehicle, race: RaceController) {
+  sendStopped(vehicle: Vehicle, race: RaceController, immediate = false) {
+    if (immediate) this.nextSend = 0;
+    this.sendState(vehicle, race, true);
+  }
+
+  sendState(vehicle: Vehicle, race: RaceController, stopped = false) {
     const clock = performance.now();
     // 房主暂停时车都定住，不用发。
     if (clock < this.nextSend || this.session.frozen()) return;
-    const t = Math.round(this.session.raceNow());
-    if (!Number.isFinite(t)) return;
+    const now = Math.round(this.session.raceNow());
+    if (!Number.isFinite(now)) return;
+    // 规格未指定：个人暂停时每包续用现有的免碰撞保护，不暴露原因。即使断流，
+    // 旧包也会在保护结束前过期。倒数中先发绿灯时的静止位姿，避免发车瞬间恢复碰撞。
+    const t = stopped && this.collisions ? Math.max(0, now) : now;
+    if (stopped && this.collisions) this.resetAt = t;
     this.nextSend = clock + 1000 / STATE_HZ;
     // 复位时刻在整个保护期内重复发送，漏一包也不会提前恢复实体。
     this.session.sendState({

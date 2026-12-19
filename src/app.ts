@@ -56,6 +56,7 @@ export class App {
   private onlineLoaded = false;
   /** 上一帧是否处于房主暂停（用来只在进出暂停时切换一次）。 */
   private roomPaused = false;
+  private tapBlocked = false;
   private viewer?: TrackViewer;
   private display?: RaceRenderer;
   private generation = 0;
@@ -228,24 +229,34 @@ export class App {
     }
   };
 
+  /** 防沉迷只暂停本机。房主也不走按键暂停的房间广播。 */
+  setTapBlocked(blocked: boolean) {
+    this.tapBlocked = blocked;
+    this.previous = performance.now();
+    this.previousRender = undefined;
+    this.syncPresentation();
+    this.syncAudioPause();
+  }
+
   private syncPresentation = () => {
     const available = this.input.touchAvailable;
     const portrait = available && innerHeight > innerWidth;
     const blocked = portrait || !this.graphicsStatus.hidden || document.visibilityState === 'hidden';
     const driving = this.menu?.id === 'racing' || (!this.menu && this.drive && !this.demo);
     this.ui.toggleAttribute('data-touch', available);
-    this.menu?.setBlocked(blocked);
+    this.menu?.setBlocked(blocked || this.tapBlocked);
     this.rotate.setVisible(portrait);
     if (portrait) this.pauseRace();
     this.drive?.setSuspended(blocked);
-    this.touch.setVisible(available && Boolean(driving) && !blocked);
+    this.drive?.setPersonalPaused(this.tapBlocked);
+    this.touch.setVisible(available && Boolean(driving) && !blocked && !this.tapBlocked);
     return blocked;
   };
 
   private syncAudioPause() {
     const id = this.menu?.id, drive = this.drive;
     const racePaused = id === 'paused' || (id !== 'results' && drive?.race && drive.frozen);
-    this.audio.setPaused(Boolean(racePaused) || !this.rotate.element.hidden ||
+    this.audio.setPaused(this.tapBlocked || Boolean(racePaused) || !this.rotate.element.hidden ||
       !this.graphicsStatus.hidden || document.visibilityState === 'hidden');
   }
 
@@ -371,7 +382,7 @@ export class App {
 
   /** explicit：玩家自己按了暂停（按钮、Esc、手柄），不是切后台或竖屏。 */
   private pauseRace = (explicit = false) => {
-    if (this.menu?.id !== 'racing' || !this.drive?.race || this.drive.frozen) return;
+    if (this.tapBlocked || this.menu?.id !== 'racing' || !this.drive?.race || this.drive.frozen) return;
     if (this.drive.online) {
       // 联机：房主按暂停 = 所有人一起暂停（服务器确认后车才定住）。
       // 其他人（以及房主切后台）只打开菜单，比赛照常计时，车原地刹住。

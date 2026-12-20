@@ -45,7 +45,7 @@ export class DriveScene {
   opponent?: Opponent;
   /** 联机比赛（1.3.0）：有它时按发车格起步、按服务器时间发车、显示其他玩家。 */
   online?: OnlineRace;
-  /** 联机暂停：比赛照常计时，只是松油门、踩刹车、忽略按键。 */
+  /** 仅打开本地菜单时比赛照常计时，松油门、踩刹车、忽略按键。 */
   hold = false;
   private readonly reduced = matchMedia('(prefers-reduced-motion: reduce)');
   private brake = 0;
@@ -118,6 +118,19 @@ export class DriveScene {
   setPaused(paused: boolean) {
     this.frozen = paused;
     this.clearInput();
+  }
+
+  pauseForMenu(explicit: boolean) {
+    const session = this.online?.session;
+    if (!session) { this.setPaused(true); return; }
+    if (explicit && session.isHost && session.status === 'open' && this.race?.phase === 'racing') {
+      // 房主发出请求的这个物理步就保留原速度。等待广播期间不能走 hold 的全力刹车。
+      this.setPaused(true);
+      session.pause();
+    } else {
+      // 客人开菜单、切后台或竖屏都只刹停本车。
+      this.hold = true;
+    }
   }
 
   setSuspended(suspended: boolean) {

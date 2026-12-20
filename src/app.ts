@@ -54,7 +54,7 @@ export class App {
   private offOnline?: () => void;
   private onlineRace = -1;
   private onlineLoaded = false;
-  /** 上一帧是否处于房主暂停（用来只在进出暂停时切换一次）。 */
+  /** 上一次同步时服务器是否已确认全房暂停。 */
   private roomPaused = false;
   private tapBlocked = false;
   private viewer?: TrackViewer;
@@ -215,6 +215,8 @@ export class App {
       return;
     }
     if (room.race !== this.onlineRace) return;
+    // 软件渲染时物理定时器独立于 RAF。收到暂停广播就停步，不能再等下一帧。
+    if (room.phase === 'racing') this.syncOnlinePause();
     if (id === 'loading' && (session.status === 'closed' || me?.status === 'dnf')) {
       // 加载超时或重连耗尽时不能再用迟到的首帧触发发车。
       void menu.show('room');
@@ -390,17 +392,8 @@ export class App {
   /** explicit：玩家自己按了暂停（按钮、Esc、手柄），不是切后台或竖屏。 */
   private pauseRace = (explicit = false) => {
     if (this.tapBlocked || this.menu?.id !== 'racing' || !this.drive?.race || this.drive.frozen) return;
-    if (this.drive.online) {
-      // 联机：房主按暂停 = 所有人一起暂停（服务器确认后车才定住）。
-      // 其他人（以及房主切后台）只打开菜单，比赛照常计时，车原地刹住。
-      const { session } = this.drive.online;
-      if (explicit && session.isHost && this.drive.race.phase === 'racing') session.pause();
-      this.drive.hold = true;
-      void this.menu.show('paused');
-      return;
-    }
-    this.drive.setPaused(true);
-    this.audio.setPaused(true);
+    this.drive.pauseForMenu(explicit);
+    if (!this.drive.online) this.audio.setPaused(true);
     void this.menu.show('paused');
   };
 
@@ -413,8 +406,10 @@ export class App {
     if (!drive || !menu) return;
     if (frozen) {
       drive.hold = false;
-      drive.setPaused(true);
-      if (menu.id === 'racing') void menu.show('paused');
+      if (!drive.frozen) {
+        drive.setPaused(true);
+        if (menu.id === 'racing') void menu.show('paused');
+      }
     } else if (menu.id === 'paused' || menu.id === 'racing') {
       drive.setPaused(false);
       if (menu.id === 'paused') void menu.show('racing');

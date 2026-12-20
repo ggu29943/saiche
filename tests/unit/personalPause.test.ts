@@ -27,8 +27,9 @@ function setup(online: boolean, collisions = true) {
   const level = { scene: new Scene(), track, vehicle, world: new PhysicsWorld(vehicle),
     cameraRig: new CameraRig(camera, track, () => -100), carView: new CarView(vehicle.cfg),
     environment: { update() {} } } as unknown as RaceScene;
-  const enabled = vi.fn();
-  const input = { setEnabled: enabled, poll() {}, consumeEvents: () => [],
+  const enabled = vi.fn(), pause = vi.fn();
+  const events: ReturnType<InputManager['consumeEvents']> = [];
+  const input = { setEnabled: enabled, poll() {}, consumeEvents: () => events.splice(0),
     intent: () => ({ device: 'touch', throttle: 0, steer: 0, brake: 0, handbrake: 0 }) } as unknown as InputManager;
   const drive = new DriveScene({ camera, draw() {}, setLaunchRush() {} } as unknown as RaceRenderer, level, input);
   let time = 0;
@@ -36,14 +37,52 @@ function setup(online: boolean, collisions = true) {
   const sent: CarState[] = [];
   if (online) {
     const me = { id: 'host', status: 'racing', paint: 0 };
-    const session = { isHost: true, you: me.id, me, frozen: () => false,
+    const session = { isHost: true, status: 'open', pause, you: me.id, me, frozen: () => false,
       room: { race: 1, goAt: 0, phase: 'racing', track: 'valley', collisions, players: [me] },
       raceNow: () => time, serverNow: () => time, sendState: (s: CarState) => sent.push(s) };
     drive.online = new OnlineRace(session as unknown as OnlineSession, 0, 1, new Map());
   }
   drive.startGrid(() => {});
-  return { drive, vehicle, enabled, sent, at: (ms: number) => { time = ms; } };
+  return { drive, vehicle, enabled, sent, pause, events, at: (ms: number) => { time = ms; } };
 }
+
+test.each([true, false])('host pause preserves the entire input step even before the server replies (collisions %s)', collisions => {
+  const { drive, vehicle, pause, events, at } = setup(true, collisions);
+  drive.onPause = () => drive.pauseForMenu(true);
+  drive.race!.go();
+  drive.override = { steer: 0, throttle: 1, brake: 0, handbrake: 0 };
+  for (let i = 1; i <= 40; i++) { at(50 * i); drive.draw(.05); }
+  expect(vehicle.speedKmh()).toBeGreaterThan(30);
+  const pos = [...vehicle.pos], velocity = [...vehicle.vel], time = drive.race!.timer.lapTime;
+  events.push('pause');
+  // 直到下一次画面刷新才收到广播。包括消费暂停按键的当步，物理都不得再前进。
+  for (const t of [2016, 2064, 2144, 2224, 2320]) {
+    at(t);
+    expect(drive.draw(.08)).toBe(0);
+    expect(vehicle.pos).toEqual(pos);
+    expect(vehicle.vel).toEqual(velocity);
+    expect(drive.race!.timer.lapTime).toBe(time);
+  }
+  expect(pause).toHaveBeenCalledTimes(1);
+  expect(drive.hold).toBe(false);
+  drive.setPaused(false);
+  expect(drive.draw(.02)).toBeGreaterThan(0);
+  expect(vehicle.speedKmh()).toBeGreaterThan(30);
+});
+
+test.each(['guest', 'background'] as const)('%s menu keeps the race running and brakes locally', reason => {
+  const { drive, vehicle, pause } = setup(true);
+  if (reason === 'guest') Object.assign(drive.online!.session, { isHost: false });
+  drive.race!.go();
+  drive.override = { steer: 0, throttle: 1, brake: 0, handbrake: 0 };
+  for (let i = 0; i < 40; i++) drive.draw(.05);
+  const speed = vehicle.speedKmh(), time = drive.race!.timer.lapTime;
+  drive.pauseForMenu(reason === 'guest');
+  for (let i = 0; i < 8; i++) drive.draw(.05);
+  expect(pause).not.toHaveBeenCalled();
+  expect(vehicle.speedKmh()).toBeLessThan(speed);
+  expect(drive.race!.timer.lapTime).toBeGreaterThan(time);
+});
 
 test.each([true, false])('personal pause locks a moving host in place without pausing the room (collisions %s)', collisions => {
   const { drive, vehicle, enabled, sent, at } = setup(true, collisions);

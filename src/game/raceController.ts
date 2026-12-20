@@ -1,12 +1,12 @@
-import { COUNTDOWN_S, PHYSICS_DT, STORAGE_PREFIX, WRONG_WAY_S } from '@/config/constants';
+import { COUNTDOWN_S, PHYSICS_DT, WRONG_WAY_S } from '@/config/constants';
 import { qRot } from '@/math/quat';
 import { dot, length } from '@/math/vec3';
 import type { Vehicle } from '@/physics/vehicle';
 import type { Projection, Track } from '@/track/track';
-import { decodeGhost, encodeGhost, GhostRecorder, GhostTrack } from './ghost';
+import { matchingGhost, encodeGhost, GhostRecorder, GhostTrack } from './ghost';
 import { LapTimer } from './lapTimer';
 import { get } from './settings';
-import { bestRecordKey, getJSON, getString, setJSON, setString, type BestRecord } from './storage';
+import { bestRecordKey, ownGhostKey, getJSON, getString, setJSON, setString, type BestRecord } from './storage';
 
 export const startGridInput = { steer: 0, throttle: 0, brake: 0, handbrake: 1, shift: 0 } as const;
 type Notice = { type: 'reset' | 'best'; until: number; timeMs?: number };
@@ -35,15 +35,12 @@ export class RaceController {
     private readonly opponent?: Float32Array, readonly online?: OnlineRules) {
     this.timer = new LapTimer(track);
     this.bestKey = bestRecordKey(track.data.id, vehicle.cfg.id);
-    this.ghostKey = STORAGE_PREFIX+'ghost.v1.'+track.data.id+'.'+vehicle.cfg.id;
+    this.ghostKey = ownGhostKey(track.data.id, vehicle.cfg.id);
     const saved = getJSON<BestRecord>(this.bestKey);
     this.best = saved && Number.isFinite(saved.lapMs) && saved.lapMs > 0 && Array.isArray(saved.sectorsMs)
       && saved.sectorsMs.length === 3 && saved.sectorsMs.every(Number.isFinite) ? saved : null;
-    const encoded = getString(this.ghostKey);
-    const frames = encoded && this.best ? decodeGhost(encoded) : null;
-    // A failed storage write can leave a ghost from an older lap next to the new record.
-    if (frames && this.best && Math.abs(frames[frames.length-9]*1000-this.best.lapMs) <= 35) this.ghost = new GhostTrack(frames);
-    if (opponent) this.ghost = new GhostTrack(opponent);
+    const frames = opponent ?? (this.best && matchingGhost(getString(this.ghostKey), this.best.lapMs));
+    if (frames) this.ghost = new GhostTrack(frames);
   }
 
   get lights() {

@@ -10,32 +10,16 @@
 // 帧数据（压缩前）：varint 帧数，随后每帧 9 个整数，都以「二阶差分 + zigzag + varint」写入：
 //   时间（ms）、圈内距离（cm）、位置 xyz（cm）、四元数 wxyz（×10000，解码后重新归一化）。
 // 录像是 30 Hz，分享时隔帧保留（15 Hz），首帧和末帧始终保留，末帧时间就是圈速。
-import type { CarConfig } from '@/physics/types';
-import type { TrackData } from '@/track/types';
+import { cleanName } from '@/net/protocol';
+import { MAX_SHARE_BYTES, packGhost, readGhostHeader, type SharedGhostMeta } from '@/net/ghostFormat';
 
-const MAGIC = [0x41, 0x50, 0x58, 0x47]; // APXG
-const FORMAT = 1;
+export { cleanName, MAX_NAME as MAX_NAME_LENGTH } from '@/net/protocol';
+export { MAX_SHARE_BYTES, type SharedGhostMeta } from '@/net/ghostFormat';
+export { toBase64, fromBase64 } from './base64';
+
 const STRIDE = 9;
 const SCALE = [1000, 100, 100, 100, 100, 10000, 10000, 10000, 10000] as const;
-export const MAX_NAME_LENGTH = 12;
-// 服务器同样按这个上限拒收；一圈 90 秒约 10 KB，留足余量。
-export const MAX_SHARE_BYTES = 24 * 1024;
-const TRACKS = new Set<string>(['valley', 'coast']);
-const CARS = new Set<string>(['hatch', 'coupe', 'rally']);
-
-export interface SharedGhostMeta {
-  track: TrackData['id'];
-  car: CarConfig['id'];
-  lapMs: number;
-  name: string;
-  game: string;
-}
 export interface SharedGhost extends SharedGhostMeta { frames: Float32Array }
-
-export function cleanName(name: string) {
-  // 去掉控制字符和首尾空白，按字符（不是 UTF-16 单元）截断，表情不会被切半。
-  return [...name.replace(/[\u0000-\u001f\u007f]/g, '').trim()].slice(0, MAX_NAME_LENGTH).join('');
-}
 
 function shareFrames(frames: Float32Array) {
   const count = frames.length / STRIDE;
@@ -97,35 +81,27 @@ export async function encodeSharedGhost(ghost: SharedGhost): Promise<Uint8Array>
   const meta: SharedGhostMeta = {
     track: ghost.track, car: ghost.car, lapMs: Math.round(ghost.lapMs), name: cleanName(ghost.name), game: ghost.game,
   };
-  const header = new TextEncoder().encode(JSON.stringify(meta));
-  const out = new Uint8Array(4 + 1 + 2 + header.length + body.length);
-  out.set(MAGIC, 0);
-  out[4] = FORMAT;
-  new DataView(out.buffer).setUint16(5, header.length, true);
-  out.set(header, 7);
-  out.set(body, 7 + header.length);
-  return out;
+  return packGhost(meta, body);
+}
+
+function readShare(bytes: Uint8Array) {
+  const header = readGhostHeader(bytes);
+  if (!header || typeof header.game !== 'string') return null;
+  const { track, car, lapMs, name, game, offset } = header;
+  return { meta: { track, car, lapMs, name: cleanName(name), game: game.slice(0, 16) }, offset };
 }
 
 export function readSharedMeta(bytes: Uint8Array): SharedGhostMeta | null {
-  try {
-    if (bytes.length < 7 || MAGIC.some((b, i) => bytes[i] !== b) || bytes[4] !== FORMAT) return null;
-    const length = new DataView(bytes.buffer, bytes.byteOffset).getUint16(5, true);
-    if (7 + length > bytes.length) return null;
-    const meta = JSON.parse(new TextDecoder().decode(bytes.subarray(7, 7 + length))) as Partial<SharedGhostMeta>;
-    if (!TRACKS.has(String(meta.track)) || !CARS.has(String(meta.car))) return null;
-    if (typeof meta.lapMs !== 'number' || !Number.isFinite(meta.lapMs) || meta.lapMs <= 0) return null;
-    if (typeof meta.name !== 'string' || typeof meta.game !== 'string') return null;
-    return { track: meta.track!, car: meta.car!, lapMs: meta.lapMs, name: cleanName(meta.name), game: meta.game.slice(0, 16) };
-  } catch { return null; }
+  return readShare(bytes)?.meta ?? null;
 }
 
 export async function decodeSharedGhost(bytes: Uint8Array): Promise<SharedGhost | null> {
-  const meta = readSharedMeta(bytes);
-  if (!meta || bytes.length > MAX_SHARE_BYTES) return null;
+  if (bytes.length > MAX_SHARE_BYTES) return null;
+  const share = readShare(bytes);
+  if (!share) return null;
+  const { meta, offset } = share;
   try {
-    const length = new DataView(bytes.buffer, bytes.byteOffset).getUint16(5, true);
-    const reader = new Reader(await pipe(bytes.subarray(7 + length), new DecompressionStream('deflate-raw')));
+    const reader = new Reader(await pipe(bytes.subarray(offset), new DecompressionStream('deflate-raw')));
     const count = reader.varint();
     if (count < 2 || count > 20000) return null;
     const frames = new Float32Array(count * STRIDE);
@@ -146,15 +122,4 @@ export async function decodeSharedGhost(bytes: Uint8Array): Promise<SharedGhost 
     if (!reader.done || !frames.every(Number.isFinite)) return null;
     return { ...meta, frames };
   } catch { return null; }
-}
-
-export function toBase64(bytes: Uint8Array) {
-  let text = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(text);
-}
-
-export function fromBase64(text: string): Uint8Array | null {
-  try { return Uint8Array.from(atob(text), c => c.charCodeAt(0)); }
-  catch { return null; }
 }

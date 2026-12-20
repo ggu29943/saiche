@@ -15,9 +15,10 @@ async function screen(page: Page, id: string, timeout = 60000) {
   await page.waitForFunction(name => window.__apex?.state().screen === name, id, { timeout, polling: 100 });
 }
 
-async function openLobby(browser: Browser, name: string, serverDelayMs = 0) {
+async function openLobby(browser: Browser, name: string, serverDelayMs = 0, init?: () => void) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const page = await context.newPage();
+  if (init) await page.addInitScript(init);
   // 测试要能替玩家发「冲线」：跑完一整圈太久，直接截下自己的连接往服务器补一条消息。
   const sockets: { send(message: string): void }[] = [];
   await page.routeWebSocket(/\/rooms\/[A-Z0-9]+\/ws/, ws => {
@@ -223,6 +224,76 @@ test('collision room: solid opponents and a steering impact displaces the other 
     console.log('Car impulses (N·s), guest displacement (m)', afterA.peakCarImpact, afterB.peakCarImpact, displacement);
     expect(displacement).toBeGreaterThan(.05);
     expect(carContact(afterA, afterB)).toBeNull();
+  } finally {
+    await host.context.close();
+    await guest.context.close();
+  }
+});
+
+// 只替代 Android 插件，放行与拦截仍通过正式的 Capacitor 监听器。
+function mockTapCompliance() {
+  Object.assign(window, {
+    androidBridge: {},
+    Capacitor: {
+      PluginHeaders: [
+        { name: 'TapCompliance', methods: [{ name: 'addListener' }, { name: 'start', rtype: 'promise' }] },
+        { name: 'App', methods: [{ name: 'addListener' }] },
+      ],
+      nativeCallback(plugin: string, _method: string, _options: unknown, callback: (event: unknown) => void) {
+        if (plugin === 'TapCompliance') window.addEventListener('test-compliance', event =>
+          callback({ kind: 'compliance', code: (event as CustomEvent<number>).detail }));
+        return 'listener';
+      },
+      async nativePromise(_plugin: string, method: string) {
+        if (method === 'start') window.dispatchEvent(new CustomEvent('test-compliance', { detail: 500 }));
+      },
+    },
+  });
+}
+
+test('a TapTap time limit stops only the host and the other player can drive through', async ({ browser }) => {
+  test.skip(!(await reachable()), 'local room server is not running');
+  test.setTimeout(300000);
+  const host = await openLobby(browser, '房主', 0, mockTapCompliance);
+  const guest = await openLobby(browser, '客人');
+  const signal = (code: number) => host.page.evaluate(detail => {
+    window.dispatchEvent(new CustomEvent('test-compliance', { detail }));
+    return window.__apex.state();
+  }, code);
+  try {
+    await host.page.getByRole('button', { name: '创建房间' }).click();
+    await screen(host.page, 'room');
+    await host.page.getByRole('group', { name: '碰撞' }).getByRole('button', { name: '开', exact: true }).click();
+    const title = await host.page.getByRole('heading', { name: /^房间 / }).innerText();
+    await guest.page.getByRole('textbox', { name: '加入' }).fill(title.replace('房间 ', '').trim());
+    await guest.page.getByRole('button', { name: '加入', exact: true }).click();
+    await screen(guest.page, 'room');
+    await expect(guest.page.getByRole('group', { name: '碰撞' }).getByRole('button', { name: '开', exact: true }))
+      .toHaveAttribute('aria-pressed', 'true');
+    await guest.page.getByRole('button', { name: '准备', exact: true }).click();
+    await host.page.getByRole('button', { name: '开始比赛' }).click();
+    await Promise.all([host, guest].map(({ page }) => screen(page, 'racing', 150000)));
+    await signal(1095); // 健康提醒不拦截。
+    await host.page.evaluate(() => window.__apex.setInputOverride({ throttle: 1, steer: 0, brake: 0, handbrake: 0 }));
+    await host.page.waitForFunction(() => window.__apex.state().speedKmh > 16, null, { polling: 20 });
+    const stopped = await signal(1050);
+    expect(stopped.speedKmh).toBe(0);
+    await expect(host.page.locator('.tap-gate')).toBeVisible();
+    // 等过普通复位保护的三秒，再向房主打满方向，验证两个车身实际重叠而没有冲量。
+    await guest.page.waitForTimeout(3500);
+    await guest.page.evaluate(() => window.__apex.setInputOverride({ throttle: 1, steer: 1, brake: 0, handbrake: 0 }));
+    await expect.poll(async () => carContact(stopped, await guest.page.evaluate(() => window.__apex.state())),
+      { intervals: [40], timeout: 10000 }).not.toBeNull();
+    const moving = await guest.page.evaluate(() => window.__apex.state());
+    expect(moving.screen).toBe('racing');
+    expect(moving.speedKmh).toBeGreaterThan(0);
+    expect(moving.peakCarImpact).toBe(0);
+    expect(await host.page.evaluate(() => window.__apex.state())).toMatchObject({
+      speedKmh: 0, pos: stopped.pos, lapTimeMs: stopped.lapTimeMs, peakCarImpact: 0,
+    });
+    await signal(500);
+    await expect(host.page.locator('.tap-gate')).toBeHidden();
+    await host.page.waitForFunction(t => window.__apex.state().lapTimeMs > t, stopped.lapTimeMs);
   } finally {
     await host.context.close();
     await guest.context.close();

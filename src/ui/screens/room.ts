@@ -69,18 +69,18 @@ export class RoomScreen implements Screen {
     ]));
 
     // 赛道、圈数和碰撞：房主可改，其他人只看。
-    const hostOnly = !session.isHost || room.phase !== 'lobby';
+    const locked = !session.isHost || room.phase !== 'lobby' || session.status !== 'open';
     const trackLabels = Object.fromEntries(TRACK_IDS.map(id => [id, TRACKS[id].name])) as Record<TrackId, string>;
     const lapLabels = Object.fromEntries(LAP_CHOICES.map(n => [String(n), copy.lapsValue(n)])) as Record<string, string>;
-    const track = segments(copy.track, trackLabels, () => session.room.track, value => session.configure(value, session.room.laps));
-    const laps = segments(copy.laps, lapLabels, () => String(session.room.laps), value => session.configure(session.room.track, Number(value) as LapCount));
-    const collisions = segments(copy.collisions, { off: copy.off, on: copy.on }, () => session.room.collisions ? 'on' : 'off',
-      value => session.configure(session.room.track, session.room.laps, value === 'on'));
+    const track = segments(copy.track, trackLabels, () => session.config.track, value => session.configure({ track: value }));
+    const laps = segments(copy.laps, lapLabels, () => String(session.config.laps), value => session.configure({ laps: Number(value) as LapCount }));
+    const collisions = segments(copy.collisions, { off: copy.off, on: copy.on }, () => session.config.collisions ? 'on' : 'off',
+      value => session.configure({ collisions: value === 'on' }));
     for (const [group, key] of [[track, 'track'], [laps, 'laps'], [collisions, 'collisions']] as const) {
       group.refresh();
-      group.element.classList.toggle('is-locked', hostOnly);
-      group.element.toggleAttribute('inert', hostOnly);
-      if (!hostOnly) { add(group.element, key); this.adjustments.set(group.element, group.adjust); }
+      group.element.classList.toggle('is-locked', locked);
+      group.element.toggleAttribute('inert', locked);
+      if (!locked) { add(group.element, key); this.adjustments.set(group.element, group.adjust); }
     }
 
     const inRace = room.phase !== 'lobby';
@@ -89,7 +89,7 @@ export class RoomScreen implements Screen {
       actions.push(add(button(copy.pickCar, this.pickCar, 'ghost-action room-pick'), 'pick'));
       if (session.isHost) {
         const start = add(button(copy.start, () => session.start(), 'ghost-action room-start'), 'start');
-        (start as HTMLButtonElement).disabled = !session.canStart;
+        start.disabled = !session.canStart;
         actions.push(start);
       } else if (me) {
         actions.push(add(button(me.ready ? copy.unready : copy.readyUp, () => session.ready(!me.ready), 'ghost-action room-ready'), 'ready'));

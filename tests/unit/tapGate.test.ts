@@ -1,5 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { COMPLIANCE, gateState } from '@/platform/tapGate';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { COMPLIANCE, gateState, startTapGate, tapGateOpen, type TapEvent } from '@/platform/tapGate';
+
+const plugin = vi.hoisted(() => ({
+  addListener: vi.fn<(name: string, receive: (event: TapEvent) => void) => void>(), start: vi.fn(),
+}));
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { isNativePlatform: () => true, isPluginAvailable: () => true },
+  registerPlugin: () => plugin,
+}));
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('TapTap gate', () => {
   it('opens only on compliance success', () => {
@@ -31,5 +41,33 @@ describe('TapTap gate', () => {
 
   it('ignores the health reminder popup', () => {
     expect(gateState({ kind: 'compliance', code: COMPLIANCE.alertTip })).toBeNull();
+  });
+
+  it.each([1030, 1050, 1100])('notifies before covering an active game on %i and waits for reauthorization', async code => {
+    vi.stubGlobal('window', { setTimeout: vi.fn(), clearTimeout: vi.fn() });
+    vi.stubGlobal('document', {
+      createElement: () => ({ append() {}, setAttribute() {}, addEventListener() {}, classList: { toggle() {} } }),
+      body: { append() {} },
+    });
+    const changes: boolean[] = [];
+    await startTapGate(blocked => {
+      if (blocked) expect(tapGateOpen()).toBe(false);
+      changes.push(blocked);
+    });
+    const receive = plugin.addListener.mock.lastCall![1];
+    const emit = (value: number) => receive({ kind: 'compliance', code: value });
+    emit(code); // 首次登录被拒，游戏尚未放行。
+    emit(COMPLIANCE.ok);
+    emit(COMPLIANCE.alertTip);
+    expect(changes).toEqual([]);
+    emit(code);
+    expect(tapGateOpen()).toBe(true);
+    emit(code);
+    emit(COMPLIANCE.switchAccount);
+    receive({ kind: 'login-cancel' });
+    expect(changes).toEqual([true]);
+    emit(COMPLIANCE.ok);
+    expect(changes).toEqual([true, false]);
+    expect(tapGateOpen()).toBe(false);
   });
 });

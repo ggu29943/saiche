@@ -56,6 +56,7 @@ export class App {
   private onlineLoaded = false;
   /** 上一帧是否处于房主暂停（用来只在进出暂停时切换一次）。 */
   private roomPaused = false;
+  private tapBlocked = false;
   private viewer?: TrackViewer;
   private display?: RaceRenderer;
   private generation = 0;
@@ -214,12 +215,19 @@ export class App {
       return;
     }
     if (room.race !== this.onlineRace) return;
-    if ((room.phase === 'countdown' || room.phase === 'racing') && id === 'loading' && this.onlineLoaded && this.drive?.online) {
+    if (id === 'loading' && (session.status === 'closed' || me?.status === 'dnf')) {
+      // 加载超时或重连耗尽时不能再用迟到的首帧触发发车。
+      void menu.show('room');
+      return;
+    }
+    if (me?.status === 'racing' && (room.phase === 'countdown' || room.phase === 'racing') &&
+        id === 'loading' && this.onlineLoaded && this.drive?.online) {
       void menu.show('countdown');
       return;
     }
     const inRace = id === 'loading' || id === 'countdown' || id === 'racing' || id === 'paused' || id === 'settings';
     if (room.phase === 'lobby' && room.results?.race === this.onlineRace && inRace && (id !== 'settings' || this.drive?.online)) {
+      if (id === 'loading') ++this.generation;
       if (this.drive?.online) {
         this.drive.hold = false;
         this.drive.setPaused(true);
@@ -228,24 +236,34 @@ export class App {
     }
   };
 
+  /** 防沉迷只暂停本机。房主也不走按键暂停的房间广播。 */
+  setTapBlocked(blocked: boolean) {
+    this.tapBlocked = blocked;
+    this.previous = performance.now();
+    this.previousRender = undefined;
+    this.syncPresentation();
+    this.syncAudioPause();
+  }
+
   private syncPresentation = () => {
     const available = this.input.touchAvailable;
     const portrait = available && innerHeight > innerWidth;
     const blocked = portrait || !this.graphicsStatus.hidden || document.visibilityState === 'hidden';
     const driving = this.menu?.id === 'racing' || (!this.menu && this.drive && !this.demo);
     this.ui.toggleAttribute('data-touch', available);
-    this.menu?.setBlocked(blocked);
+    this.menu?.setBlocked(blocked || this.tapBlocked);
     this.rotate.setVisible(portrait);
     if (portrait) this.pauseRace();
     this.drive?.setSuspended(blocked);
-    this.touch.setVisible(available && Boolean(driving) && !blocked);
+    this.drive?.setPersonalPaused(this.tapBlocked);
+    this.touch.setVisible(available && Boolean(driving) && !blocked && !this.tapBlocked);
     return blocked;
   };
 
   private syncAudioPause() {
     const id = this.menu?.id, drive = this.drive;
     const racePaused = id === 'paused' || (id !== 'results' && drive?.race && drive.frozen);
-    this.audio.setPaused(Boolean(racePaused) || !this.rotate.element.hidden ||
+    this.audio.setPaused(this.tapBlocked || Boolean(racePaused) || !this.rotate.element.hidden ||
       !this.graphicsStatus.hidden || document.visibilityState === 'hidden');
   }
 
@@ -371,7 +389,7 @@ export class App {
 
   /** explicit：玩家自己按了暂停（按钮、Esc、手柄），不是切后台或竖屏。 */
   private pauseRace = (explicit = false) => {
-    if (this.menu?.id !== 'racing' || !this.drive?.race || this.drive.frozen) return;
+    if (this.tapBlocked || this.menu?.id !== 'racing' || !this.drive?.race || this.drive.frozen) return;
     if (this.drive.online) {
       // 联机：房主按暂停 = 所有人一起暂停（服务器确认后车才定住）。
       // 其他人（以及房主切后台）只打开菜单，比赛照常计时，车原地刹住。
@@ -433,51 +451,53 @@ export class App {
       return;
     }
     // 离开结算页就释放比赛，避免旧画布的 data-ready 盖过山谷首帧前的预览。
-    if ((id === 'mainMenu' || id === 'room') && this.drive?.race) this.unloadTrack();
+    if ((id === 'mainMenu' || id === 'room') && (this.drive?.race || this.drive?.online)) this.unloadTrack();
     this.syncAudioPause();
-    if (id === 'loading') {
-      this.clearPreloads();
-      this.requestedBackdrop=undefined;
-      const { trackId, carId } = this.selection;
-      this.audio.prepareRace(carId);
-      const progress: LoadProgress = (value, step) => this.menu?.loading.update(value, step);
-      const generation=this.generation+1;
-      this.raceLoading=this.openTrack(trackId, { cfg: CARS[carId], paintIndex: settings.get().paint[carId] },progress).then(async () => {
-        // Warm up at the grid through DriveScene.draw with the race composer, shadows and post effects.
-        // Keep the shaders stage open until that first frame's GPU fence has completed.
-        while (generation===this.generation && this.drive && !this.demo && !this.display?.renderer.domElement.dataset.ready) {
-          await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
-        }
-        if (generation===this.generation && this.menu?.id === 'loading' && this.drive && !this.demo) {
-          progress(1, 'shaders');
-          if (this.drive.online) {
-            // 联机：告诉服务器加载完了，等所有人都好了再一起倒计时。
-            this.drive.online.session.loaded();
-            this.onlineLoaded = true;
-            this.menu.loading.waiting(S.online.loadingOthers);
-            return this.onlineUpdate();
-          }
-          return this.menu.show('countdown');
-        }
-      });
-      return;
+    if (id === 'loading') this.raceLoading = this.loadGrid();
+    else if (id === 'carSelect' || id === 'trackSelect') this.showSelection(id);
+    else this.showBackdrop(id);
+  };
+
+  /** 本地和联机共用发车前的首帧预热。联机只有收到服务器发车时间后才进入倒计时。 */
+  private async loadGrid() {
+    this.clearPreloads();
+    this.requestedBackdrop = undefined;
+    const { trackId, carId } = this.selection;
+    this.audio.prepareRace(carId);
+    const progress: LoadProgress = (value, step) => this.menu?.loading.update(value, step);
+    const loading = this.openTrack(trackId, { cfg: CARS[carId], paintIndex: settings.get().paint[carId] }, progress);
+    const generation = this.generation;
+    await loading;
+    // 保持在 shaders 阶段，直到用正式的发车相机、阴影和后期通道绘制完首帧。
+    while (generation === this.generation && this.drive && !this.demo && !this.display?.renderer.domElement.dataset.ready) {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     }
-    if (id === 'carSelect' || id === 'trackSelect') {
-      this.requestedBackdrop = undefined;
-      this.trackRequest = undefined;
-      const generation = ++this.generation;
-      this.backgrounds.coast.cancel();
-      this.backgrounds.valley.cancel();
-      this.sceneQueue = this.sceneQueue.then(async () => {
-        if (generation !== this.generation) return;
-        if (id === 'carSelect') await this.enterShowroom(generation);
-        else {
-          this.parkShowroom();
-          this.unloadTrack();
-        }
-      }).catch(this.preloadError);
-      return;
-    }
+    if (generation !== this.generation || this.menu?.id !== 'loading' || !this.drive || this.demo) return;
+    progress(1, 'shaders');
+    if (!this.drive.online) return this.menu.show('countdown');
+    this.drive.online.session.loaded();
+    this.onlineLoaded = true;
+    this.menu.loading.waiting(S.online.loadingOthers);
+    this.onlineUpdate();
+  }
+
+  private showSelection(id: 'carSelect' | 'trackSelect') {
+    this.requestedBackdrop = undefined;
+    this.trackRequest = undefined;
+    const generation = ++this.generation;
+    this.backgrounds.coast.cancel();
+    this.backgrounds.valley.cancel();
+    this.sceneQueue = this.sceneQueue.then(async () => {
+      if (generation !== this.generation) return;
+      if (id === 'carSelect') await this.enterShowroom(generation);
+      else {
+        this.parkShowroom();
+        this.unloadTrack();
+      }
+    }).catch(this.preloadError);
+  }
+
+  private showBackdrop(id: MenuId) {
     const trackId = id === 'title' ? 'coast' : 'valley';
     menuIdle(() => {
       if (this.menu?.id !== id || !this.graphicsStatus.hidden) return;
@@ -526,7 +546,7 @@ export class App {
       this.preloadError(error);
       if (trackId === 'coast' && !isAbort(error)) this.startup.mark('backdrop');
     });
-  };
+  }
 
   private preloadValley() {
     this.preloadStartup('valley', () => this.parked.valley ? Promise.resolve() : this.backgrounds.valley.get());
@@ -705,19 +725,19 @@ export class App {
       const online = progress && this.online?.room.race === this.onlineRace && this.online.room.phase !== 'lobby' ? this.online : undefined;
       const opponent = progress && !online ? this.loadOpponent(trackId, selection.cfg.id, assets) : undefined;
       const remotes = online ? this.loadRemoteCars(online, trackId, selection.cfg.id, assets) : undefined;
-      const level = await buildRaceScene(trackId, selection.cfg.id, {
+      const scene = buildRaceScene(trackId, selection.cfg.id, {
         display, manager: assets, paint: selection.paintIndex, demo: selection.demo, beforeCompile: () => this.unloadTrack(),
       }, quality, progress);
+      // 所有异步资源准备完再一次性安装，避免切场时留下半初始化的 drive。
+      const [level, friend, views] = await Promise.all([scene, opponent, remotes]);
       if (this.generation !== generation) { display.setScene(); level.dispose(); return; }
       const latest = this.targetQuality();
       if (quality !== latest) level.setQuality(latest);
       if (display.quality !== latest) display.setQuality(latest);
       this.demo = Boolean(selection.demo);
       this.drive = new DriveScene(display, level, this.input, selection.demo);
-      const friend = await opponent;
       if (friend) this.drive.opponent = { frames: friend.frames, name: friend.name, view: friend.view ?? level.carView };
-      const views = await remotes;
-      if (online && views && this.generation === generation) {
+      if (online && views) {
         this.drive.online = new OnlineRace(online, online.me?.slot ?? 0, online.room.laps, views);
       }
       if (progress) {
@@ -743,6 +763,7 @@ export class App {
   }
 
   private async loadOpponent(trackId: TrackId, carId: CarConfig['id'], assets: AssetManager) {
+    if (!this.selection.opponent) return undefined;
     const ghost = friendsOn(trackId).find(item => item.code === this.selection.opponent);
     if (!ghost) return undefined;
     try {

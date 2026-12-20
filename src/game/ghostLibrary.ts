@@ -3,14 +3,15 @@ import { version } from '../../package.json';
 import { STORAGE_PREFIX } from '@/config/constants';
 import type { CarConfig } from '@/physics/types';
 import type { TrackData } from '@/track/types';
-import { decodeGhost } from './ghost';
+import { GHOST_CODE as CODE_PATTERN } from '@/net/protocol';
+import { matchingGhost } from './ghost';
 import { cleanName, decodeSharedGhost, encodeSharedGhost, fromBase64, readSharedMeta, toBase64, type SharedGhostMeta } from './ghostShare';
-import { bestRecordKey, getJSON, getString, setJSON, setString, type BestRecord } from './storage';
+import { bestRecordKey, ownGhostKey, getJSON, getString, setJSON, setString, type BestRecord } from './storage';
 
 import { onlineBase } from '@/net/endpoint';
 
 export const SHARE_PAGE = 'https://ggu29943.github.io/saiche/';
-export const CODE_PATTERN = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
+export { CODE_PATTERN };
 
 type TrackId = TrackData['id'];
 type CarId = CarConfig['id'];
@@ -20,7 +21,6 @@ export type GhostError = 'network' | 'not_found' | 'invalid' | 'rate_limited' | 
 
 const friendsKey = STORAGE_PREFIX + 'friendGhosts.v1';
 const nicknameKey = STORAGE_PREFIX + 'nickname.v1';
-const ownGhostKey = (track: TrackId, car: CarId) => STORAGE_PREFIX + 'ghost.v1.' + track + '.' + car;
 const shareKey = (track: TrackId, car: CarId) => STORAGE_PREFIX + 'shared.v1.' + track + '.' + car;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -86,25 +86,22 @@ export async function importGhost(text: string): Promise<FriendGhost | GhostErro
 
 export function ownRecord(track: TrackId, car: CarId) {
   const best = getJSON<BestRecord>(bestRecordKey(track, car));
-  const encoded = getString(ownGhostKey(track, car));
-  if (!best || !(best.lapMs > 0) || !encoded) return null;
-  const frames = decodeGhost(encoded);
-  // 与 RaceController 相同：末帧时间要和记录对得上，否则是写入失败留下的旧录像。
-  if (!frames || Math.abs(frames[frames.length - 9] * 1000 - best.lapMs) > 35) return null;
-  return { best, frames };
+  if (!best || !(best.lapMs > 0)) return null;
+  const frames = matchingGhost(getString(ownGhostKey(track, car)), best.lapMs);
+  return frames ? { best, frames } : null;
 }
 
-export function cachedShare(track: TrackId, car: CarId) {
-  const record = ownRecord(track, car), cache = getJSON<ShareCache>(shareKey(track, car));
+export function cachedShare(track: TrackId, car: CarId, record = ownRecord(track, car)) {
+  const cache = getJSON<ShareCache>(shareKey(track, car));
   if (!record || !cache || cache.lapMs !== record.best.lapMs || cache.name !== nickname()) return null;
   return Date.parse(cache.expiresAt) - Date.now() > DAY_MS ? cache : null;
 }
 
 export async function shareGhost(track: TrackId, car: CarId): Promise<ShareCache | GhostError> {
-  const cached = cachedShare(track, car);
-  if (cached) return cached;
   const record = ownRecord(track, car);
   if (!record) return 'no_ghost';
+  const cached = cachedShare(track, car, record);
+  if (cached) return cached;
   const name = nickname();
   const bytes = await encodeSharedGhost({ track, car, lapMs: record.best.lapMs, name, game: version, frames: record.frames });
   const response = await request('/ghosts', { method: 'POST', body: bytes, headers: { 'Content-Type': 'application/octet-stream' } });

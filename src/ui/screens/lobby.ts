@@ -1,6 +1,5 @@
 import { nickname } from '@/game/ghostLibrary';
 import { OnlineSession } from '@/game/onlineSession';
-import type { JoinError } from '@/net/onlineClient';
 import { ROOM_CODE } from '@/net/protocol';
 import { button, keyHint, panel, stripes } from '../components';
 import { FocusList, h, type MenuAction } from '../dom';
@@ -16,7 +15,7 @@ export class LobbyScreen implements Screen {
   private focus?: FocusList;
   private status?: HTMLElement;
   private code?: HTMLInputElement;
-  private busy = false;
+  private pending?: AbortController;
 
   constructor(private readonly enter: (session: OnlineSession) => void, private readonly back: () => void) {}
 
@@ -31,7 +30,7 @@ export class LobbyScreen implements Screen {
     });
     const create = button(copy.create, () => { void this.run('create'); }, 'ghost-action lobby-create');
     const join = button(copy.join, () => { void this.run('join'); }, 'ghost-action');
-    const back = button(S.settings.back, this.back, 'dialog-back');
+    const back = button(S.settings.back, this.cancelAndBack, 'dialog-back');
     const group = (title: string, children: Node[]) => h('section', { class: 'settings-group ghosts-group' }, [h('h2', {}, [title]), ...children]);
     this.root = h('main', { class: 'menu-stage menu-dialog settings-screen lobby-screen', 'aria-labelledby': 'lobby-title' }, [
       panel('dialog-panel settings-panel ghosts-panel', [
@@ -57,26 +56,34 @@ export class LobbyScreen implements Screen {
   }
 
   private async run(kind: 'create' | 'join') {
-    if (this.busy || !this.code) return;
+    if (this.pending || !this.code) return;
     const code = this.code.value.toUpperCase().replace(/[\s-]/g, '');
     if (kind === 'join' && !ROOM_CODE.test(code)) { this.say(copy.errors.not_found, true); return; }
-    this.busy = true;
+    this.pending = new AbortController();
+    const { signal } = this.pending;
     this.say(kind === 'create' ? copy.creating : copy.joining);
-    const result: OnlineSession | JoinError = kind === 'create' ? await OnlineSession.create() : await OnlineSession.join(code);
-    this.busy = false;
-    if (!this.root) { if (typeof result !== 'string') result.leave(); return; }
+    const result = kind === 'create' ? await OnlineSession.create(signal) : await OnlineSession.join(code, signal);
+    if (signal.aborted) { if (typeof result !== 'string') result.leave(); return; }
+    this.pending = undefined;
     if (typeof result === 'string') { this.say(copy.errors[result], true); return; }
     this.enter(result);
   }
 
+  private cancelAndBack = () => {
+    this.pending?.abort();
+    this.back();
+  };
+
   onAction(action: MenuAction) {
-    if (action === 'back') { this.back(); return; }
+    if (action === 'back') { this.cancelAndBack(); return; }
     if (!this.focus) return;
     if (action === 'up' || action === 'down') this.focus.move(action === 'up' ? -1 : 1);
     if (action === 'confirm' && !(this.focus.current instanceof HTMLInputElement)) this.focus.confirm();
   }
 
   unmount() {
+    this.pending?.abort();
+    this.pending = undefined;
     this.focus?.dispose();
     this.focus = undefined;
     this.root?.remove();

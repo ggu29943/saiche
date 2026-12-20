@@ -75,7 +75,7 @@ export const tapLogout = () => logoutHook?.() ?? Promise.resolve();
 export const tapGateOpen = () => !!overlay && !overlay.hidden;
 
 /** TapTap 版启动时调用一次：盖一层全屏遮罩，登录并通过防沉迷后才揭开；游戏中被防沉迷拦下时重新盖上。 */
-export async function startTapGate() {
+export async function startTapGate(onBlocked: (blocked: boolean) => void) {
   if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable('TapCompliance')) return;
   const plugin = registerPlugin<TapCompliancePlugin>('TapCompliance');
 
@@ -134,9 +134,23 @@ export async function startTapGate() {
     void import('@capacitor/app').then(({ App }) => App.exitApp());
   });
 
+  let interrupted = false;
   await plugin.addListener('tap', event => {
     const state = gateState(event);
-    if (state) show(state);
+    if (!state) return;
+    // 只通知已放行后的防沉迷拦截。切换账号期间保持锁定，直到 SDK 再次放行。
+    try {
+      if (overlay?.hidden && event.kind === 'compliance' &&
+          (event.code === COMPLIANCE.period || event.code === COMPLIANCE.duration || event.code === COMPLIANCE.ageLimit)) {
+        interrupted = true;
+        onBlocked(true);
+      } else if (interrupted && state.kind === 'open') {
+        interrupted = false;
+        onBlocked(false);
+      }
+    } finally {
+      show(state);
+    }
   });
   run('login');
 }

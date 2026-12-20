@@ -25,5 +25,6 @@ export class AutoQuality {
     const avg = this.elapsed / 180;
     if (avg > 24 && current !== 'low') return current === 'high' ? 'medium' : 'low';
     if (avg < 11 && current === 'medium' && !this.coarse) return 'high';
+    return undefined;
   }
 }

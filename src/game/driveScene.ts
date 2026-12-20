@@ -38,6 +38,7 @@ export class DriveScene {
   lapInvalid = false;
   frozen = false;
   private suspended = false;
+  private personalPaused = false;
   onPause?: () => void;
   race?: RaceController;
   ghostView?: GhostView;
@@ -125,8 +126,33 @@ export class DriveScene {
     this.clearInput();
   }
 
+  /** 和房主暂停、切后台独立。原地停车，不复位、不更改赛道进度。 */
+  setPersonalPaused(paused: boolean) {
+    if (this.demo || paused === this.personalPaused) return;
+    this.personalPaused = paused;
+    this.override = null;
+    this.brake = this.throttleInput = 0;
+    if (paused) {
+      const car = this.vehicle;
+      car.vel = [0, 0, 0];
+      car.angvel = [0, 0, 0];
+      car.rpm = car.cfg.engine.idleRpm;
+      car.revTimer = 0;
+      for (const wheel of car.wheels) {
+        wheel.omega = wheel.vx = wheel.vy = wheel.kappa = wheel.beta = 0;
+      }
+      this.world.prev = { pos: [...car.pos], q: [...car.q] };
+      this.world.accumulator = this.world.lastImpact = 0;
+    }
+    this.clearInput();
+    if (this.online && this.race) {
+      if (paused) this.online.sendStopped(this.vehicle, this.race, true);
+      else this.online.recover();
+    }
+  }
+
   private clearInput() {
-    this.input?.setEnabled(!this.frozen && !this.suspended);
+    this.input?.setEnabled(!this.frozen && !this.suspended && !this.personalPaused);
     this.smoothing = new InputSmoothing();
     this.shifts.length = 0;
     this.pendingSteps = 0;
@@ -225,7 +251,7 @@ export class DriveScene {
   }
 
   private advance(dt: number) {
-    if (this.frozen || this.suspended) return 0;
+    if (this.frozen || this.suspended || this.personalPaused) return 0;
     if (this.input) {
       this.input.poll();
       for (const event of this.input.consumeEvents()) {
@@ -250,6 +276,10 @@ export class DriveScene {
   }
 
   draw(dt: number) {
+    if (this.personalPaused && this.race) {
+      this.online?.sendStopped(this.vehicle, this.race);
+      return 0;
+    }
     const steps = this.physicsTimer === undefined ? this.advance(dt) : this.pendingSteps + this.advanceToNow();
     this.pendingSteps = 0;
     // 插值位姿在整步之间也会前进。达到补步上限时，物理丢弃的时间不能再让镜头追赶。

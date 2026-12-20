@@ -190,3 +190,31 @@ test('non-collision races use painted cars and fade the displayed pose without a
   expect(online.markers()[0].tagOpacity).toBe(1);
   online.dispose();
 });
+
+test('HUD position follows lap progress, server finishes, retirements and snapshot replacements', () => {
+  const vehicle = new Vehicle(CARS.hatch), own = new CarView(CARS.hatch);
+  const race = new RaceController(new Track(TRACKS.valley), vehicle, () => {});
+  race.go();
+  const me = { id: 'me', status: 'racing', place: null, paint: 1 };
+  const guests = [1, 2, 3].map(slot => ({
+    id: 'other' + slot, slot, name: 'Player', status: 'racing', car: 'hatch', paint: 0, place: null as number | null,
+  }));
+  const room = { race: 1, phase: 'racing', track: 'valley', collisions: false, players: [me, ...guests] };
+  const remote = new Map(guests.map(({ id, slot }) => [id, [state(900, slot * 10)]]));
+  const session = { room, you: me.id, me, remote, raceNow: () => 1100, frozen: () => false, sendState: () => {} };
+  const online = new OnlineRace(session as unknown as OnlineSession, 0, 3, new Map());
+  online.attach(new Scene(), own);
+  const camera = new PerspectiveCamera();
+  const draw = () => {
+    online.update(vehicle, race, { car: own.carRoot, camera, mode: 'chase', dt: .2 });
+    return online.standing(race);
+  };
+  race.timer.step(1, race.track.data.startS + 15);
+  expect(draw()).toEqual({ place: 3, total: 4 });
+  room.players = [me, { ...guests[0], status: 'finished', place: 1 }, guests[1], { ...guests[2], status: 'dnf' }];
+  race.timer.step(1, race.track.data.startS + 25);
+  expect(draw()).toEqual({ place: 2, total: 4 });
+  expect(online.markers().map(marker => marker.id)).toEqual(['other1', 'other2']);
+  online.dispose();
+  expect(online.markers()).toHaveLength(0);
+});

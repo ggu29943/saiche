@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
-import { APK_NAME, RELEASE_API, checkForUpdate, compareVersions, parseRelease, releaseName, updateKind } from '@/platform/update';
+import { APK_URL, UPDATE_MANIFEST, checkForUpdate, compareVersions, parseManifest, releaseName, updateKind } from '@/platform/update';
 import { updateText } from '@/ui/updateNotice';
 
-const apk = 'https://github.com/ggu29943/saiche/releases/download/latest-debug/apex-line-debug.apk';
-const release = (name: string, assets = [{ name: APK_NAME, browser_download_url: apk }]) => ({ name, assets });
+const apk = APK_URL;
+const manifest = (version: string) => ({ version });
 const fakeFetch = (body: unknown, ok = true) => (async (url: string | URL | Request) => {
-  expect(String(url)).toBe(RELEASE_API);
+  expect(String(url)).toBe(UPDATE_MANIFEST);
   return { ok, json: async () => body } as Response;
 }) as typeof fetch;
 
@@ -17,21 +17,20 @@ test('compares x.y.z versions numerically', () => {
   expect(compareVersions('abc', '1.0.0')).toBe(0);
 });
 
-test('reads the version from the release title and the APK download address', () => {
-  expect(parseRelease(release('极限线 v1.2.0 最新测试版（debug APK）'))).toEqual({ version: '1.2.0', url: apk });
-  expect(parseRelease(release('极限线 最新测试版'))).toBeNull();
-  expect(parseRelease(release('极限线 v1.2.0', []))).toBeNull();
-  expect(parseRelease(release('极限线 v1.2.0', [{ name: APK_NAME, browser_download_url: 'http://example.com/a.apk' }]))).toBeNull();
-  expect(parseRelease(null)).toBeNull();
+test('reads the version and uses the fixed Cloudflare APK address', () => {
+  expect(parseManifest(manifest('1.2.0'))).toEqual({ version: '1.2.0', url: apk });
+  expect(parseManifest(manifest('latest'))).toBeNull();
+  expect(parseManifest({})).toBeNull();
+  expect(parseManifest(null)).toBeNull();
 });
 
 test('reports a newer version, the latest version, or a failure', async () => {
-  expect(await checkForUpdate('1.1.1', fakeFetch(release('极限线 v1.2.0 最新测试版')))).toEqual({
+  expect(await checkForUpdate('1.1.1', fakeFetch(manifest('1.2.0')))).toEqual({
     status: 'update', info: { version: '1.2.0', url: apk } });
-  expect(await checkForUpdate('1.2.0', fakeFetch(release('极限线 v1.2.0 最新测试版')))).toEqual({ status: 'latest' });
-  expect(await checkForUpdate('1.3.0', fakeFetch(release('极限线 v1.2.0 最新测试版')))).toEqual({ status: 'latest' });
+  expect(await checkForUpdate('1.2.0', fakeFetch(manifest('1.2.0')))).toEqual({ status: 'latest' });
+  expect(await checkForUpdate('1.3.0', fakeFetch(manifest('1.2.0')))).toEqual({ status: 'latest' });
   expect(await checkForUpdate('1.1.1', fakeFetch({ message: 'Not Found' }, false))).toEqual({ status: 'error' });
-  expect(await checkForUpdate('1.1.1', fakeFetch(release('极限线 v1.2.0', [])))).toEqual({ status: 'error' });
+  expect(await checkForUpdate('1.1.1', fakeFetch({}))).toEqual({ status: 'error' });
   const offline = (async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch;
   expect(await checkForUpdate('1.1.1', offline)).toEqual({ status: 'error' });
 });

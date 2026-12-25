@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      mirror_existing:
+        description: Copy the existing latest-debug APK to Cloudflare
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -14,6 +19,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main' && !inputs.mirror_existing
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,9 +55,49 @@ jobs:
             --title "极限线 v${version} 最新测试版（debug APK）" \
             --notes "由提交 ${GITHUB_SHA::7} 自动构建。安卓 7 及以上可安装；调试签名，不能上架应用商店；安装前需在手机上允许「安装未知来源应用」。"
 
+  cloudflare:
+    needs: build
+    if: ${{ !cancelled() && (inputs.mirror_existing || needs.build.result == 'success') }}
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 4a176b64c9638a0948c3ae5cac5edac6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: '!inputs.mirror_existing'
+        uses: actions/download-artifact@v4
+        with:
+          name: apex-line-debug-apk
+          path: server/apk/dist
+      - name: Prepare Cloudflare download and update manifest
+        env:
+          MIRROR_EXISTING: ${{ inputs.mirror_existing }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p server/apk/dist
+          if [[ "$MIRROR_EXISTING" == 'true' ]]; then
+            title=$(gh release view latest-debug --json name --jq .name)
+            [[ "$title" =~ v([0-9]+\.[0-9]+\.[0-9]+) ]]
+            version=${BASH_REMATCH[1]}
+            gh release download latest-debug --pattern apex-line-debug.apk --dir server/apk/dist
+          else
+            version=$(node -p "require('./package.json').version")
+            mv server/apk/dist/app-standard-debug.apk server/apk/dist/apex-line-debug.apk
+          fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -s server/apk/dist/apex-line-debug.apk
+          printf '{"version":"%s"}\n' "$version" > server/apk/dist/latest.json
+          cp server/apk/_headers server/apk/dist/_headers
+      - name: Publish APK and manifest together
+        run: npx --yes wrangler@4.173.1 deploy --config server/apk/wrangler.jsonc
+
   # TapTap 版：带 TapTap 登录 + 防沉迷，用私密签名（仓库密钥 TAPTAP_KEYSTORE / TAPTAP_KEYSTORE_PASSWORD）。
   # 只作为构建产物保存，不公开发布；上传 TapTap 由人工（或 taptap-cli）完成。没配密钥时跳过。
   taptap:
+    if: github.ref == 'refs/heads/main' && !inputs.mirror_existing
     runs-on: ubuntu-latest
     env:
       TAPTAP_KEYSTORE: ${{ secrets.TAPTAP_KEYSTORE }}

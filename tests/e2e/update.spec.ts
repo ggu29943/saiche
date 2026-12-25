@@ -5,10 +5,10 @@ import { passIntro } from './intro';
 const current = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
 const [major, minor, patch] = current.split('.').map(Number);
 const nextPatch = `${major}.${minor}.${patch + 1}`;
-const apk = 'https://github.com/ggu29943/saiche/releases/download/latest-debug/apex-line-debug.apk';
-const api = /^https:\/\/api\.github\.com\/repos\/ggu29943\/saiche\/releases\/tags\/latest-debug$/;
+const apk = 'https://download.apexlineas.com/apex-line-debug.apk';
+const api = /^https:\/\/download\.apexlineas\.com\/latest\.json$/;
 
-async function mockRelease(page: Page, reply: () => { status: number; version?: string }) {
+async function mockManifest(page: Page, reply: () => { status: number; version?: string }) {
   let requests = 0;
   await page.route(api, route => {
     requests++;
@@ -16,7 +16,7 @@ async function mockRelease(page: Page, reply: () => { status: number; version?: 
     return route.fulfill({
       status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
       body: JSON.stringify(status === 200
-        ? { name: `极限线 v${version} 最新测试版（debug APK）`, assets: [{ name: 'apex-line-debug.apk', browser_download_url: apk }] }
+        ? { version }
         : { message: 'Server Error' }),
     });
   });
@@ -29,7 +29,7 @@ async function openSettings(page: Page) {
 }
 
 test('the web build never checks for updates', async ({ page }) => {
-  const requests = await mockRelease(page, () => ({ status: 200, version: '9.9.9' }));
+  const requests = await mockManifest(page, () => ({ status: 200, version: '9.9.9' }));
   await page.goto('/?q=low');
   await passIntro(page);
   await page.getByRole('button', { name: '轻触开始' }).tap();
@@ -42,7 +42,7 @@ test('the web build never checks for updates', async ({ page }) => {
 
 test('announces a newer APK, remembers a dismissal and checks again on demand', async ({ page }) => {
   let reply: { status: number; version?: string } = { status: 200, version: '9.9.9' };
-  const requests = await mockRelease(page, () => reply);
+  const requests = await mockManifest(page, () => reply);
   const notice = page.locator('.update-notice');
   await page.goto('/?q=low&updatecheck');
   await passIntro(page);

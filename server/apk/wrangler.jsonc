@@ -1,0 +1,8 @@
+{
+  "name": "apex-line-apk",
+  "compatibility_date": "2026-12-13",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": { "directory": "./dist" },
+  "routes": [{ "pattern": "download.apexlineas.com", "custom_domain": true }]
+}

@@ -46,7 +46,9 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$tools" verify --print-certs "$apk" > "$RUNNER_TEMP/apk-certs"
           # 已发布的普通版签名，换证将导致玩家无法覆盖安装。
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 21c4890d1534465472d52d559ba7432d98bcc5285b24012f963798d921c75034' "$RUNNER_TEMP/apk-certs"
+          # Build Tools 37 改了签名行前缀，只比较证书指纹，出现其他证书也拒绝。
+          fingerprints=$(awk '/certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/apk-certs" | sort -u)
+          [[ "$fingerprints" == '21c4890d1534465472d52d559ba7432d98bcc5285b24012f963798d921c75034' ]]
           version=$(node -p "require('./package.json').version")
           code=$(node -p "require('./package.json').version.split('.').reduce((n, v) => n * 100 + Number(v), 0)")
           "${tools%/*}/aapt" dump badging "$apk" > "$RUNNER_TEMP/apk-info"

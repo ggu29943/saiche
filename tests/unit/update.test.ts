@@ -1,5 +1,6 @@
-import { expect, test } from 'vitest';
-import { APK_URL, UPDATE_MANIFEST, checkForUpdate, compareVersions, parseManifest, releaseName, updateKind } from '@/platform/update';
+import { Capacitor } from '@capacitor/core';
+import { expect, test, vi } from 'vitest';
+import { APK_URL, UPDATE_MANIFEST, checkForUpdate, compareVersions, parseManifest, releaseName, updateKind, updatesEnabled } from '@/platform/update';
 import { updateText } from '@/ui/updateNotice';
 
 const apk = APK_URL;
@@ -52,4 +53,18 @@ test('tells a patch (z only) from a new version (x or y)', () => {
   expect(updateText('1.1.4', '1.1.3')).toBe('检测到新的补丁');
   expect(updateText('1.2.1', '1.1.3')).toBe('检测到新版本 v1.2');
   expect(updateText('2.0.0', '1.1.3')).toBe('检测到新版本 v2.0');
+});
+
+test('only standard native builds use the Cloudflare updater', () => {
+  const plugin = vi.spyOn(Capacitor, 'isPluginAvailable');
+  const native = vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+  try {
+    plugin.mockImplementation(name => name === 'TapCompliance');
+    expect(updatesEnabled()).toBe(false);
+    plugin.mockReturnValue(false);
+    expect(updatesEnabled()).toBe(true);
+  } finally {
+    plugin.mockRestore();
+    native.mockRestore();
+  }
 });

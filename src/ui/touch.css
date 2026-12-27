@@ -401,3 +401,19 @@
   #ui[data-touch] .select-confirm { right: var(--touch-right); min-width: 133px; }
   #ui[data-touch] .select-back { left: var(--touch-left); min-width: 83px; }
 }
+
+/* 舞台中心与视口中心重合。抵消舞台留白和缩放，仅将 iPad 网页的两个角标锚定到安全区。 */
+@media (orientation: landscape) and (min-height: 651px) {
+  .main-menu.ipad-web :is(.menu-brand, .account-chip) {
+    top: calc(50% + (env(safe-area-inset-top) + 26px - 50vh) / var(--menu-scale));
+    transform: scale(calc(1 / var(--menu-scale)));
+  }
+  .main-menu.ipad-web .menu-brand {
+    left: calc(50% + (env(safe-area-inset-left) - 45.5vw) / var(--menu-scale));
+    transform-origin: top left;
+  }
+  .main-menu.ipad-web .account-chip {
+    right: calc(50% + (env(safe-area-inset-right) - 45.5vw) / var(--menu-scale));
+    transform-origin: top right;
+  }
+}

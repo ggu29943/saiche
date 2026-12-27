@@ -175,6 +175,17 @@ test('uses the landscape menus, holds the accelerator and pauses in portrait', a
   const drive = page.getByRole('button', { name: '开始驾驶' });
   await expect(drive).toBeVisible();
   await fits(page, '.menu-brand, .menu-choices, .best-board');
+  if (ipad) {
+    const brand = await page.locator('.menu-brand').boundingBox();
+    const account = await page.locator('.account-chip').boundingBox();
+    expect(brand!.y).toBeCloseTo(26, 0);
+    expect(account!.y).toBeCloseTo(brand!.y, 0);
+    expect(landscape.width - account!.x - account!.width).toBeCloseTo(brand!.x, 0);
+    expect(account!.height).toBeCloseTo(44, 2);
+    expect(brand!.height).toBeGreaterThanOrEqual(58);
+  } else {
+    await expect(page.locator('.main-menu')).not.toHaveClass(/ipad-web/);
+  }
   await drive.tap();
   await page.getByRole('button', { name: /^单人/ }).tap();
 

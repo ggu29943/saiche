@@ -76,3 +76,13 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 | `shift.wav` | Freesound 697837，conicity，Shifting Lotus Elise 6-1 Interior | CC0 1.0 |
 
 Freesound 网址为 `https://freesound.org/s/<编号>/`。各文件经剪辑、混音后转为单声道 44.1 kHz 16 bit WAV。
+
+## 菜单音乐《追逐落日》
+
+第七版，十轨原创器乐曲。游戏内的 sunset.mp3 从 48 kHz 无损母带转为 128 kbps 立体声。
+
+旋律和编曲均为原创。这版把钢琴双手、四部弦乐、两把电吉他、电贝斯和鼓分开演奏。弦乐包括长弓、跳弓和低音提琴拨弦。用脚本写谱、处理采样，再以 Ardour 8.12 控制十条音轨的音量并导出合奏。
+
+- 钢琴采样来自 Alexander Holm 的 [Salamander Grand Piano V3](https://github.com/sfzinstruments/SalamanderGrandPiano)，按 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 许可使用。采样经过剪裁、移调、力度编排和混音。
+- 鼓组采样来自 Lars Muldjord 的 [MuldjordKit 3.0](https://www.drumgizmo.org/wiki/doku.php?id=kits:muldjordkit)，使用 Roberto 整理的 [FreePats 立体声版](https://freepats.zenvoid.org/Percussion/acoustic-drum-kit.html#MuldjordKit)，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可使用。采样经过剪裁、重采样、均衡、节奏编排和混音。
+- 其余录音采用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。本页只列采样授权。

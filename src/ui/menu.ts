@@ -147,7 +147,7 @@ export class Menu {
         this.linkedGhost = undefined;
         if (code) this.ghosts.importOnOpen(code);
         void this.show(code ? 'ghosts' : 'mainMenu');
-      }, startup),
+      }, startup, () => this.audio.unlock()),
       mainMenu: new MainMenu(id => {
         if (id === 'account') this.askName('mainMenu', 'mainMenu');
         else void this.show(id === 'drive' ? 'playMode' : id);
@@ -342,6 +342,8 @@ export class Menu {
       try { screen.mount(layer); slantLayout(layer); }
       catch (error) { layer.remove(); throw error; }
       this.active = { screen, layer };
+      this.audio.setMenuMusic(id === 'title' || id === 'mainMenu' ||
+        (id === 'settings' && this.settingsReturn === 'mainMenu'));
       this.change(id);
     } finally {
       if (previous && this.active === previous) {

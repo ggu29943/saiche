@@ -60,7 +60,7 @@ export class Title implements Screen {
   });
   private readonly progressFill = h('i');
 
-  constructor(private readonly start: () => void, private readonly startup: StartupProgress) {
+  constructor(private readonly start: () => void, private readonly startup: StartupProgress, private readonly onReveal: () => void) {
     this.progress.append(this.progressFill);
   }
 
@@ -196,6 +196,7 @@ export class Title implements Screen {
   };
 
   private reveal() {
+    this.onReveal();
     this.stopPlacement();
     // 软边从 60% 半径开始变黑，所以终点半径 = 对角线一半 ÷ 0.6，圆洞结束时四角刚好全透。
     this.overlay!.style.setProperty('--intro-end', `${Math.ceil(Math.hypot(innerWidth, innerHeight) / 2 / .6) + 2}px`);

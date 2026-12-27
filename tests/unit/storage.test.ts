@@ -22,7 +22,7 @@ test('persists a settings patch and notifies each active listener', () => {
   const listener = vi.fn();
   const stop = settings.onChange(listener);
   const next = settings.update({ quality: 'high', volume: { master: 0.45 }, assists: { tcs: false } });
-  expect(next.volume).toEqual({ master: 0.45, engine: 0.8, effects: 0.8 });
+  expect(next.volume).toEqual({ master: 0.45, engine: 0.8, effects: 0.8, music: 0.8 });
   expect(listener).toHaveBeenCalledWith(next);
   stop();
   settings.save();

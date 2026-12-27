@@ -77,7 +77,7 @@ export class SettingsScreen implements Screen {
       ]),
     ]);
 
-    const volumeRows = (['master', 'engine', 'effects'] as const).map(key => {
+    const volumeRows = (['master', 'engine', 'effects', 'music'] as const).map(key => {
       const id = 'volume-' + key;
       const range = h('input', { id, class: 'volume-range', type: 'range', min: 0, max: 100 });
       const value = h('output', { class: 'num volume-value', for: id });

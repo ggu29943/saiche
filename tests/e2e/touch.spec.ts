@@ -635,3 +635,41 @@ test('touch menus show a preview before the first frame and keep driving while t
     await page.unrouteAll({ behavior: 'wait' });
   }
 });
+
+test('menu music starts on reveal, keeps its place and stops before driving', async ({ page }) => {
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      if (this.src.endsWith('/audio/sunset.mp3')) {
+        (window as Window & { music?: HTMLMediaElement }).music = this;
+      }
+      return play.call(this);
+    };
+  });
+  const music = () => page.evaluate(() => {
+    const player = (window as Window & { music?: HTMLMediaElement }).music;
+    return player && { paused: player.paused, time: player.currentTime, loop: player.loop };
+  });
+  await page.goto('/?q=low');
+  const intro = page.locator('.boot-intro');
+  await expect(intro).toHaveAttribute('data-state', 'ready', { timeout: 60000 });
+  await page.waitForTimeout(1100);
+  await page.locator('#hero-title').tap();
+  await expect(intro).toHaveCount(0, { timeout: 10000 });
+  await expect.poll(async () => (await music())?.time).toBeGreaterThan(0);
+  const position = (await music())!.time;
+  await page.locator('.title-start').tap();
+  await expect(page.locator('.main-menu')).toBeVisible();
+  expect(await music()).toMatchObject({ paused: false, loop: true });
+  expect((await music())!.time).toBeGreaterThan(position);
+  await page.getByRole('button', { name: /设置/ }).tap();
+  const slider = page.locator('#volume-music');
+  await slider.fill('0');
+  expect((await music())!.paused).toBe(true);
+  await slider.fill('50');
+  await expect.poll(async () => (await music())?.paused).toBe(false);
+  await page.locator('.settings-panel .dialog-back').tap();
+  await page.getByRole('button', { name: /开始驾驶/ }).tap();
+  await expect(page.getByRole('button', { name: /^单人/ })).toBeVisible();
+  expect((await music())!.paused).toBe(true);
+});

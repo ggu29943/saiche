@@ -330,6 +330,7 @@ export class Menu {
       const deadline=performance.now()+5000;
       while(available()&&drive.display.presentedFrames<before+2&&performance.now()<deadline)await delay(25);
       if(!available())return;
+      if(drive.display.presentedFrames<before+2){drive.setAccretion(!active);return;}
       await this.show('racing');
       phase('reveal');await delay(reduced?300:380);
     } finally {

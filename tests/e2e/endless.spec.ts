@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test';
 test('loads Blender train and drives an endless highway with adjustable time',async({page},testInfo)=>{
   const errors:string[]=[];
   page.on('pageerror',error=>errors.push(error.message));
+  page.on('console',message=>{
+    if(message.type()==='error'&&/shader|WebGLProgram|GL_INVALID|WebGL.*error/i.test(message.text()))errors.push(message.text());
+  });
   const locomotive=page.waitForResponse(r=>r.url().endsWith('/assets/scenery/endless-locomotive.glb'));
   const coach=page.waitForResponse(r=>r.url().endsWith('/assets/scenery/endless-coach.glb'));
   await page.goto('/?view=drive&track=endless&car=hatch&q=low');
@@ -50,6 +53,16 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   await page.evaluate(()=>window.__apex.setInputOverride({steer:0,throttle:1,brake:0,handbrake:0}));
   await page.waitForFunction(z=>window.__apex.state().pos[2]>z+18&&window.__apex.state().speedKmh>35,onDisk.pos[2]);
   await page.screenshot({path:testInfo.outputPath('endless-accretion.png')});
+  // Compact diagnostic preview is printed only in CI so the rendered pixels can be reviewed without a running game host.
+  if(process.env.CI){
+    const viewport=page.viewportSize();
+    await page.setViewportSize({width:640,height:360});
+    const frame=await page.evaluate(()=>window.__apex.state().renderFrame);
+    await page.waitForFunction(before=>window.__apex.state().renderFrame>before+1,frame);
+    const preview=await page.screenshot({type:'jpeg',quality:45,scale:'css'});
+    console.log('ACCRETION_PREVIEW_JPEG:'+preview.toString('base64'));
+    if(viewport)await page.setViewportSize(viewport);
+  }
   await page.evaluate(()=>window.__apex.setInputOverride(null));
   await page.keyboard.press('Escape');
   const returnButton=page.getByRole('button',{name:'返回公路'});

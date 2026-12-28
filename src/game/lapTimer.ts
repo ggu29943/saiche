@@ -82,6 +82,7 @@ export class LapTimer {
 
     const timeMs = Math.round(this.lapTime * 1000);
     const { data, length } = this.track;
+    if (data.endless) return [];
     for (const index of [0, 1] as const) {
       if (index === this.sectors.length && this.distance >= data.sectorFractions[index + 1] * length) {
         const time = timeMs - (index === 1 ? this.sectors[0] : 0);

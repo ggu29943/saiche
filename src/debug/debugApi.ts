@@ -12,7 +12,7 @@ export interface DebugApi {
     onlinePaths: Record<string, 'relay' | 'direct'>; // 联机：其他玩家的位置走中转还是直连
   };
   onlineCars(): { id: string; meshes: number; transparent: number; paint?: number }[];
-  startRace(trackId: 'valley' | 'coast', carId: 'hatch' | 'coupe' | 'rally'): Promise<void>; // 跳过菜单直接进入倒计时
+  startRace(trackId: 'valley' | 'coast' | 'endless', carId: 'hatch' | 'coupe' | 'rally'): Promise<void>; // 跳过菜单直接进入倒计时
   setPaint(index: number): void;
   setInputOverride(inp: { steer: number; throttle: number; brake: number; handbrake: number } | null): void; // 非 null 时替代真实输入
   skipCountdown(): void;

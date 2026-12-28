@@ -16,6 +16,7 @@ import type { AssetManager } from '@/assets/assetManager';
 import { menuLandscape } from './menuLandscape';
 import { setupEnvironment } from './environment';
 import { buildWater } from './water';
+import { buildEndlessRoad } from './endlessRoad';
 
 export async function buildTrackScene(track: Track, display: RaceRenderer, assets: AssetManager,
   quality = display.quality, stage?: (step: 'mesh' | 'terrain' | 'scenery') => Promise<void>, signal?: AbortSignal) {
@@ -36,8 +37,10 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
     signal && menuLandscape(track.data, quality, signal),
   ]);
   let disposed = false;
+  let endless: Awaited<ReturnType<typeof buildEndlessRoad>> | undefined;
   function dispose() {
     disposed = true;
+    endless?.dispose();
     water?.dispose();
     environment.dispose();
     disposeScene(scene, Object.values(mats));
@@ -58,6 +61,14 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
       if (texture instanceof THREE.Texture) renderer.initTexture(texture);
     }
     await checkpoint('mesh');
+    if (track.data.endless) {
+      await checkpoint('terrain');
+      endless=await buildEndlessRoad(scene,assets,mats,quality);
+      await checkpoint('scenery');
+      return { scene, heightAt:endless.heightAt, environment, water, mats, setQuality(next:Quality) {
+        environment.setQuality(next); endless!.setQuality(next); setTrackAnisotropy(mats,QUALITY[next].anisotropy);
+      }, updateEndless:(z:number,dt:number)=>endless!.update(z,dt), dispose };
+    }
     scene.add(buildTrackMeshes(track,mats),buildBarriers(track,mats));
     await checkpoint('terrain');
     const { mesh, heightAt } = buildTerrain(track, quality, mats, landscape?.heights);
@@ -81,7 +92,7 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
         }
       });
     }
-    return { scene, heightAt, environment, water, mats, setQuality, dispose };
+    return { scene, heightAt, environment, water, mats, setQuality, updateEndless:undefined, dispose };
   } catch (error) { dispose(); throw error; }
 }
 

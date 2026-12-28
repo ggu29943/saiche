@@ -18,7 +18,7 @@ import type { CarId } from './net/protocol';
 import { friendFrames, friendsOn } from './game/ghostLibrary';
 import { CarView } from './render/carView';
 import type { DemoDrive } from './game/menuDriver';
-import { CARS, TRACKS } from './data';
+import { CARS, TRACKS, trackData, type SoloTrackId } from './data';
 import type { DebugApi } from './debug/debugApi';
 import { Menu, type MenuId } from './ui/menu';
 import { Showroom } from './render/showroom';
@@ -71,7 +71,7 @@ export class App {
   private menu?: Menu;
   private raceLoading?: Promise<void>;
   private requestedBackdrop?: TrackId;
-  private trackRequest?: { trackId: TrackId; selection?: DriveSelection };
+  private trackRequest?: { trackId: SoloTrackId; selection?: DriveSelection };
   private demo = false;
   private showroom?: Showroom;
   // 暂存的菜单赛道背景（标题页海岸、主菜单山谷各一份）。切回时直接复用，不再当场重建（重建会让画面停住 0.5～1 秒）。
@@ -105,7 +105,8 @@ export class App {
     const saved = settings.load();
     this.audio.setVolume(saved.volume);
     const params = new URLSearchParams(location.search);
-    const track = params.get('track') === 'coast' ? TRACKS.coast : TRACKS.valley;
+    const requestedTrack = params.get('track');
+    const track: SoloTrackId = requestedTrack === 'coast' || requestedTrack === 'endless' ? requestedTrack : 'valley';
     const q = params.get('q');
     this.forced = q === 'low' || q === 'medium' || q === 'high' ? q : undefined;
     const cycles = params.get('view') === 'drive' ? Number(params.get('cycle')) : 0;
@@ -114,9 +115,9 @@ export class App {
       const id = params.get('car');
       const cfg = id === 'coupe' || id === 'rally' ? CARS[id] : CARS.hatch;
       const paintIndex = Number(params.get('paint') ?? saved.paint[cfg.id]);
-      void this.openTrack(track.id, { cfg, paintIndex });
+      void this.openTrack(track, { cfg, paintIndex });
     } else if (params.get('view') === 'track') {
-      void this.openTrack(track.id);
+      void this.openTrack(track);
     } else {
       this.menu = this.createMenu();
       void this.menu.show('title');
@@ -138,7 +139,7 @@ export class App {
     const debug: DebugApi = {
       state: () => ({
         screen: this.menu?.id ?? (this.drive && !this.demo ? 'drive' : this.viewer ? 'track' : 'loading'),
-        trackId: this.menu?.id === 'trackSelect' || this.menu?.id === 'loading' ? this.selection.trackId : this.drive?.track.data.id ?? this.viewer?.track.data.id ?? null,
+        trackId: this.menu?.id === 'trackSelect' || this.menu?.id === 'loading' ? this.selection.trackId : this.drive?.track.data.endless || this.viewer?.track.data.endless ? 'endless' : this.drive?.track.data.id ?? this.viewer?.track.data.id ?? null,
         carId: this.menu?.id === 'carSelect' || this.menu?.id === 'trackSelect' || this.menu?.id === 'loading'
           ? this.selection.carId : this.drive?.vehicle.cfg.id ?? null,
         carModel: this.showroom?.car?.source ?? this.drive?.car.source ?? null,
@@ -348,7 +349,7 @@ export class App {
     if (retryLoad && this.menu?.id === 'loading') this.changeMenu('loading');
   }
 
-  private async startRace(trackId: TrackId, carId: CarConfig['id']) {
+  private async startRace(trackId: SoloTrackId, carId: CarConfig['id']) {
     this.selection.trackId=trackId; this.selection.carId=carId;
     this.menu ??= this.createMenu();
     if (this.menu.id==='loading') this.changeMenu('loading');
@@ -693,7 +694,7 @@ export class App {
     room.select(id, settings.get().paint[id]);
   }
 
-  private openTrack(trackId: TrackId, selection?: DriveSelection, progress?: LoadProgress) {
+  private openTrack(trackId: SoloTrackId, selection?: DriveSelection, progress?: LoadProgress) {
     this.trackRequest = { trackId, selection };
     const generation = ++this.generation;
     this.sceneQueue = this.sceneQueue.then(async () => {
@@ -706,7 +707,7 @@ export class App {
     return this.sceneQueue;
   }
 
-  private async loadTrack(trackId: TrackId, generation: number, selection?: DriveSelection,
+  private async loadTrack(trackId: SoloTrackId, generation: number, selection?: DriveSelection,
     progress?: LoadProgress) {
     // 规格未指定：进比赛时只保留已经暂停的主菜单山谷，结算返回时直接恢复它的画面和自动驾驶。
     this.disposeParked(progress ? 'valley' : undefined);
@@ -717,9 +718,9 @@ export class App {
     const assets = new AssetManager(import.meta.env.BASE_URL + 'assets/');
     if (selection) {
       // 比赛加载时同时准备好友幽灵车（录像解码，好友开的车不同时加载那辆车的外形）。
-      const online = progress && this.online?.room.race === this.onlineRace && this.online.room.phase !== 'lobby' ? this.online : undefined;
-      const opponent = progress && !online ? this.loadOpponent(trackId, selection.cfg.id, assets) : undefined;
-      const remotes = online ? this.loadRemoteCars(online, trackId, selection.cfg.id, assets) : undefined;
+      const online = trackId !== 'endless' && progress && this.online?.room.race === this.onlineRace && this.online.room.phase !== 'lobby' ? this.online : undefined;
+      const opponent = trackId !== 'endless' && progress && !online ? this.loadOpponent(trackId, selection.cfg.id, assets) : undefined;
+      const remotes = online && trackId !== 'endless' ? this.loadRemoteCars(online, trackId, selection.cfg.id, assets) : undefined;
       const scene = buildRaceScene(trackId, selection.cfg.id, {
         display, manager: assets, paint: selection.paintIndex, demo: selection.demo, beforeCompile: () => this.unloadTrack(),
       }, quality, progress);
@@ -742,7 +743,7 @@ export class App {
       }
       if (!this.demo && !this.forced && settings.get().quality === 'auto') this.sampler = new AutoQuality(this.coarse);
     } else {
-      const track = new Track(TRACKS[trackId]);
+      const track = new Track(trackData(trackId));
       const level = await buildTrackScene(track, display, assets);
       if (this.generation !== generation) { level.dispose(); return; }
       try { await display.prepareScene(level.scene); }

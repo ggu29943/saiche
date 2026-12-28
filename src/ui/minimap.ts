@@ -42,7 +42,7 @@ export class Minimap {
       if(dot.getAttribute('fill')!==other.color) dot.setAttribute('fill',other.color);
       this.place(dot,other.pos[0],other.pos[2]);
     }
-    this.place(this.player,player.x,player.z);
+    this.place(this.player,player.x,this.track.data.endless ? 500 : player.z);
     this.ghost.style.display=ghost?'':'none';
     if(ghost) this.place(this.ghost,ghost.x,ghost.z);
   }

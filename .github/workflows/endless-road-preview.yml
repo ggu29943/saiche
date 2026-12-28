@@ -1,0 +1,45 @@
+name: endless-road-preview
+
+on:
+  push:
+    branches: ['1.5.1']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: endless-road-preview-1.5.1
+  cancel-in-progress: true
+
+jobs:
+  validate-preview:
+    if: github.ref == 'refs/heads/1.5.1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Export original train meshes from Blender
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends blender
+          blender --background --factory-startup --python scripts/build-endless-train.py
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:unit
+      - name: Save Blender exports on preview branch only
+        run: |
+          git add public/assets/scenery/endless-locomotive.glb public/assets/scenery/endless-coach.glb
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "assets: export original low-poly train from Blender"
+            git push origin HEAD:refs/heads/1.5.1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: endless-road-preview
+          path: dist/

@@ -142,7 +142,7 @@ export const statsStrings = {
 export const menuStrings = {
   pressAnyKeyEn: 'PRESS ANY KEY',
   introTouchStart: '轻触屏幕开始',
-  tracksAndCars: '2 TRACKS · 3 CARS',
+  tracksAndCars: '3 TRACKS · 3 CARS',
   timeAttack: 'TIME ATTACK',
   move: '选择',
   adjust: '调整',

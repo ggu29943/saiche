@@ -36,6 +36,7 @@ export class RaceController {
     this.timer = new LapTimer(track);
     this.bestKey = bestRecordKey(track.data.id, vehicle.cfg.id);
     this.ghostKey = ownGhostKey(track.data.id, vehicle.cfg.id);
+    if (track.data.endless) { this.best = null; return; }
     const saved = getJSON<BestRecord>(this.bestKey);
     this.best = saved && Number.isFinite(saved.lapMs) && saved.lapMs > 0 && Array.isArray(saved.sectorsMs)
       && saved.sectorsMs.length === 3 && saved.sectorsMs.every(Number.isFinite) ? saved : null;
@@ -57,7 +58,7 @@ export class RaceController {
   go() {
     if (this.phase !== 'countdown') return;
     this.phase='racing'; this.timer.start();
-    this.recorder.mark(0,this.timer.lapDist,this.vehicle);
+    if (!this.track.data.endless) this.recorder.mark(0,this.timer.lapDist,this.vehicle);
     this.light(4);
   }
 
@@ -78,6 +79,7 @@ export class RaceController {
       return;
     }
     const { vehicle, timer } = this;
+    if (this.track.data.endless) { timer.step(PHYSICS_DT, projection?.s ?? null); return; }
     const wrong = projection && length(vehicle.vel)>5 && dot(qRot(vehicle.q,[0,0,1]),this.track.tan[projection.a]) < -.5;
     this.wrongWayTime = wrong ? this.wrongWayTime+PHYSICS_DT : 0;
     const endTime = timer.lapTime+PHYSICS_DT;

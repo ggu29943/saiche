@@ -6,6 +6,7 @@ import { S } from '../strings';
 import type { Screen } from './screen';
 
 function lapTable(race: RaceController | undefined) {
+  if (race?.track.data.endless) return h('div',{class:'result-times num'},['驾驶距离 '+(Math.abs(race.timer.lapDist)/1000).toFixed(2)+' km · 用时 '+formatLap(race.timer.raceTime*1000)]);
   const headings = [S.results.lap, S.results.time, S.hud.sector(1), S.hud.sector(2), S.hud.sector(3), S.results.status];
   const best = race?.timer.fastestValidLap;
   const rows = (race?.timer.laps ?? []).map((lap, index) =>

@@ -12,7 +12,7 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
   const env = track.data.environment;
   const coastal = track.data.id === 'coast';
   const entry = (await assets.loadManifest()).env[track.data.id];
-  const hdr = await assets.loadHDR(entry?.hdri);
+  const hdr = track.data.endless ? null : await assets.loadHDR(entry?.hdri);
   const dir = new THREE.Vector3(...env.sunDirection).normalize();
   const cached = !hdr && menuSignal ? await loadMenuProbe(track.data.id, menuSignal) : null;
   const pmrem = cached ? undefined : new THREE.PMREMGenerator(renderer);
@@ -97,7 +97,33 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
     ? new THREE.Mesh(new THREE.SphereGeometry(12), new THREE.MeshBasicMaterial({ color: '#FF00FF', fog: false })) : null;
   if (marker) scene.add(marker);
 
+  let currentTime=NaN;
+  const lastPosition=new THREE.Vector3();
+  function setTime(hour:number) {
+    if(!track.data.endless||hour===currentTime)return;
+    currentTime=hour;
+    const angle=(hour-6)/24*Math.PI*2;
+    const elev=Math.sin(angle)*.87;
+    dir.set(Math.cos(angle),elev,-.45).normalize();
+    right.crossVectors(dir,new THREE.Vector3(0,1,0)).normalize(); up.crossVectors(right,dir).normalize();
+    const daylight=Math.max(0,Math.min(1,(dir.y+.08)/.28));
+    const night=dir.y<-.08;
+    const dusk=Math.max(0,1-Math.abs(dir.y)/.32)*daylight;
+    const warm=new THREE.Color('#fff5dc').lerp(new THREE.Color('#ff9b62'),dusk);
+    sun.color.copy(warm); sun.intensity=env.sunIntensity*daylight;
+    scene.environmentIntensity=.025+.425*daylight;
+    const dark=new THREE.Color('#101a30');
+    (scene.fog as THREE.Fog).color.copy(dark).lerp(new THREE.Color('#c9d6e3').lerp(new THREE.Color('#d19983'),dusk),daylight);
+    if(sky){sky.visible=!night; sky.material.uniforms.sunPosition.value.copy(dir);}
+    if(clouds){clouds.dome.visible=!night;clouds.dome.material.uniforms.sunColor.value.copy(warm);}
+    scene.background=night?dark:null;
+    // Update the shadow anchor even while the time slider is changed from a paused screen.
+    update(lastPosition);
+  }
   function update(carPos: THREE.Vector3, cameraPos = carPos) {
+    lastPosition.copy(carPos);
+    if(track.data.endless&&sky){sky.position.copy(cameraPos);sky.updateMatrix();}
+    if(track.data.endless&&currentTime!==track.timeOfDay){setTime(track.timeOfDay);return;}
     clouds?.update();
     const x = Math.round(carPos.dot(right) / texel) * texel;
     const y = Math.round(carPos.dot(up) / texel) * texel;
@@ -124,5 +150,6 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
     scene.remove(sun, sun.target);
     sun.dispose();
   }
-  return { sun, canopy, update, setQuality, dispose };
+  setTime(track.timeOfDay);
+  return { sun, canopy, update, setTime, setQuality, dispose };
 }

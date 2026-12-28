@@ -1,4 +1,4 @@
-import { CARS, TRACKS } from '@/data';
+import { CARS, trackData } from '@/data';
 import type { LoadStep } from '@/game/raceScene';
 import { Track } from '@/track/track';
 import { h } from '../dom';
@@ -25,7 +25,7 @@ export class LoadingScreen implements Screen {
   private readonly needle=svg('path',{d:'M 405 258 L 465 260 L 405 264 Z',fill:'var(--accent)'});
   constructor(private readonly selection: Selection) {}
   mount(parent: HTMLElement) {
-    const track=new Track(TRACKS[this.selection.trackId]), car=CARS[this.selection.carId];
+    const track=new Track(trackData(this.selection.trackId)), car=CARS[this.selection.carId];
     const dial=svg('svg',{viewBox:'0 0 520 520','aria-hidden':'true'});
     const defs=svg('defs'), gradient=svg('linearGradient',{id:'rpm-fill',x1:'0%',x2:'100%',y1:'80%',y2:'20%'});
     gradient.append(svg('stop',{offset:'0%','stop-color':'#FFB020'}),svg('stop',{offset:'100%','stop-color':'#FF4D2E'}));

@@ -2,6 +2,7 @@ import type { V3 } from '@/math/vec3';
 export interface ControlPoint { x: number; y: number; z: number; halfWidth: number; bankDeg: number; }
 export interface TrackData {
   id: 'valley' | 'coast'; name: string; description: string;
+  endless?: true;
   runoffWidth: number; runoffSurface: 'grass' | 'gravel';
   runoffOverrides: { from: number; to: number; surface: 'grass' | 'gravel' }[];
   barrier: { type: 'wall' | 'guardrail'; height: number };

@@ -55,7 +55,15 @@ export class Track {
   private mapOffsetX = 0;
   private mapOffsetY = 0;
 
+  timeOfDay = 12;
   constructor(readonly data: TrackData) {
+    if (data.endless) {
+      this.length = Infinity; this.count = 2; this.step = 1000;
+      this.pos.push([0,0,0],[0,0,1000]); this.tan.push([0,0,1],[0,0,1]);
+      this.left.push([1,0,0],[1,0,0]); this.hw.push(7,7); this.bank.push(0,0);
+      this.s.push(0,1000); this.curv.push(0,0); this.kerb.push(false,false);
+      return;
+    }
     const cps = data.controlPoints.map(p => [p.x,p.y,p.z,p.halfWidth,p.bankDeg]);
     const dense: number[][] = [];
     const cp = (i: number) => cps[pmod(i,cps.length)];
@@ -119,6 +127,7 @@ export class Track {
   }
 
   nearestIndex(x: number, z: number) {
+    if (this.data.endless) return 0;
     const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
     if (cx !== this.cellX || cz !== this.cellZ) this.collectNearby(cx, cz);
     let best = 1e18, index = -1;
@@ -134,6 +143,7 @@ export class Track {
     return norm([this.left[a][0]*(1-f)+this.left[b][0]*f, 0, this.left[a][2]*(1-f)+this.left[b][2]*f]);
   }
   project(x: number,z: number): Projection | null {
+    if (this.data.endless) return { a: 0, f: 0, s: z, d: x, yc: 0, hw: 7, bank: 0, kerb: false };
     const i = this.nearestIndex(x,z);
     if (i<0) return null;
     let best = Infinity, a = 0, f = 0;
@@ -157,6 +167,7 @@ export class Track {
     };
   }
   private projectedHeight(p: Projection) {
+    if (this.data.endless) return 0;
     return p.yc + clamp(p.d,-p.hw,p.hw)*Math.tan(p.bank) - Math.max(0,Math.abs(p.d)-p.hw)*DRAIN_SLOPE;
   }
   height(x: number,z: number) {
@@ -190,6 +201,10 @@ export class Track {
     return [this.mapOffsetX+x*this.mapScale, this.mapOffsetY-z*this.mapScale];
   }
   minimapPath(size: number, padding: number) {
+    if (this.data.endless) {
+      this.mapScale = (size - 2*padding)/1000; this.mapOffsetX = size/2; this.mapOffsetY = size-padding;
+      return `M ${size/2} ${size-padding} L ${size/2} ${padding}`;
+    }
     const xs = this.pos.map(p=>p[0]), zs = this.pos.map(p=>p[2]);
     const xMin = Math.min(...xs), xMax = Math.max(...xs), zMin = Math.min(...zs), zMax = Math.max(...zs);
     this.mapScale = (size-2*padding)/Math.max(xMax-xMin,zMax-zMin);

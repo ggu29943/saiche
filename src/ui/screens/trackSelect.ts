@@ -1,4 +1,4 @@
-import { CAR_IDS, CARS, TRACK_IDS } from '@/data';
+import { CAR_IDS, CARS, SOLO_TRACK_IDS } from '@/data';
 import { formatLap } from '@/game/formatTime';
 import { friendsOn } from '@/game/ghostLibrary';
 import { bestRecordKey, getJSON, type BestRecord } from '@/game/storage';
@@ -13,6 +13,7 @@ import type { Screen } from './screen';
 
 export function trackFacts(track: Track) {
   const heights = track.pos.map(p=>p[1]);
+  if (track.data.endless) return ['∞ km', '0 m', '时间可调'];
   return [(track.length/1000).toFixed(2)+' km', Math.round(Math.max(...heights)-Math.min(...heights))+' m', S.track.time[track.data.id]];
 }
 
@@ -26,27 +27,29 @@ export class TrackSelect implements Screen {
   private refresh() {
     const id = this.selection.trackId;
     const track = menuTrack(id);
-    const records = CAR_IDS.flatMap(car => {
+    const records = id === 'endless' ? [] : CAR_IDS.flatMap(car => {
       const time = getJSON<BestRecord>(bestRecordKey(id,car))?.lapMs;
       const selected = car===this.selection.carId ? 'current-car' : '';
       return [h('dt',{class:selected},[CARS[car].name]),h('dd',{class:'num '+selected},[time && time>0 ? formatLap(time) : S.empty])];
     });
     const facts = trackFacts(track);
     this.root!.replaceChildren(stepBar(2),h('div',{class:'circuit-chart'},[circuitMap(track,540,38)]),
-      panel('selection-info track-info',[h('span',{class:'drive-tag'},[S.track.time[id]]),h('h1',{},[track.data.name]),
+      panel('selection-info track-info',[h('span',{class:'drive-tag'},[facts[2]]),h('h1',{},[track.data.name]),
         h('p',{class:'selection-description'},[track.data.description]),h('dl',{class:'track-facts'},[
           h('dt',{},[S.track.length]),h('dd',{class:'num'},[facts[0]]),h('dt',{},[S.track.elevation]),h('dd',{class:'num'},[facts[1]])]),
-        h('h2',{},[S.track.bests]),h('dl',{class:'track-records'},records),...this.opponentRow()]),
+        ...(id === 'endless' ? [h('p',{class:'selection-description'},['自由驾驶 · 无圈速与幽灵车'])] : [h('h2',{},[S.track.bests]),h('dl',{class:'track-records'},records),...this.opponentRow()])]),
       ...arrows(d=>this.change(d)),h('footer',{class:'select-footer'},[
-        h('div',{class:'select-pages'},TRACK_IDS.map(trackId=>h('i',{class:trackId===id?'selected':''}))),
+        h('div',{class:'select-pages'},SOLO_TRACK_IDS.map(trackId=>h('i',{class:trackId===id?'selected':''}))),
         keyHint('← →',text.track),keyHint('Esc',menuStrings.back)]),button(S.settings.back,this.back,'select-back'),
       button(text.confirm,this.next,'select-confirm'));
   }
   // 对手：我的最佳圈，或本赛道上导入过的好友幽灵车。点按或上下键循环切换。
   private opponents() {
+    if (this.selection.trackId === 'endless') return [undefined];
     return [undefined, ...friendsOn(this.selection.trackId).map(ghost => ghost.code)];
   }
   private opponentRow() {
+    if (this.selection.trackId === 'endless') return [];
     const friends = friendsOn(this.selection.trackId);
     if (!friends.some(ghost => ghost.code === this.selection.opponent)) this.selection.opponent = undefined;
     // 本赛道没有导入过好友幽灵车时只能和自己比，不显示这一行。
@@ -64,7 +67,7 @@ export class TrackSelect implements Screen {
     this.refresh();
   }
   private change(dir: -1 | 1) {
-    this.selection.trackId=TRACK_IDS[pmod(TRACK_IDS.indexOf(this.selection.trackId)+dir,TRACK_IDS.length)]; this.refresh();
+    this.selection.trackId=SOLO_TRACK_IDS[pmod(SOLO_TRACK_IDS.indexOf(this.selection.trackId)+dir,SOLO_TRACK_IDS.length)]; this.selection.opponent=undefined; this.refresh();
   }
   onAction(a: MenuAction) {
     if(a==='left'||a==='right') this.change(a==='left'?-1:1);

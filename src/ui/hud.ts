@@ -90,6 +90,7 @@ export class Hud {
 
   constructor(private readonly drive: DriveScene) {
     this.map=new Minimap(drive.track);
+    if (drive.track.data.endless) this.laps.element.querySelector('dl')!.style.display='none';
     const speedPanel=panel('hud-instruments',[
       h('div',{class:'hud-assists'},[this.abs,this.tcs]),this.gearFrame,this.speed,h('span',{class:'hud-kmh'},[S.hud.kmh]),this.tach]);
     const { limiterRpm,redlineRpm }=drive.vehicle.cfg.engine;
@@ -127,7 +128,8 @@ export class Hud {
     const {timer}=race;
     const {lap,current,last,best}=this.laps;
     const online=this.drive.online;
-    text(lap,online?S.online.lap(timer.lap,online.laps):S.hud.lap(timer.lap)); text(current,formatLap(timer.lapTime*1000));
+    if (this.drive.track.data.endless) { text(lap,'自由驾驶 · '+formatLap(timer.raceTime*1000)); text(current,(Math.abs(timer.lapDist)/1000).toFixed(2)+' km'); }
+    else { text(lap,online?S.online.lap(timer.lap,online.laps):S.hud.lap(timer.lap)); text(current,formatLap(timer.lapTime*1000)); }
     const previous=timer.laps.at(-1);
     text(last,previous?formatLap(previous.timeMs):S.empty);
     text(best,race.best?formatLap(race.best.lapMs):S.empty);

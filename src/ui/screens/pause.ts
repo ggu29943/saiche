@@ -33,6 +33,19 @@ export class PauseScreen implements Screen {
         online ? this.note : h('p', { class: 'pause-summary num' }, [S.pause.summary(timer?.laps.length ?? 0, best ? formatLap(best.timeMs) : S.empty)]),
       ]),
     ]);
+    const track = this.race()?.track;
+    if (track?.data.endless) {
+      const summary = this.root.querySelector('.pause-summary')!;
+      summary.textContent = '已行驶 '+(Math.abs(timer?.lapDist ?? 0)/1000).toFixed(2)+' km';
+      const label = h('label',{class:'endless-time'},['时间 ']);
+      const input = h('input',{type:'range',min:0,max:24,step:.25,'aria-label':'地图时间'});
+      input.value=String(track.timeOfDay);
+      const value=h('span',{class:'num'});
+      const refresh=()=>{ const minutes=Math.round(Number(input.value)*60)%1440; value.textContent=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0'); };
+      input.addEventListener('input',()=>{track.timeOfDay=Number(input.value); refresh();});
+      input.addEventListener('keydown',event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight')event.stopPropagation();});
+      label.append(input,value); summary.after(label); refresh();
+    }
     parent.append(this.root);
     this.mode = '';
     this.refresh();

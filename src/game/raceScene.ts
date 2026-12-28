@@ -1,5 +1,5 @@
 import { AssetManager } from '@/assets/assetManager';
-import { CARS, TRACKS } from '@/data';
+import { CARS, trackData, type SoloTrackId } from '@/data';
 import { resolveBarriers, resolveBodyGround } from '@/physics/collision';
 import { resetToTrack } from '@/physics/reset';
 import { Vehicle } from '@/physics/vehicle';
@@ -23,7 +23,7 @@ interface RaceResources {
   restore?: { track: Track; world: PhysicsWorld };
 }
 
-export async function buildRaceScene(trackId: keyof typeof TRACKS, carId: keyof typeof CARS,
+export async function buildRaceScene(trackId: SoloTrackId, carId: keyof typeof CARS,
   resources: RaceResources, quality: Quality, onProgress?: LoadProgress) {
   const { display, manager, demo, restore } = resources;
   let downloading = true, value = 0;
@@ -35,10 +35,10 @@ export async function buildRaceScene(trackId: keyof typeof TRACKS, carId: keyof 
   };
   report(0,'assets');
   manager.onProgress = (loaded,total) => { if (downloading && total) report(.43 * loaded/total,'assets'); };
-  const track = restore?.track ?? resources.track ?? new Track(TRACKS[trackId]);
+  const track = restore?.track ?? resources.track ?? new Track(trackData(trackId));
   const [level, carView] = await Promise.all([
     buildTrackScene(track, display, manager, quality, stage, resources.signal),
-    CarView.load(CARS[carId], trackId, manager),
+    CarView.load(CARS[carId], track.data.id, manager),
   ]);
   try {
     carView.setPaintEnvironment(level.scene);

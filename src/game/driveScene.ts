@@ -114,7 +114,7 @@ export class DriveScene {
     if (this.online) {
       this.ghostView = undefined;
       this.online.attach(this.level.scene, this.car);
-    } else {
+    } else if (!this.track.data.endless) {
       this.ghostView = new GhostView(this.opponent?.view ?? this.car, this.opponent ? FRIEND_GHOST_COLOR : undefined);
       this.level.scene.add(this.ghostView.root);
     }
@@ -337,6 +337,8 @@ export class DriveScene {
       }
     }
     const driving = !this.frozen && !this.suspended && (!this.race || this.race.phase === 'racing');
+    this.level.updateEndless?.(pose.pos[2], this.frozen || this.suspended ? 0 : dt);
+    this.level.environment.setTime(this.track.timeOfDay);
     this.level.tyreEffects?.draw(this.display.camera);
     this.display.draw(dt, driving && this.input?.touchAvailable);
     return steps;

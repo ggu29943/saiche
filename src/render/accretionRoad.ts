@@ -68,7 +68,7 @@ const skyFragment = `
     float fine=mix(pow(.5+.5*sin(detail),5.0),.11,smoothstep(4.0,15.0,distanceFromEye));
     float knots=.55+.45*sin(a*21.0+r*9.0+1.4*sin(a*5.0+r*1.7));
     // Retain the existing amber/dark contrast at the unchanged driving radius.
-    float hot=exp(-.80*(r-INNER));
+    float hot=exp(-.335*(r-INNER));
     float density=smoothstep(INNER,INNER+.22*RS,r)*(1.0-smoothstep(OUTER-1.6,OUTER+.4,r));
     float gaps=.12+.88*band;
     vec3 tangent=vec3(-p.z,0.,p.x)/max(r,.001);
@@ -108,7 +108,12 @@ const skyFragment = `
       float nearCritical=max(.0001,b/CRITICAL-1.0);
       float weak=2.0*RS/max(b,.001)+.60*RS*RS/pow(max(b,CRITICAL),2.0);
       float strong=max(0.,-.82*log(nearCritical)-.17);
-      float bend=min(3.06,weak+strong);
+      // This is a finite-eye two-segment approximation, not scattering from
+      // infinity. Smoothly weight the impulse for grazing/tangential rays:
+      // their closest approach lies at the eye and the bent segment must
+      // approach the original direction continuously at tLens=0.
+      float finiteWeight=smoothstep(0.,.62,tLens/length(O));
+      float bend=min(3.06,(weak+strong)*finiteWeight);
       bent=normalize(D*cos(bend)-B/max(b,.001)*sin(bend));
     }
     vec3 color=captured?vec3(.0004,.0006,.0012):cosmos(bent);
@@ -119,7 +124,7 @@ const skyFragment = `
         float t=-B.y/bent.y;
         if(t>0.&&t<OUTER*4.0){
           vec3 p=B+bent*t;
-          color=addDisk(color,diskSample(p,bent,tLens+t,false));
+          color=addDisk(color,diskSample(p,bent,tLens+t,tLens+t<2.5));
         }
       }
       // Narrow higher-order images: unresolved near-critical winding of

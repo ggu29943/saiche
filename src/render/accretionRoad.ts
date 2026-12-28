@@ -70,7 +70,7 @@ const skyFragment = `
   // A conservative analytic footprint prevents fine gas fibres shimmering at
   // the distant, grazing view. Nearby strands retain their full structure.
   float detailWeight(float frequency,float footprint){
-    return 1.0-smoothstep(.62,2.05,frequency*footprint);
+    return 1.0-smoothstep(.75,2.10,frequency*footprint);
   }
   // Finite annulus, with a differentially rotating, turbulent plasma photosphere.
   // Its density and filaments are generated in the same orbital coordinates
@@ -84,7 +84,7 @@ const skyFragment = `
     // A dense, fine-grained photosphere rather than broad luminous curls.
     // Differential orbit shear stretches small gas clumps tangentially;
     // the radial warp is deliberately shallow so the disk never looks like lava.
-    float footprint=max(.00035,distanceFromEye*.00148/max(.095,abs(incoming.y)));
+    float footprint=max(.00035,distanceFromEye*.00095/max(.095,abs(incoming.y)));
     float eddy=polarNoise(r*3.1,a,84.0);
     float swirlW=detailWeight(9.0,footprint);
     float swirl=mix(.5,polarNoise(r*9.0,a+.008*(eddy-.5),271.0),swirlW);
@@ -94,24 +94,24 @@ const skyFragment = `
     float spiral=a+.24*log(r/INNER)+.005*(swirl-.5);
     float mediumW=detailWeight(32.0,footprint);
     float medium=.5;
-    if(mediumW>.001)medium=polarNoise(warped*32.0,spiral,911.0);
+    if(mediumW>.001)medium=polarNoise(warped*32.0,spiral,619.0);
     float columnNoise=mix(.5,medium,mediumW);
     float strandW=detailWeight(88.0,footprint);
     float strand=.5;
-    if(strandW>.001)strand=polarNoise(warped*88.0+.43*medium,spiral+.0009*(swirl-.5),2029.0);
+    if(strandW>.001)strand=polarNoise(warped*88.0+.43*medium,spiral+.0009*(swirl-.5),1213.0);
     float fibreW=detailWeight(196.0,footprint);
     float fibre=.5;
-    if(fibreW>.001)fibre=polarNoise(warped*196.0+.59*strand,spiral+.00039*(medium-.5),4523.0);
+    if(fibreW>.001)fibre=polarNoise(warped*196.0+.59*strand,spiral+.00039*(medium-.5),2731.0);
     float hairW=detailWeight(376.0,footprint);
     float hair=.5;
-    if(hairW>.001)hair=polarNoise(warped*376.0+.62*fibre,spiral+.00017*(strand-.5),8353.0);
+    if(hairW>.001)hair=polarNoise(warped*376.0+.62*fibre,spiral+.00017*(strand-.5),5039.0);
 
     // Tiny smooth clumps and narrow filaments are filtered toward their
     // mean radiance at a distance, not left as flickering point sparkle.
     float ridge=mix(.18,filamentRidge(strand,4.1),strandW);
     float thread=mix(.13,filamentRidge(hair,6.0),hairW);
     float grain=mix(.43,smoothstep(.20,.86,fibre),fibreW);
-    float fleck=mix(.16,smoothstep(.60,.86,.68*fibre+.32*hair),fibreW);
+    float fleck=mix(.16,smoothstep(.59,.86,.68*fibre+.32*hair),fibreW);
     float tuft=smoothstep(.22,.76,.42*columnNoise+.33*cloud+.25*swirl);
     float column=.46+1.34*tuft+.45*eddy;
     float body=1.0-exp(-column);
@@ -119,25 +119,25 @@ const skyFragment = `
     // Concentrate the very hot white/ivory emission at the inner photosphere.
     // The driving radius is in the much cooler, coal-brown outer disk.
     // Radial radiance falloff is separate from the opaque material density.
-    float radialHeat=exp(-.95*max(0.,r-INNER-.35));
+    float radialHeat=exp(-1.50*max(0.,r-INNER-.35));
     float innerRim=gauss(r-(INNER+.69),.49);
     float hot=clamp(.88*radialHeat+.28*innerRim,0.,1.);
     float density=smoothstep(INNER,INNER+.22*RS,r)*(1.0-smoothstep(OUTER-1.6,OUTER+.4,r));
     vec3 tangent=vec3(-p.z,0.,p.x)/max(r,.001);
     float boost=pow(1.0/(1.0-.28*dot(tangent,-incoming)),2.0);
-    vec3 coal=mix(vec3(.005,.0055,.007),vec3(.12,.043,.017),hot);
-    vec3 gas=mix(vec3(.052,.038,.028),vec3(2.9,1.78,.84),hot);
-    vec3 gold=mix(vec3(.13,.090,.061),vec3(4.8,3.25,1.92),hot);
-    vec3 ivory=mix(vec3(.26,.17,.105),vec3(8.0,6.4,4.5),hot);
-    float veil=.30+.70*smoothstep(.15,.85,eddy);
-    float luminous=(.20+.80*tuft)*veil;
-    float microLight=.12+.36*grain+.24*ridge;
-    float highlights=(.14*thread+.24*fleck+.12*ridge)*luminous;
+    vec3 coal=mix(vec3(.0017,.0016,.0021),vec3(.10,.035,.012),hot);
+    vec3 gas=mix(vec3(.012,.007,.005),vec3(2.9,1.78,.84),hot);
+    vec3 gold=mix(vec3(.066,.029,.010),vec3(4.8,3.25,1.92),hot);
+    vec3 ivory=mix(vec3(.34,.146,.049),vec3(8.0,6.4,4.5),hot);
+    float veil=.68+.32*smoothstep(.15,.85,eddy);
+    float luminous=(.24+.76*tuft)*veil;
+    float microLight=.035+.28*smoothstep(.40,.85,grain)+.40*ridge;
+    float highlights=(.20*thread+.35*fleck+.12*ridge)*luminous;
     // Diffuse warm self-scattering builds a low, soft photospheric glow,
     // strongest toward the inner hot gas and at grazing viewing angles.
     float grazing=pow(1.0-clamp(abs(incoming.y),0.,1.),2.0);
-    vec3 selfScatter=vec3(.22,.105,.042)*exp(-.64*(r-INNER))*grazing*(.38+.62*body);
-    vec3 emission=(coal+gas*body*(.15+.34*tuft)+gold*microLight*luminous
+    vec3 selfScatter=vec3(.22,.105,.042)*exp(-1.10*(r-INNER))*grazing*(.38+.62*body);
+    vec3 emission=(coal+gas*body*(.085+.23*tuft)+gold*microLight*luminous
       +ivory*highlights+selfScatter)*boost;
     if(nearSurface){
       // Soft local wheel/contact footprint on the same disk intersection.
@@ -197,10 +197,10 @@ const skyFragment = `
       // Narrow white-gold photon ring and a broad, low-opacity warm halo.
       // Both depend on the actual ray impact parameter; the central capture
       // shadow remains dark and the right-hand sky remains open.
-      float warmHaze=gauss(b-CRITICAL-.42*RS,1.00*RS)*
+      float warmHaze=gauss(b-CRITICAL-.31*RS,.64*RS)*
         smoothstep(CRITICAL-.10*RS,CRITICAL+.17*RS,b);
-      color+=vec3(3.35,2.40,1.47)*(ring*.82+halo*.24)*asym;
-      color+=vec3(.35,.17,.072)*warmHaze*asym;
+      color+=vec3(3.35,2.40,1.47)*(ring*.82+halo*.15)*asym;
+      color+=vec3(.155,.076,.032)*warmHaze*asym;
     }
     // Foreground annulus intersection, including in front of the critical
     // silhouette. It is driven by the same point and orbital flow as the

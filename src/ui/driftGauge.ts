@@ -90,6 +90,7 @@ export class DriftGauge {
   ]);
   private until = -1;
   private lastAngle = 0;
+  private lastRotation = 0;
   private viewport = '';
 
   update(angleDeg: number, time: number) {
@@ -110,7 +111,11 @@ export class DriftGauge {
     const opacity = time <= this.until ? '' : String((this.until + .18 - time) / .18);
     if (this.element.style.opacity !== opacity) this.element.style.opacity = opacity;
     // 指针使用未取整的角度，读数与三级区间保留原有逻辑。
-    this.arc.marker.setAttribute('transform', 'rotate(' + markerRotation(Math.abs(angleDeg)) + ' 184 16)');
+    const rotation = markerRotation(Math.abs(angleDeg));
+    if (rotation !== this.lastRotation) {
+      this.arc.marker.setAttribute('transform', 'rotate(' + rotation + ' 184 16)');
+      this.lastRotation = rotation;
+    }
     const angle = Math.sign(angleDeg) * Math.round(Math.abs(angleDeg));
     if (angle === this.lastAngle) return;
     this.lastAngle = angle;

@@ -19,10 +19,12 @@ const skyFragment = `
   uniform float orbitAngle;
   uniform vec3 observer;
   uniform float carX;
-  const float RS=1.0;
-  const float CRITICAL=2.598076;
-  const float INNER=3.02;
-  const float OUTER=14.6;
+  // Centaurus A-inspired massive central object, deliberately compressed
+  // to game scale. Camera, orbital radius and local metres stay fixed.
+  const float RS=1.52;
+  const float CRITICAL=2.598076*RS;
+  const float INNER=3.02*RS;
+  const float OUTER=15.2;
   const float ORBIT=10.4;
   const float METRES=12.0;
   float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
@@ -65,8 +67,9 @@ const skyFragment = `
     float filament=mix(pow(.5+.5*sin(striation),3.1),.22,lod*.80);
     float fine=mix(pow(.5+.5*sin(detail),5.0),.11,smoothstep(4.0,15.0,distanceFromEye));
     float knots=.55+.45*sin(a*21.0+r*9.0+1.4*sin(a*5.0+r*1.7));
-    float hot=exp(-.17*(r-INNER));
-    float density=smoothstep(INNER,INNER+.55,r)*(1.0-smoothstep(OUTER-1.6,OUTER+.4,r));
+    // Retain the existing amber/dark contrast at the unchanged driving radius.
+    float hot=exp(-.215*(r-INNER));
+    float density=smoothstep(INNER,INNER+.55*RS,r)*(1.0-smoothstep(OUTER-1.6,OUTER+.4,r));
     float gaps=.12+.88*band;
     vec3 tangent=vec3(-p.z,0.,p.x)/max(r,.001);
     float boost=pow(1.0/(1.0-.28*dot(tangent,-incoming)),2.0);
@@ -92,7 +95,7 @@ const skyFragment = `
     vec3 O=rotateOrbit(observer,orbitAngle);
     vec3 D=rotateOrbit(normalize(vRay),orbitAngle);
     // Two-segment gravitational lens approximation. Impact parameter b comes
-    // from the actual view ray and BH center, in Schwarzschild radii. A weak
+    // from the actual view ray and BH center, in fixed orbital-space units. A weak
     // field 2/b bend grows rapidly near the critical photon capture impact
     // parameter; rays that fall below it return no background.
     float tLens=-dot(O,D);
@@ -103,7 +106,7 @@ const skyFragment = `
     vec3 bent=D;
     if(forward&&!captured){
       float nearCritical=max(.0001,b/CRITICAL-1.0);
-      float weak=2.0*RS/max(b,.001)+.60/pow(max(b,CRITICAL),2.0);
+      float weak=2.0*RS/max(b,.001)+.60*RS*RS/pow(max(b,CRITICAL),2.0);
       float strong=max(0.,-.82*log(nearCritical)-.17);
       float bend=min(3.06,weak+strong);
       bent=normalize(D*cos(bend)-B/max(b,.001)*sin(bend));
@@ -121,8 +124,8 @@ const skyFragment = `
       }
       // Narrow higher-order images: unresolved near-critical winding of
       // photons through the annulus. Energy and Doppler asymmetry are bounded.
-      float ring=gauss(b-CRITICAL-.035,.055);
-      float halo=gauss(b-CRITICAL-.16,.23);
+      float ring=gauss(b-CRITICAL-.035*RS,.055*RS);
+      float halo=gauss(b-CRITICAL-.16*RS,.23*RS);
       float asym=.65+.65*smoothstep(-.85,.85,dot(normalize(B+vec3(.0001)),normalize(cross(vec3(0.,1.,0.),O))));
       color+=vec3(1.60,.60,.24)*(ring*.68+halo*.23)*asym;
     }

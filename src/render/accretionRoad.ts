@@ -6,6 +6,10 @@ import { hash2 } from '@/math/noise';
 // the travelled distance advances an orbital chart around the hole.
 export const ACCRETION_ORBIT_RADIUS=10.4;
 const METRES_PER_RADIUS=12.0;
+// The local visual chart is an oblique chord of the annulus. At the normal
+// unchanged chase heading the central object is thirty degrees to the left;
+// the right half of the view opens into the outer disk and space.
+const CHART_INWARD_X=.5, CHART_INWARD_Z=Math.sqrt(.75);
 const skyVertex = `
   varying vec3 vRay;
   void main() {
@@ -27,6 +31,7 @@ const skyFragment = `
   const float OUTER=15.2;
   const float ORBIT=10.4;
   const float METRES=12.0;
+  const vec2 CHART_INWARD=vec2(${CHART_INWARD_X},${CHART_INWARD_Z});
   float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
   float gauss(float x,float w){return exp(-x*x/(w*w));}
   vec3 rotateOrbit(vec3 p,float angle){
@@ -74,13 +79,13 @@ const skyFragment = `
     vec3 tangent=vec3(-p.z,0.,p.x)/max(r,.001);
     float boost=pow(1.0/(1.0-.28*dot(tangent,-incoming)),2.0);
     vec3 base=mix(vec3(.009,.013,.034),vec3(.072,.022,.012),hot);
-    vec3 core=mix(vec3(.24,.075,.021),vec3(1.37,.42,.12),hot);
-    vec3 bright=mix(vec3(.73,.32,.13),vec3(2.65,1.58,.82),hot);
+    vec3 core=mix(vec3(.24,.075,.021),vec3(1.55,.56,.19),hot);
+    vec3 bright=mix(vec3(.73,.32,.13),vec3(2.85,1.87,1.03),hot);
     vec3 emission=(base+gaps*(core*(.17+.47*band)+bright*(.30*filament+.12*fine)*(.55+.45*knots)))*boost;
     if(nearSurface){
       // Soft local wheel/contact footprint on the same disk intersection.
       vec3 local=rotateOrbit(p,-orbitAngle);
-      vec2 delta=(local.xz-vec2(-ORBIT+carX/METRES,0.))*METRES;
+      vec2 delta=(local.xz-(-ORBIT*CHART_INWARD+vec2(carX/METRES,0.)))*METRES;
       float shadow=exp(-pow(delta.x/1.12,2.0)-pow(delta.y/2.25,2.0));
       emission*=1.0-.84*shadow;
     }
@@ -127,7 +132,7 @@ const skyFragment = `
       float ring=gauss(b-CRITICAL-.035*RS,.055*RS);
       float halo=gauss(b-CRITICAL-.16*RS,.23*RS);
       float asym=.65+.65*smoothstep(-.85,.85,dot(normalize(B+vec3(.0001)),normalize(cross(vec3(0.,1.,0.),O))));
-      color+=vec3(1.60,.60,.24)*(ring*.68+halo*.23)*asym;
+      color+=vec3(1.72,.90,.39)*(ring*.68+halo*.23)*asym;
     }
     // Foreground annulus intersection, including in front of the critical
     // silhouette. It is driven by the same point and orbital flow as the
@@ -201,11 +206,12 @@ export function buildAccretionRoad(scene: THREE.Scene) {
     flow.value=(flow.value+Math.max(0,dt))%40000;
     speed.value=reduced?0:Math.min(1,Math.abs(speedKmh)/240);
     sky.position.copy(camera.position);
-    // +Z is the local orbital tangent; the hole lies at +X, inward. Rotate
-    // both the camera origin and outgoing rays by the same travelled angle.
+    // Local straight driving advances a rolling orbital chart. Its inward
+    // axis falls left of the unchanged chase camera. Both real view rays and
+    // the point under the car share this center and orbital phase.
     orbitAngle.value=(-z/(ACCRETION_ORBIT_RADIUS*METRES_PER_RADIUS))%(Math.PI*2);
-    observer.value.set(-ACCRETION_ORBIT_RADIUS+camera.position.x/METRES_PER_RADIUS,
-      camera.position.y/METRES_PER_RADIUS,(camera.position.z-z)/METRES_PER_RADIUS);
+    observer.value.set(-ACCRETION_ORBIT_RADIUS*CHART_INWARD_X+camera.position.x/METRES_PER_RADIUS,
+      camera.position.y/METRES_PER_RADIUS,-ACCRETION_ORBIT_RADIUS*CHART_INWARD_Z+(camera.position.z-z)/METRES_PER_RADIUS);
     carX.value=x;
     updateStars(z);
   }

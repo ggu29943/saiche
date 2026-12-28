@@ -124,9 +124,6 @@ export class DriveScene {
   setAccretion(active:boolean) {
     if (!this.track.data.endless || !this.level.updateEndless || this.online || this.demo || this.track.accretion===active) return false;
     this.track.accretion=active;
-    // Snap the alternate chase framing before the frozen portal's first frame.
-    this.camera.reset();
-    this.camera.update(0,this.car,this.vehicle,0,this.reduced.matches);
     this.level.updateEndless(this.vehicle.pos[2],0,this.vehicle.speedKmh(),this.reduced.matches,this.vehicle.pos[0]);
     this.car.setPaintEnvironment(this.level.scene);
     this.level.tyreEffects?.reset();

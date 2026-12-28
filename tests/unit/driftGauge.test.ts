@@ -24,3 +24,9 @@ test('can move sideways and declines a placement that would hide an existing con
 test('the floating arc spans three equal sectors, centred on 30 degrees and capped at 60', () => {
   expect([0, 20, 30, 40, 60, 85].map(markerRotation)).toEqual([0, 30, 45, 60, 90, 90]);
 });
+
+test('the needle rotates continuously for fractional drift angles', () => {
+  expect(markerRotation(20.1)).toBeCloseTo(30.15, 8);
+  expect(markerRotation(20.2)).toBeCloseTo(30.3, 8);
+  expect(markerRotation(59.9)).toBeCloseTo(89.85, 8);
+});

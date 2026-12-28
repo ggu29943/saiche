@@ -37,32 +37,48 @@ function boxOf(el: HTMLElement): TouchBox {
   return { left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
 }
 
-// 车左侧的四分之一圆。零度靠车，侧滑越深，亮带越向左上延伸。
+// 车左侧的四分之一圆。零度靠车，侧滑越深，指针越向左上旋转。
 export const markerRotation = (degrees: number) => 90 * clamp(degrees / DRIFT_MAX_DEG, 0, 1);
 
-function arc(from: number, to: number, radius: number) {
-  const point = (degrees: number) => {
-    const angle = markerRotation(degrees) * Math.PI / 180;
-    return [184 - radius * Math.sin(angle), 16 + radius * Math.cos(angle)].join(' ');
-  };
-  return 'M ' + point(from) + ' A ' + radius + ' ' + radius + ' 0 0 1 ' + point(to);
+function arcPoint(degrees: number, radius: number) {
+  const angle = markerRotation(degrees) * Math.PI / 180;
+  return [184 - radius * Math.sin(angle), 16 + radius * Math.cos(angle)];
 }
 
+function arc(from: number, to: number, radius: number) {
+  return 'M ' + arcPoint(from, radius).join(' ') + ' A ' + radius + ' ' + radius + ' 0 0 1 ' + arcPoint(to, radius).join(' ');
+}
+
+let nextDialId = 0;
 function makeArc() {
   const dial = svg('svg', { viewBox: '0 0 200 200', fill: 'none', 'aria-hidden': 'true' });
-  const bands = ['good', 'amber', 'bad'].map((color, i) => {
-    const attrs = {
-      d: arc(i * 20 + .25, i * 20 + 19.75, 158), stroke: 'var(--' + color + ')', 'stroke-width': 12,
-    };
-    const fill = svg('path', { ...attrs, class: 'drift-band', pathLength: 1, 'stroke-dasharray': 1 });
-    dial.append(svg('path', { ...attrs, 'stroke-dasharray': '4 2.72', opacity: .63 }), fill);
-    return fill;
+  const id = ++nextDialId, bandId = 'drift-color-' + id, needleId = 'drift-needle-' + id;
+  const defs = svg('defs');
+  const color = svg('linearGradient', {
+    id: bandId, gradientUnits: 'userSpaceOnUse', x1: 184, y1: 174, x2: 26, y2: 16,
   });
-  const marker = svg('g', { class: 'drift-marker', stroke: '#fff' });
-  marker.append(svg('path', { d: 'M 184 151 L 184 191', 'stroke-width': 4 }),
-    svg('path', { d: 'M 186 151 L 186 191', 'stroke-width': 1.5, stroke: '#171a20' }));
-  dial.append(svg('path', { d: arc(10, 50, 172), stroke: '#fff', 'stroke-width': 1.8, opacity: .85 }), marker);
-  return { dial, marker, bands };
+  for (const [offset, ink] of [[0, 'good'], [.5, 'amber'], [1, 'bad']] as const)
+    color.append(svg('stop', { offset, 'stop-color': 'var(--' + ink + ')' }));
+  const needle = svg('linearGradient', {
+    id: needleId, gradientUnits: 'userSpaceOnUse', x1: 184, y1: 16, x2: 184, y2: 181,
+  });
+  for (const [offset, opacity] of [[0, 0], [.18, 0], [.65, .45], [1, .88]])
+    needle.append(svg('stop', { offset, 'stop-color': '#fff', 'stop-opacity': opacity }));
+  defs.append(color, needle);
+  dial.append(defs, svg('path', {
+    class: 'drift-arc', d: arc(0, DRIFT_MAX_DEG, 158), stroke: 'url(#' + bandId + ')',
+    'stroke-width': 9, opacity: .82,
+  }));
+  const ticks = svg('g', { class: 'drift-ticks', stroke: '#fff', opacity: .8 });
+  for (let degrees = 0; degrees <= DRIFT_MAX_DEG; degrees += 5) {
+    const major = degrees % 20 === 0;
+    const [x1, y1] = arcPoint(degrees, 167), [x2, y2] = arcPoint(degrees, major ? 177 : 173);
+    ticks.append(svg('line', { x1, y1, x2, y2, 'stroke-width': major ? 2.4 : 1.5 }));
+  }
+  const marker = svg('g', { class: 'drift-marker', transform: 'rotate(0 184 16)' });
+  marker.append(svg('path', { d: 'M 184 16 L 181 167 L 184 181 L 187 167 Z', fill: 'url(#' + needleId + ')' }));
+  dial.append(ticks, marker);
+  return { dial, marker };
 }
 
 export class DriftGauge {
@@ -93,6 +109,8 @@ export class DriftGauge {
     this.element.classList.add('visible');
     const opacity = time <= this.until ? '' : String((this.until + .18 - time) / .18);
     if (this.element.style.opacity !== opacity) this.element.style.opacity = opacity;
+    // 指针使用未取整的角度，读数与三级区间保留原有逻辑。
+    this.arc.marker.setAttribute('transform', 'rotate(' + markerRotation(Math.abs(angleDeg)) + ' 184 16)');
     const angle = Math.sign(angleDeg) * Math.round(Math.abs(angleDeg));
     if (angle === this.lastAngle) return;
     this.lastAngle = angle;
@@ -101,10 +119,6 @@ export class DriftGauge {
     this.arrow.hidden = angle === 0;
     this.arrow.setAttribute('aria-label', angle < 0 ? copy.tailLeft : copy.tailRight);
     this.element.dataset.zone = degrees <= 20 ? 'green' : degrees <= 40 ? 'yellow' : 'red';
-    this.arc.bands.forEach((band, i) => {
-      band.setAttribute('stroke-dashoffset', String(1 - clamp(degrees / 20 - i, 0, 1)));
-    });
-    this.arc.marker.setAttribute('transform', 'rotate(' + markerRotation(degrees) + ' 184 16)');
   }
 
   // 仅第一次显示和视口改变时读布局。编辑触屏布局后返回比赛会重新创建 HUD。

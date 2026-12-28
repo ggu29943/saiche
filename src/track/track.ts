@@ -56,6 +56,8 @@ export class Track {
   private mapOffsetY = 0;
 
   timeOfDay = 12;
+  /** Visual-only alternate world, enabled solely from the endless-drive pause menu. */
+  accretion = false;
   constructor(readonly data: TrackData) {
     if (data.endless) {
       this.length = Infinity; this.count = 2; this.step = 1000;

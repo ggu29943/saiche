@@ -94,6 +94,7 @@ export class Menu {
   private active?: { screen: Screen; layer: HTMLElement };
   private readonly nav: MenuNav;
   private transitioning = false;
+  private portalTransition = false;
   private changes = Promise.resolve();
   private carEntry?: Promise<void>;
   /** 当前所在的联机房间；不在房间里时为 undefined。 */
@@ -183,7 +184,7 @@ export class Menu {
       }, () => {
         const session = drive()?.online?.session;
         return session ? { host: session.isHost, frozen: session.frozen(), resumeIn: session.resumeIn() } : undefined;
-      }),
+      }, active => this.travelAccretion(drive, active)),
       onlineResults: new OnlineResultsScreen(() => this.online, () => { void this.show(this.online ? 'room' : 'mainMenu'); }),
       results: new ResultsScreen(race, id => { void this.show(id); }),
       settings: settingsScreen,
@@ -298,6 +299,43 @@ export class Menu {
     this.carEntry = undefined;
     if (this.id !== id) this.requestScene(id);
     return this.enqueue(id);
+  }
+
+  // The pause page stays frozen until a rendered frame of the new world is behind the cover.
+  private async travelAccretion(getDrive:()=>DriveScene|undefined, active:boolean){
+    const drive=getDrive();
+    if(this.portalTransition||this.id!=='paused'||!drive?.track.data.endless||drive.track.accretion===active||drive.online)return;
+    this.portalTransition=true;
+    const canvas=drive.display.renderer.domElement;
+    const veil=h('div',{class:'accretion-transition','aria-hidden':'true'});
+    this.root.append(veil);
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const delay=(ms:number)=>new Promise<void>(resolve=>window.setTimeout(resolve,ms));
+    const phase=(name:string)=>{
+      canvas.dataset.portalPhase=name;this.shell.dataset.portalPhase=name;veil.dataset.phase=name;
+    };
+    const available=()=>getDrive()===drive&&this.id==='paused'&&!drive.display.renderer.getContext().isContextLost()
+      &&document.visibilityState!=='hidden'&&!this.shell.inert;
+    try {
+      if(reduced){phase('fade');await delay(260);}
+      else {
+        phase('distort');await delay(340);
+        phase('monochrome');await delay(210);
+      }
+      phase('cover');
+      if(!available())return;
+      const before=drive.display.presentedFrames;
+      if(!drive.setAccretion(active))return;
+      // Two completions account for a potentially still-in-flight frame of the old world.
+      const deadline=performance.now()+5000;
+      while(available()&&drive.display.presentedFrames<before+2&&performance.now()<deadline)await delay(25);
+      if(!available())return;
+      await this.show('racing');
+      phase('reveal');await delay(reduced?300:380);
+    } finally {
+      delete canvas.dataset.portalPhase;delete this.shell.dataset.portalPhase;
+      veil.remove();this.portalTransition=false;
+    }
   }
 
   /** 第一次要用名字（多人、分享幽灵车）或点主菜单右上角的账号时，打开本地账号页。 */

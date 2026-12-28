@@ -32,6 +32,8 @@ export class RaceRenderer {
   private scene?: THREE.Scene;
   private menu: SceneMode = false;
   private inFlight: WebGLSync | null = null;
+  private completedFrames = 0;
+  get presentedFrames() { return this.completedFrames; }
   private submittedAt = 0;
   private nextSoftwareFrame = 0;
   readonly software: boolean;
@@ -234,6 +236,7 @@ export class RaceRenderer {
       if (status !== gl.WAIT_FAILED) {
         if (this.pendingFrame) this.present(this.pendingFrame);
         canvas.dataset.ready = 'true';
+        this.completedFrames++;
       }
       this.pendingFrame = undefined;
       if (this.software) {
@@ -264,6 +267,7 @@ export class RaceRenderer {
       if (this.pendingFrame) this.present(this.pendingFrame);
       this.pendingFrame = undefined;
       canvas.dataset.ready = 'true';
+      this.completedFrames++;
     }
   }
 

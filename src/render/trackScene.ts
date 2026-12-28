@@ -17,6 +17,7 @@ import { menuLandscape } from './menuLandscape';
 import { setupEnvironment } from './environment';
 import { buildWater } from './water';
 import { buildEndlessRoad } from './endlessRoad';
+import { buildAccretionRoad } from './accretionRoad';
 
 export async function buildTrackScene(track: Track, display: RaceRenderer, assets: AssetManager,
   quality = display.quality, stage?: (step: 'mesh' | 'terrain' | 'scenery') => Promise<void>, signal?: AbortSignal) {
@@ -38,8 +39,10 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
   ]);
   let disposed = false;
   let endless: Awaited<ReturnType<typeof buildEndlessRoad>> | undefined;
+  let accretion: ReturnType<typeof buildAccretionRoad> | undefined;
   function dispose() {
     disposed = true;
+    accretion?.dispose();
     endless?.dispose();
     water?.dispose();
     environment.dispose();
@@ -65,9 +68,23 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
       await checkpoint('terrain');
       endless=await buildEndlessRoad(scene,assets,mats,quality);
       await checkpoint('scenery');
-      return { scene, heightAt:endless.heightAt, environment, water, mats, setQuality(next:Quality) {
+      let inSpace=false;
+      const updateEndless=(z:number,dt:number,speed=0,reduced=false)=>{
+        if(track.accretion!==inSpace){
+          inSpace=track.accretion;
+          endless!.root.visible=!inSpace;
+          environment.setSpace(inSpace);
+          if(inSpace&&!accretion)accretion=buildAccretionRoad(scene);
+          if(accretion)accretion.root.visible=inSpace;
+        }
+        if(inSpace)accretion!.update(z,dt,speed,display.camera,reduced);
+        else endless!.update(z,dt);
+      };
+      // Graphics-context restoration reuses the same track and preserves its hidden world.
+      if(track.accretion)updateEndless(0,0);
+      return { scene, heightAt:(x:number,z:number)=>track.accretion?0:endless!.heightAt(x,z), environment, water, mats, setQuality(next:Quality) {
         environment.setQuality(next); endless!.setQuality(next); setTrackAnisotropy(mats,QUALITY[next].anisotropy);
-      }, updateEndless:(z:number,dt:number)=>endless!.update(z,dt), dispose };
+      }, updateEndless, dispose };
     }
     scene.add(buildTrackMeshes(track,mats),buildBarriers(track,mats));
     await checkpoint('terrain');

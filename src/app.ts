@@ -140,6 +140,7 @@ export class App {
       state: () => ({
         screen: this.menu?.id ?? (this.drive && !this.demo ? 'drive' : this.viewer ? 'track' : 'loading'),
         trackId: this.menu?.id === 'trackSelect' || this.menu?.id === 'loading' ? this.selection.trackId : this.drive?.track.data.endless || this.viewer?.track.data.endless ? 'endless' : this.drive?.track.data.id ?? this.viewer?.track.data.id ?? null,
+        endlessWorld: this.drive?.track.data.endless ? (this.drive.track.accretion ? 'accretion' : 'road') : null,
         carId: this.menu?.id === 'carSelect' || this.menu?.id === 'trackSelect' || this.menu?.id === 'loading'
           ? this.selection.carId : this.drive?.vehicle.cfg.id ?? null,
         carModel: this.showroom?.car?.source ?? this.drive?.car.source ?? null,

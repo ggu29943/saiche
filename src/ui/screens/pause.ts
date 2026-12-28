@@ -1,4 +1,5 @@
 import { formatLap } from '@/game/formatTime';
+import { EndlessPortalGesture } from '@/game/endlessPortal';
 import type { RaceController } from '@/game/raceController';
 import { button, stripes } from '../components';
 import { FocusList, h, type MenuAction } from '../dom';
@@ -16,12 +17,15 @@ export class PauseScreen implements Screen {
   private note?: HTMLElement;
   /** 当前显示的联机状态（变了就重建按钮）。 */
   private mode = '';
+  private traveling = false;
 
   constructor(private readonly race: () => RaceController | undefined,
     private readonly choose: (screen: Choice) => void,
-    private readonly online: () => OnlinePause | undefined = () => undefined) {}
+    private readonly online: () => OnlinePause | undefined = () => undefined,
+    private readonly portal?: (active:boolean) => Promise<void>) {}
 
   mount(parent: HTMLElement) {
+    this.traveling=false;
     const timer = this.race()?.timer;
     const best = timer?.fastestValidLap;
     const online = this.online();
@@ -37,19 +41,38 @@ export class PauseScreen implements Screen {
     if (track?.data.endless) {
       const summary = this.root.querySelector('.pause-summary')!;
       summary.textContent = '已行驶 '+(Math.abs(timer?.lapDist ?? 0)/1000).toFixed(2)+' km';
-      const label = h('label',{class:'endless-time'},['时间 ']);
-      const input = h('input',{type:'range',min:0,max:24,step:.25,'aria-label':'地图时间'});
-      input.value=String(track.timeOfDay);
-      const value=h('span',{class:'num'});
-      const refresh=()=>{ const minutes=Math.round(Number(input.value)*60)%1440; value.textContent=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0'); };
-      input.addEventListener('input',()=>{track.timeOfDay=Number(input.value); refresh();});
-      input.addEventListener('keydown',event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight')event.stopPropagation();});
-      label.append(input,value); summary.after(label); refresh();
+      if(track.accretion){
+        summary.textContent='吸积盘 · '+summary.textContent;
+      } else {
+        const gesture=new EndlessPortalGesture(track.timeOfDay);
+        const label = h('label',{class:'endless-time'},['时间 ']);
+        const input = h('input',{type:'range',min:0,max:24,step:.25,'aria-label':'地图时间'});
+        input.value=String(track.timeOfDay);
+        const value=h('span',{class:'num'});
+        const refresh=()=>{ const minutes=Math.round(Number(input.value)*60); value.textContent=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0'); };
+        input.addEventListener('input',()=>{
+          if(this.traveling)return;
+          track.timeOfDay=Number(input.value);refresh();
+          if(gesture.sample(track.timeOfDay,performance.now()))this.travel(true);
+        });
+        input.addEventListener('keydown',event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'||event.key==='Home'||event.key==='End')event.stopPropagation();});
+        label.append(input,value); summary.after(label); refresh();
+      }
     }
     parent.append(this.root);
     this.mode = '';
     this.refresh();
     window.addEventListener('keydown', this.resumeKey);
+  }
+
+  private travel(active:boolean){
+    const root=this.root;
+    if(!root||!this.portal||this.traveling)return;
+    this.traveling=true;root.inert=true;
+    void this.portal(active).catch(error=>console.warn('[accretion] portal interrupted',error)).finally(()=>{
+      if(this.root!==root)return;
+      this.traveling=false;root.inert=false;
+    });
   }
 
   private actions(online: OnlinePause | undefined): (readonly [string, Choice])[] {
@@ -74,7 +97,8 @@ export class PauseScreen implements Screen {
     }
     if (mode === this.mode) return;
     this.mode = mode;
-    const choices = this.actions(online).map(([label, screen]) => button(label, () => this.choose(screen), 'main-menu-button pause-choice'));
+    const choices = this.actions(online).map(([label, screen]) => button(label, () => {if(!this.traveling)this.choose(screen);}, 'main-menu-button pause-choice'));
+    if(!online&&this.race()?.track.accretion&&this.portal)choices.splice(1,0,button('返回公路',()=>this.travel(false),'main-menu-button pause-choice'));
     this.root.querySelector('.pause-actions')!.replaceChildren(...choices);
     this.focus?.dispose();
     this.focus = new FocusList(choices);
@@ -86,7 +110,7 @@ export class PauseScreen implements Screen {
   }
 
   /** 房主暂停中不能用 P / 返回键自己回到比赛。 */
-  private get canResume() { return !this.online()?.frozen; }
+  private get canResume() { return !this.traveling && !this.online()?.frozen; }
 
   private resumeKey = (event: KeyboardEvent) => {
     if (event.code === 'KeyP' && this.canResume && !this.root?.closest('[inert]') && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -96,12 +120,14 @@ export class PauseScreen implements Screen {
   };
 
   onAction(action: MenuAction) {
+    if(this.traveling)return;
     if (action === 'up' || action === 'down') this.focus?.move(action === 'up' ? -1 : 1);
     if (action === 'confirm') this.focus?.confirm();
     if (action === 'back' && this.canResume) this.choose('racing');
   }
 
   unmount() {
+    this.traveling=false;
     window.removeEventListener('keydown', this.resumeKey);
     this.focus?.dispose();
     this.focus = undefined;

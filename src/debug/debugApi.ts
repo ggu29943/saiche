@@ -2,6 +2,7 @@ export interface DebugApi {
   state(): {
     screen: string;                 // 当前界面 id，见 07 §7.1
     trackId: string | null; carId: string | null;
+    endlessWorld: 'road' | 'accretion' | null;
     carModel: 'glb' | 'placeholder' | null; paint: number | null;
     speedKmh: number; rpm: number; gear: number;
     peakCarImpact: number;

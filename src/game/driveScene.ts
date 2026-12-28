@@ -86,6 +86,7 @@ export class DriveScene {
   }
 
   startGrid(light: (count: number) => void) {
+    this.setAccretion(false);
     this.ghostView?.dispose();
     this.progressS = this.track.data.startS - this.track.data.spawnBehindStart;
     if (this.online) {
@@ -118,6 +119,15 @@ export class DriveScene {
       this.ghostView = new GhostView(this.opponent?.view ?? this.car, this.opponent ? FRIEND_GHOST_COLOR : undefined);
       this.level.scene.add(this.ghostView.root);
     }
+  }
+
+  setAccretion(active:boolean) {
+    if (!this.track.data.endless || !this.level.updateEndless || this.online || this.demo || this.track.accretion===active) return false;
+    this.track.accretion=active;
+    this.level.updateEndless(this.vehicle.pos[2],0,this.vehicle.speedKmh(),this.reduced.matches);
+    this.car.setPaintEnvironment(this.level.scene);
+    this.level.tyreEffects?.reset();
+    return true;
   }
 
   setPaused(paused: boolean) {
@@ -338,7 +348,7 @@ export class DriveScene {
     }
     const driving = !this.frozen && !this.suspended && (!this.race || this.race.phase === 'racing');
     if (this.level.updateEndless) {
-      this.level.updateEndless(pose.pos[2], this.frozen || this.suspended ? 0 : dt);
+      this.level.updateEndless(pose.pos[2], this.frozen || this.suspended ? 0 : dt, this.vehicle.speedKmh(),this.reduced.matches);
       this.level.environment.setTime(this.track.timeOfDay);
     }
     this.level.tyreEffects?.draw(this.display.camera);

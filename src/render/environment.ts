@@ -67,7 +67,8 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
   scene.environment = reflection.texture;
   scene.environmentIntensity = coastal ? env.ambientEnvIntensity * env.exposure : .45;
   scene.backgroundIntensity = env.exposure;
-  scene.fog = new THREE.Fog(coastal ? '#D99D79' : env.fogColor, env.fogNear, env.fogFar);
+  const roadFog = new THREE.Fog(coastal ? '#D99D79' : env.fogColor, env.fogNear, env.fogFar);
+  scene.fog = roadFog;
 
   const canopy = 'sky' in reflection ? { sky: reflection.sky.multiplyScalar(scene.environmentIntensity), sun: dir }
     : canopyLight(renderer, reflection, scene.fog.color, scene.environmentIntensity, dir);
@@ -76,10 +77,11 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
   sun.castShadow = true;
   sun.shadow.bias = -.0004;
   sun.shadow.normalBias = .02;
-  let texel = 0;
+  let texel = 0, currentQuality = quality, space = false;
   function setQuality(next: Quality) {
+    currentQuality = next;
     const { shadowMapSize: size, shadowRange: range, shadows } = QUALITY[next];
-    sun.castShadow = shadows;
+    sun.castShadow = !space && shadows;
     if (sun.shadow.mapSize.x !== size) {
       sun.shadow.dispose();
       sun.shadow.map = null;
@@ -100,7 +102,7 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
   let currentTime=NaN;
   const lastPosition=new THREE.Vector3();
   function setTime(hour:number) {
-    if(!track.data.endless||hour===currentTime)return;
+    if(!track.data.endless||space||hour===currentTime)return;
     currentTime=hour;
     const angle=(hour-6)/24*Math.PI*2;
     const elev=Math.sin(angle)*.87;
@@ -114,18 +116,39 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
     sun.color.copy(night?new THREE.Color('#9ab7ef'):warm); sun.intensity=night?.22:env.sunIntensity*daylight;
     scene.environmentIntensity=night?.075:.025+.425*daylight;
     const dark=new THREE.Color('#101a30');
-    (scene.fog as THREE.Fog).color.copy(dark).lerp(new THREE.Color('#c9d6e3').lerp(new THREE.Color('#d19983'),dusk),daylight);
+    roadFog.color.copy(dark).lerp(new THREE.Color('#c9d6e3').lerp(new THREE.Color('#d19983'),dusk),daylight);
     if(sky){sky.visible=!night; sky.material.uniforms.sunPosition.value.copy(dir);}
     if(clouds){clouds.dome.visible=!night;clouds.dome.material.uniforms.sunColor.value.copy(warm);}
     scene.background=night?dark:null;
     // Update the shadow anchor even while the time slider is changed from a paused screen.
     update(lastPosition);
   }
+  function setSpace(active:boolean) {
+    if(!track.data.endless||space===active)return;
+    space=active;
+    if(active){
+      if(sky)sky.visible=false;
+      if(clouds)clouds.dome.visible=false;
+      if(marker)marker.visible=false;
+      scene.background=new THREE.Color('#03040a');
+      scene.fog=null;
+      scene.environmentIntensity=.38;
+      sun.color.set('#ffb987');sun.intensity=2.25;sun.castShadow=false;
+      dir.set(-.42,.62,.50).normalize();
+      right.crossVectors(dir,new THREE.Vector3(0,1,0)).normalize();up.crossVectors(right,dir).normalize();
+      update(lastPosition);
+    } else {
+      if(marker)marker.visible=true;
+      scene.fog=roadFog;
+      sun.castShadow=QUALITY[currentQuality].shadows;
+      currentTime=NaN;setTime(track.timeOfDay);
+    }
+  }
   function update(carPos: THREE.Vector3, cameraPos = carPos) {
     lastPosition.copy(carPos);
     if(track.data.endless&&sky){sky.position.copy(cameraPos);sky.updateMatrix();}
-    if(track.data.endless&&currentTime!==track.timeOfDay){setTime(track.timeOfDay);return;}
-    clouds?.update();
+    if(track.data.endless&&!space&&currentTime!==track.timeOfDay){setTime(track.timeOfDay);return;}
+    if(!space)clouds?.update();
     const x = Math.round(carPos.dot(right) / texel) * texel;
     const y = Math.round(carPos.dot(up) / texel) * texel;
     sun.target.position.copy(right).multiplyScalar(x).addScaledVector(up, y).addScaledVector(dir, carPos.dot(dir));
@@ -152,5 +175,5 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
     sun.dispose();
   }
   setTime(track.timeOfDay);
-  return { sun, canopy, update, setTime, setQuality, dispose };
+  return { sun, canopy, update, setTime, setSpace, setQuality, dispose };
 }

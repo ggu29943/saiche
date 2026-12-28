@@ -169,5 +169,5 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     // Train meshes are disposed by trackScene's existing scene disposal.
   }
   update(0,0);
-  return {update,setQuality,dispose,heightAt:endlessTerrain};
+  return {root,update,setQuality,dispose,heightAt:endlessTerrain};
 }

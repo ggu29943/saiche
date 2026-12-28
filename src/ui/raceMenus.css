@@ -43,3 +43,35 @@
 .endless-time { display:flex; align-items:center; gap:14px; margin-top:14px; color:var(--text); font:600 16px/1.4 var(--font); }
 .endless-time input { flex:1; min-width:0; accent-color:var(--accent); touch-action:pan-x; }
 .endless-time span { min-width:54px; text-align:right; }
+
+/* A single short distortion and monochrome cut, never a strobe. */
+#ui > .accretion-transition {
+  position:absolute;inset:0;z-index:30;pointer-events:auto;background:transparent;
+}
+canvas[data-portal-phase="distort"], .menu-shell[data-portal-phase="distort"] {
+  animation:accretion-distort 340ms cubic-bezier(.3,.05,.4,1) both;
+}
+.accretion-transition[data-phase="distort"] {
+  background:repeating-linear-gradient(0deg,transparent 0 4px,rgba(36,13,57,.08) 4px 6px);
+}
+canvas[data-portal-phase="monochrome"], .menu-shell[data-portal-phase="monochrome"] {
+  filter:grayscale(1) contrast(1.32);
+}
+.accretion-transition[data-phase="monochrome"] {
+  animation:accretion-cover 210ms ease-in forwards;
+}
+.accretion-transition[data-phase="fade"] { animation:accretion-cover 260ms ease-in-out forwards; }
+.accretion-transition[data-phase="cover"] { background:#020308; }
+.accretion-transition[data-phase="reveal"] { animation:accretion-reveal 380ms ease-out forwards; }
+@keyframes accretion-distort {
+  0% { transform:none;filter:none; }
+  30% { transform:scale(1.035,1.012) skewX(-1.6deg);filter:contrast(1.06) saturate(.68); }
+  64% { transform:scale(1.011,1.027) skewX(.8deg);filter:saturate(.24) hue-rotate(-24deg); }
+  100% { transform:scale(1.012);filter:grayscale(.8); }
+}
+@keyframes accretion-cover { from {background:rgba(2,3,8,0);} to {background:#020308;} }
+@keyframes accretion-reveal { from {background:#020308;} to {background:rgba(2,3,8,0);} }
+@media(prefers-reduced-motion:reduce) {
+  canvas[data-portal-phase],.menu-shell[data-portal-phase] {animation:none;filter:none;transform:none;}
+  .accretion-transition[data-phase="reveal"] {animation-duration:300ms;}
+}

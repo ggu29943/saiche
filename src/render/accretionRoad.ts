@@ -83,45 +83,48 @@ const skyFragment = `
     float a=phi-omega;
     // Large eddies bend the streamlines. An azimuthally stretched lattice
     // then forms winding fibres with broken, folding, sheared ends.
-    float eddy=polarNoise(r*1.35,a,11.0);
-    float swirl=polarNoise(r*3.65,a+.18*(eddy-.5),21.0);
-    float warped=r+.46*(eddy-.5)+.19*(swirl-.5);
-    float spiral=a+.37*log(r/INNER)+.13*(swirl-.5);
+    float eddy=polarNoise(r*2.15,a,53.0);
+    float swirl=polarNoise(r*5.9,a+.045*(eddy-.5),161.0);
+    // Shorter azimuthal correlations make the streaming fibres break into
+    // whorls and gas knots rather than a continuous polished ribbon.
+    float cloud=polarNoise(r*8.5+1.1*swirl,a+.012*(eddy-.5),410.0);
+    float warped=r+.37*(eddy-.5)+.18*(swirl-.5)+.073*(cloud-.5);
+    float spiral=a+.37*log(r/INNER)+.045*(swirl-.5);
     float footprint=max(.00035,distanceFromEye*.00165/max(.09,abs(incoming.y)));
     float mediumW=detailWeight(12.0,footprint);
-    float medium=polarNoise(warped*12.0,spiral,38.0);
+    float medium=polarNoise(warped*12.0,spiral,197.0);
     float columnNoise=mix(.5,medium,mediumW);
     float strandW=detailWeight(37.0,footprint);
     float strand=.5;
-    if(strandW>.001)strand=polarNoise(warped*37.0+1.6*medium,spiral+.065*(swirl-.5),79.0);
+    if(strandW>.001)strand=polarNoise(warped*37.0+1.6*medium,spiral+.008*(swirl-.5),521.0);
     float fibreW=detailWeight(103.0,footprint);
     float fibre=.5;
-    if(fibreW>.001)fibre=polarNoise(warped*103.0+2.2*strand,spiral+.025*(medium-.5),149.0);
+    if(fibreW>.001)fibre=polarNoise(warped*103.0+2.2*strand,spiral+.003*(medium-.5),1337.0);
     float hairW=detailWeight(205.0,footprint);
     float hair=.5;
-    if(hairW>.001)hair=polarNoise(warped*205.0+2.4*fibre,spiral+.013*(strand-.5),251.0);
+    if(hairW>.001)hair=polarNoise(warped*205.0+2.4*fibre,spiral+.0015*(strand-.5),2483.0);
     float ridges=mix(.19,filamentRidge(strand,4.6),strandW);
     float wisps=mix(.10,filamentRidge(fibre,7.0),fibreW);
     float threads=mix(.065,filamentRidge(hair,10.0),hairW);
     // The bright photosphere is layered over a cooler, thick gas column.
     // A wide turbulent dark lane absorbs its glow without revealing stars.
-    float lane=smoothstep(.19,.78,.55*columnNoise+.29*swirl+.16*eddy);
-    float thick=.18+1.85*lane+.52*eddy;
+    float lane=smoothstep(.33,.75,.45*columnNoise+.34*cloud+.21*swirl);
+    float thick=.14+1.68*lane+.44*eddy;
     float body=1.0-exp(-thick);
     float hot=exp(-.335*(r-INNER));
-    float heat=clamp(.72*hot+.23*swirl+.22*eddy+.13*ridges,0.0,1.0);
+    float heat=clamp(.72*hot+.20*swirl+.16*eddy+.19*cloud+.12*ridges,0.0,1.0);
     float density=smoothstep(INNER,INNER+.22*RS,r)*(1.0-smoothstep(OUTER-1.6,OUTER+.4,r));
     vec3 tangent=vec3(-p.z,0.,p.x)/max(r,.001);
     float boost=pow(1.0/(1.0-.28*dot(tangent,-incoming)),2.0);
-    vec3 cold=mix(vec3(.007,.009,.019),vec3(.064,.018,.008),heat);
-    vec3 gas=mix(vec3(.105,.025,.010),vec3(.77,.22,.058),heat);
-    vec3 amber=mix(vec3(.43,.13,.032),vec3(1.48,.69,.20),heat);
-    vec3 white=mix(vec3(1.12,.55,.17),vec3(3.05,2.12,1.02),heat);
-    float veil=.42+.58*smoothstep(.18,.77,eddy);
-    float luminous=(.13+.87*lane)*veil;
-    vec3 emission=(cold+gas*body*(.23+.48*lane)
-      +amber*luminous*(.12+.65*ridges)
-      +white*(.40*wisps+.19*threads)*luminous*(.48+.52*ridges))*boost;
+    vec3 cold=mix(vec3(.006,.009,.020),vec3(.050,.015,.009),heat);
+    vec3 gas=mix(vec3(.073,.021,.012),vec3(.49,.14,.038),heat);
+    vec3 amber=mix(vec3(.31,.105,.035),vec3(1.15,.55,.19),heat);
+    vec3 white=mix(vec3(.96,.52,.21),vec3(3.20,2.36,1.30),heat);
+    float veil=.24+.76*smoothstep(.27,.78,.62*cloud+.38*eddy);
+    float luminous=(.065+.935*pow(lane,1.28))*veil;
+    vec3 emission=(cold+gas*body*(.11+.33*lane)
+      +amber*luminous*(.065+.48*ridges)
+      +white*(.46*wisps+.23*threads)*luminous*(.38+.62*ridges))*boost;
     if(nearSurface){
       // Soft local wheel/contact footprint on the same disk intersection.
       vec3 local=rotateOrbit(p,-orbitAngle);

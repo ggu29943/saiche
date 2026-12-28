@@ -15,7 +15,7 @@ concurrency:
 jobs:
   validate-preview:
     if: github.ref == 'refs/heads/1.5.1'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,12 +24,20 @@ jobs:
           cache: npm
       - name: Export original train meshes from Blender
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends blender
-          blender --background --factory-startup --python scripts/build-endless-train.py
+          if [ ! -s public/assets/scenery/endless-locomotive.glb ] || [ ! -s public/assets/scenery/endless-coach.glb ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends blender python3-numpy python3-pil
+            blender --background --factory-startup --python-exit-code 1 --python scripts/build-endless-train.py
+          fi
+          test -s public/assets/scenery/endless-locomotive.glb
+          test -s public/assets/scenery/endless-coach.glb
       - run: npm ci
       - run: npm run build
       - run: npm run test:unit
+      - name: Install headless Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Drive the endless highway in Chromium
+        run: npx playwright test tests/e2e/endless.spec.ts --project=desktop --trace off
       - name: Save Blender exports on preview branch only
         run: |
           git add public/assets/scenery/endless-locomotive.glb public/assets/scenery/endless-coach.glb
@@ -42,4 +50,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: endless-road-preview
-          path: dist/
+          path: |
+            dist/
+            test-results/
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: endless-road-test-failure
+          path: test-results/

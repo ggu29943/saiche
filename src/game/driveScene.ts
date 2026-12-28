@@ -337,8 +337,10 @@ export class DriveScene {
       }
     }
     const driving = !this.frozen && !this.suspended && (!this.race || this.race.phase === 'racing');
-    this.level.updateEndless?.(pose.pos[2], this.frozen || this.suspended ? 0 : dt);
-    this.level.environment.setTime(this.track.timeOfDay);
+    if (this.level.updateEndless) {
+      this.level.updateEndless(pose.pos[2], this.frozen || this.suspended ? 0 : dt);
+      this.level.environment.setTime(this.track.timeOfDay);
+    }
     this.level.tyreEffects?.draw(this.display.camera);
     this.display.draw(dt, driving && this.input?.touchAvailable);
     return steps;

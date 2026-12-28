@@ -108,10 +108,11 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
     right.crossVectors(dir,new THREE.Vector3(0,1,0)).normalize(); up.crossVectors(right,dir).normalize();
     const daylight=Math.max(0,Math.min(1,(dir.y+.08)/.28));
     const night=dir.y<-.08;
+    if(night){dir.y=Math.max(.25,-dir.y);dir.normalize();right.crossVectors(dir,new THREE.Vector3(0,1,0)).normalize();up.crossVectors(right,dir).normalize();}
     const dusk=Math.max(0,1-Math.abs(dir.y)/.32)*daylight;
     const warm=new THREE.Color('#fff5dc').lerp(new THREE.Color('#ff9b62'),dusk);
-    sun.color.copy(warm); sun.intensity=env.sunIntensity*daylight;
-    scene.environmentIntensity=.025+.425*daylight;
+    sun.color.copy(night?new THREE.Color('#9ab7ef'):warm); sun.intensity=night?.22:env.sunIntensity*daylight;
+    scene.environmentIntensity=night?.075:.025+.425*daylight;
     const dark=new THREE.Color('#101a30');
     (scene.fog as THREE.Fog).color.copy(dark).lerp(new THREE.Color('#c9d6e3').lerp(new THREE.Color('#d19983'),dusk),daylight);
     if(sky){sky.visible=!night; sky.material.uniforms.sunPosition.value.copy(dir);}

@@ -49,34 +49,79 @@ const skyFragment = `
     color+=vec3(1.0,.77,.56)*starField(uv*vec2(153.,108.),31.,.037)*1.30;
     return color;
   }
-  // Finite annulus; dark gaps and winding streams arise from its polar radius
-  // and azimuth, not from an unrelated screen-space road texture.
+  // Smooth periodic angular noise: the lattice wraps at a complete orbit,
+  // avoiding seams at atan's branch cut. Hashes are arithmetic rather than
+  // trigonometric, and all octaves have fixed bounded cost.
+  float plasmaHash(vec2 p){
+    vec3 q=fract(vec3(p.xyx)*.1031);
+    q+=dot(q,q.yzx+33.33);
+    return fract((q.x+q.y)*q.z);
+  }
+  float polarNoise(float rad,float angle,float cells){
+    vec2 p=vec2(rad,fract(angle*.15915494309)*cells);
+    vec2 i=floor(p), f=fract(p), u=f*f*(3.0-2.0*f);
+    float y0=i.y, y1=mod(i.y+1.0,cells);
+    return mix(mix(plasmaHash(vec2(i.x,y0)),plasmaHash(vec2(i.x+1.0,y0)),u.x),
+      mix(plasmaHash(vec2(i.x,y1)),plasmaHash(vec2(i.x+1.0,y1)),u.x),u.y);
+  }
+  float filamentRidge(float n,float sharpness){
+    return pow(clamp(1.0-abs(n*2.0-1.0),0.0,1.0),sharpness);
+  }
+  // A conservative analytic footprint prevents fine gas fibres shimmering at
+  // the distant, grazing view. Nearby strands retain their full structure.
+  float detailWeight(float frequency,float footprint){
+    return 1.0-smoothstep(.62,2.05,frequency*footprint);
+  }
+  // Finite annulus, with a differentially rotating, turbulent plasma photosphere.
+  // Its density and filaments are generated in the same orbital coordinates
+  // at the player, far side and lensed images: nothing is painted in screen space.
   vec4 diskSample(vec3 p,vec3 incoming,float distanceFromEye,bool nearSurface){
     float r=length(p.xz);
     if(r<INNER||r>OUTER+.8)return vec4(0.);
     float phi=atan(p.z,p.x);
     float omega=flow*.76*pow(4.0/max(r,3.0),1.5);
     float a=phi-omega;
-    float broad=r*3.4+.78*sin(a*4.0+r*.83)+.42*sin(a*7.0-r*.22);
-    float striation=r*12.2+1.37*sin(a*8.0+r*1.47)+.67*sin(a*17.0-r*2.1);
-    float detail=r*37.0+2.4*sin(a*15.0+r*3.9);
-    // Mip-like attenuation of sub-pixel filaments at a grazing angle; bounded
-    // analytic math is cheaper than expensive per-pixel integration.
-    float lod=smoothstep(7.0,26.0,distanceFromEye);
-    float band=pow(.5+.5*sin(broad),1.7);
-    float filament=mix(pow(.5+.5*sin(striation),3.1),.22,lod*.80);
-    float fine=mix(pow(.5+.5*sin(detail),5.0),.11,smoothstep(4.0,15.0,distanceFromEye));
-    float knots=.55+.45*sin(a*21.0+r*9.0+1.4*sin(a*5.0+r*1.7));
-    // Retain the existing amber/dark contrast at the unchanged driving radius.
+    // Large eddies bend the streamlines. An azimuthally stretched lattice
+    // then forms winding fibres with broken, folding, sheared ends.
+    float eddy=polarNoise(r*1.35,a,11.0);
+    float swirl=polarNoise(r*3.65,a+.18*(eddy-.5),21.0);
+    float warped=r+.46*(eddy-.5)+.19*(swirl-.5);
+    float spiral=a+.37*log(r/INNER)+.13*(swirl-.5);
+    float footprint=max(.00035,distanceFromEye*.00165/max(.09,abs(incoming.y)));
+    float mediumW=detailWeight(12.0,footprint);
+    float medium=polarNoise(warped*12.0,spiral,38.0);
+    float columnNoise=mix(.5,medium,mediumW);
+    float strandW=detailWeight(37.0,footprint);
+    float strand=.5;
+    if(strandW>.001)strand=polarNoise(warped*37.0+1.6*medium,spiral+.065*(swirl-.5),79.0);
+    float fibreW=detailWeight(103.0,footprint);
+    float fibre=.5;
+    if(fibreW>.001)fibre=polarNoise(warped*103.0+2.2*strand,spiral+.025*(medium-.5),149.0);
+    float hairW=detailWeight(205.0,footprint);
+    float hair=.5;
+    if(hairW>.001)hair=polarNoise(warped*205.0+2.4*fibre,spiral+.013*(strand-.5),251.0);
+    float ridges=mix(.19,filamentRidge(strand,4.6),strandW);
+    float wisps=mix(.10,filamentRidge(fibre,7.0),fibreW);
+    float threads=mix(.065,filamentRidge(hair,10.0),hairW);
+    // The bright photosphere is layered over a cooler, thick gas column.
+    // A wide turbulent dark lane absorbs its glow without revealing stars.
+    float lane=smoothstep(.19,.78,.55*columnNoise+.29*swirl+.16*eddy);
+    float thick=.18+1.85*lane+.52*eddy;
+    float body=1.0-exp(-thick);
     float hot=exp(-.335*(r-INNER));
+    float heat=clamp(.72*hot+.23*swirl+.22*eddy+.13*ridges,0.0,1.0);
     float density=smoothstep(INNER,INNER+.22*RS,r)*(1.0-smoothstep(OUTER-1.6,OUTER+.4,r));
-    float gaps=.12+.88*band;
     vec3 tangent=vec3(-p.z,0.,p.x)/max(r,.001);
     float boost=pow(1.0/(1.0-.28*dot(tangent,-incoming)),2.0);
-    vec3 base=mix(vec3(.009,.013,.034),vec3(.072,.022,.012),hot);
-    vec3 core=mix(vec3(.24,.075,.021),vec3(1.55,.56,.19),hot);
-    vec3 bright=mix(vec3(.73,.32,.13),vec3(2.85,1.87,1.03),hot);
-    vec3 emission=(base+gaps*(core*(.17+.47*band)+bright*(.30*filament+.12*fine)*(.55+.45*knots)))*boost;
+    vec3 cold=mix(vec3(.007,.009,.019),vec3(.064,.018,.008),heat);
+    vec3 gas=mix(vec3(.105,.025,.010),vec3(.77,.22,.058),heat);
+    vec3 amber=mix(vec3(.43,.13,.032),vec3(1.48,.69,.20),heat);
+    vec3 white=mix(vec3(1.12,.55,.17),vec3(3.05,2.12,1.02),heat);
+    float veil=.42+.58*smoothstep(.18,.77,eddy);
+    float luminous=(.13+.87*lane)*veil;
+    vec3 emission=(cold+gas*body*(.23+.48*lane)
+      +amber*luminous*(.12+.65*ridges)
+      +white*(.40*wisps+.19*threads)*luminous*(.48+.52*ridges))*boost;
     if(nearSurface){
       // Soft local wheel/contact footprint on the same disk intersection.
       vec3 local=rotateOrbit(p,-orbitAngle);

@@ -34,10 +34,6 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run test:unit
-      - name: Install headless Chromium
-        run: npx playwright install --with-deps chromium
-      - name: Drive the endless highway in Chromium
-        run: npx playwright test tests/e2e/endless.spec.ts --project=desktop --trace off
       - name: Save Blender exports on preview branch only
         run: |
           git add public/assets/scenery/endless-locomotive.glb public/assets/scenery/endless-coach.glb
@@ -47,12 +43,18 @@ jobs:
             git commit -m "assets: export original low-poly train from Blender"
             git push origin HEAD:refs/heads/1.5.1
           fi
+      - name: Install headless Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Drive the endless highway in Chromium
+        run: npx playwright test tests/e2e/endless.spec.ts --project=desktop --trace off
       - uses: actions/upload-artifact@v4
         with:
           name: endless-road-preview
-          path: |
-            dist/
-            test-results/
+          path: dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: endless-road-day-night-screenshots
+          path: test-results/**/*.png
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

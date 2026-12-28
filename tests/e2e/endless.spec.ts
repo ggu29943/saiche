@@ -16,7 +16,7 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   await page.evaluate(()=>window.__apex.setInputOverride(null));
   await page.evaluate(async()=>{await window.__apex.startRace('endless','hatch');window.__apex.skipCountdown();});
   await page.waitForFunction(()=>window.__apex.state().screen==='racing');
-  await expect(page.locator('.hud-lap')).toContainText('自由驾驶');
+  await expect(page.locator('.hud:not(.touch-hud-placeholder) .hud-lap')).toContainText('自由驾驶');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('slider',{name:'地图时间'})).toBeVisible();
   await page.getByRole('slider',{name:'地图时间'}).fill('0');

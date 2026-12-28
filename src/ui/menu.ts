@@ -375,7 +375,7 @@ export class Menu {
       this.shell.classList.toggle('is-dialog', ['settings', 'account', 'help', 'ghosts', 'playMode', 'lobby', 'room', 'onlineResults'].includes(id));
       this.shell.classList.toggle('is-front', id === 'title' || id === 'mainMenu');
       this.shell.classList.toggle('is-race-dialog', id === 'paused' || id === 'results' || (id === 'settings' && this.settingsReturn === 'paused'));
-      const layer = h('div', { class: id === 'racing' ? 'menu-layer' : 'menu-layer screen-enter' });
+      const layer = h('div', { class: id === 'racing' ? 'menu-layer race-live-layer' : 'menu-layer screen-enter' });
       const screen = this.screens[id];
       this.shell.append(layer);
       try { screen.mount(layer); slantLayout(layer); }

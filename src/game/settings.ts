@@ -30,7 +30,7 @@ export type SettingsPatch = {
 
 const key = STORAGE_PREFIX + 'settings.v1';
 const qualities: readonly QualityLevel[] = ['auto', 'low', 'medium', 'high'];
-const cameras: readonly CameraMode[] = ['chase', 'chaseFar', 'hood', 'bumper'];
+const cameras: readonly CameraMode[] = ['chase', 'chaseFar', 'hood', 'bumper', 'free'];
 const listeners = new Set<(next: Settings) => void>();
 let current = structuredClone(DEFAULT_SETTINGS);
 

@@ -89,9 +89,9 @@ const skyFragment = `
       float shadow=exp(-pow(delta.x/1.12,2.0)-pow(delta.y/2.25,2.0));
       emission*=1.0-.84*shadow;
     }
-    float alpha=density*mix(.52,.98,1.0-smoothstep(4.0,24.0,distanceFromEye));
-    alpha*=.65+.35*band;
-    return vec4(emission*density,clamp(alpha*.96,0.,.96));
+    // The visible disk body is optically thick, including its dark gaps;
+    // only the finite inner/outer rims smoothly fade into open space.
+    return vec4(emission*density,density);
   }
   vec3 addDisk(vec3 col,vec4 layer){
     return col*(1.0-layer.a)+layer.rgb;

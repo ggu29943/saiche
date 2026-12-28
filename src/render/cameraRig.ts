@@ -5,7 +5,7 @@ import type { Vehicle } from '@/physics/vehicle';
 import type { CarView } from './carView';
 import type { Track } from '@/track/track';
 
-const modes = ['chase', 'chaseFar', 'hood', 'bumper'] as const;
+const modes = ['chase', 'chaseFar', 'hood', 'bumper', 'free'] as const;
 export type CameraMode = typeof modes[number];
 export interface ChaseFraming {
   distance: number; height: number; lookAhead: number; lookHeight: number;
@@ -34,6 +34,8 @@ export class CameraRig {
   private readonly offsetAxis = new Vector3();
   private elapsed = 0;
   private impactAmplitude = 0;
+  private orbitYaw = 0;
+  private orbitPitch = .19;
 
   constructor(private readonly camera: PerspectiveCamera, private readonly track: Track,
     private readonly heightAt: (x: number, z: number) => number, private readonly framing?: ChaseFraming) {}
@@ -46,6 +48,15 @@ export class CameraRig {
   reset() {
     this.snap = true;
     this.impactAmplitude = 0;
+    this.orbitYaw = 0;
+    this.orbitPitch = .19;
+  }
+
+  /** The optional free camera stays attached to the car, with no effect on physics. */
+  orbit(dx: number, dy: number) {
+    if (this.mode !== 'free' || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    this.orbitYaw = (this.orbitYaw - dx * .008) % (Math.PI * 2);
+    this.orbitPitch = clamp(this.orbitPitch + dy * .006, .08, 1.40);
   }
 
   private follow(dt: number) {
@@ -70,7 +81,24 @@ export class CameraRig {
     this.forward.set(0, 0, 1).applyQuaternion(quaternion);
     const yaw = Math.atan2(this.forward.x, this.forward.z);
     let fov: number;
-    if (this.mode === 'hood' || this.mode === 'bumper') {
+    if (this.mode === 'free') {
+      // Azimuth is relative to the vehicle heading, not a detached flycam.
+      // At entry it starts behind the car; pitch never passes the poles or
+      // dips beneath the terrain.
+      const azimuth = yaw + this.orbitYaw;
+      const distance = 6.2;
+      const horizontal = distance * Math.cos(this.orbitPitch);
+      this.target.copy(position);
+      this.target.y += .85;
+      camera.position.set(this.target.x - Math.sin(azimuth) * horizontal,
+        this.target.y + Math.sin(this.orbitPitch) * distance,
+        this.target.z - Math.cos(azimuth) * horizontal);
+      const {x,z} = camera.position;
+      camera.position.y = Math.max(camera.position.y, this.heightAt(x,z)+.4,
+        (this.track.height(x,z) ?? -Infinity)+.4);
+      camera.lookAt(this.target);
+      fov = 62;
+    } else if (this.mode === 'hood' || this.mode === 'bumper') {
       if (this.mode === 'hood') camera.position.copy(car.hoodMount);
       else {
         const [height, z] = bumperMounts[vehicle.cfg.id];

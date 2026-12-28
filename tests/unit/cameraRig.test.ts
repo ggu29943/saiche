@@ -44,3 +44,33 @@ test('interpolates speed FOV for the two chase cameras', () => {
   rig.update(.02, car, vehicle, 0, true);
   expect(camera.fov).toBe(66);
 });
+
+test('free-camera orbit is optional, wraps a full turn, clamps pitch and resets behind the car', () => {
+  const track = new Track(TRACKS.valley), vehicle = new Vehicle(CARS.hatch, flatGround);
+  const car = new CarView(CARS.hatch, buildPlaceholderCar(CARS.hatch), 'valley');
+  car.carRoot.position.set(0, 20, 0);
+  const camera = new PerspectiveCamera(), rig = new CameraRig(camera, track, () => 0);
+  for(const mode of ['chaseFar','hood','bumper','free'] as const){rig.cycle();expect(rig.mode).toBe(mode);}
+  rig.update(0,car,vehicle);
+  const initial = camera.position.clone();
+  expect(initial.z).toBeLessThan(-5);
+  rig.orbit(Math.PI/.008,0);
+  rig.update(0,car,vehicle);
+  expect(camera.position.z).toBeGreaterThan(5);
+  rig.orbit(Math.PI/.008,0);
+  rig.update(0,car,vehicle);
+  expect(camera.position.distanceTo(initial)).toBeLessThan(1e-8);
+  rig.orbit(0,100000);
+  rig.update(0,car,vehicle);
+  expect(camera.position.y).toBeGreaterThan(26);
+  expect(camera.position.z).toBeLessThan(-.9);
+  rig.orbit(0,-200000);
+  rig.update(0,car,vehicle);
+  expect(camera.position.y).toBeGreaterThan(20.8);
+  expect(camera.position.y).toBeLessThan(22);
+  rig.reset();rig.update(0,car,vehicle);
+  expect(camera.position.distanceTo(initial)).toBeLessThan(1e-8);
+  rig.cycle();expect(rig.mode).toBe('chase');
+  rig.update(0,car,vehicle);
+  expect(camera.fov).toBe(62);
+});

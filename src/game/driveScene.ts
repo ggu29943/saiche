@@ -9,6 +9,7 @@ import type { DriveInput } from '@/physics/types';
 import { Vehicle } from '@/physics/vehicle';
 import { PhysicsWorld } from '@/physics/world';
 import { CameraRig } from '@/render/cameraRig';
+import { OrbitPointer } from '@/input/orbitPointer';
 import type { CarView } from '@/render/carView';
 import { RaceRenderer } from '@/render/renderer';
 import type { RaceScene } from './raceScene';
@@ -32,6 +33,7 @@ export class DriveScene {
   readonly vehicle: Vehicle;
   readonly world: PhysicsWorld;
   private readonly input?: InputManager;
+  private readonly orbitPointer?: OrbitPointer;
   readonly drift = new DriftAssist();
   private smoothing = new InputSmoothing();
   private readonly shifts: (-1 | 1)[] = [];
@@ -78,6 +80,10 @@ export class DriveScene {
       this.input = input;
       this.input.setEnabled(true);
       this.camera.mode = get().camera;
+      this.orbitPointer = new OrbitPointer(display.renderer.domElement,
+        () => this.camera.mode === 'free' && !this.frozen && !this.suspended && !this.personalPaused && !this.hold &&
+          (!this.race || this.race.phase === 'racing'),
+        (dx,dy) => this.camera.orbit(dx,dy));
     }
     if (display.software) {
       // 规格未指定：软件 WebGL 等待整帧光栅化时，浏览器可以暂停 RAF；输入与固定物理步继续计时。
@@ -136,6 +142,7 @@ export class DriveScene {
   }
 
   pauseForMenu(explicit: boolean) {
+    this.orbitPointer?.cancel();
     const session = this.online?.session;
     if (!session) { this.setPaused(true); return; }
     if (explicit && session.isHost && session.status === 'open' && this.race?.phase === 'racing') {
@@ -181,6 +188,7 @@ export class DriveScene {
   }
 
   private clearInput() {
+    this.orbitPointer?.cancel();
     this.input?.setEnabled(!this.frozen && !this.suspended && !this.personalPaused);
     this.smoothing = new InputSmoothing();
     this.shifts.length = 0;
@@ -207,6 +215,7 @@ export class DriveScene {
   }
 
   dispose() {
+    this.orbitPointer?.dispose();
     window.clearInterval(this.physicsTimer);
     this.input?.setEnabled(false);
     this.ghostView?.dispose();
@@ -301,7 +310,7 @@ export class DriveScene {
         if (event === 'handbrake' && !this.override && get().assists.driftAssist) this.drift.tap();
         if (event === 'ghost' && this.race) update({showGhost:!get().showGhost});
         if (event === 'reset') this.recover();
-        if (event === 'camera') this.camera.cycle();
+        if (event === 'camera') { this.orbitPointer?.cancel(); this.camera.cycle(); }
         if (event === 'shiftUp') this.shifts.push(1);
         if (event === 'shiftDown') this.shifts.push(-1);
       }

@@ -22,6 +22,8 @@
 .is-dialog .menu-scrim::after { opacity: 1; }
 .is-dialog .menu-speed-lines { visibility: hidden; }
 .menu-layer { pointer-events: auto; }
+/* The racing HUD is read-only; uncovered canvas accepts free-camera drags. */
+.menu-layer.race-live-layer { pointer-events: none; }
 .menu-layer.screen-exit { pointer-events: none; }
 .menu-stage {
   position: absolute; width: 1440px; height: 810px; left: 50%; top: 50%;

@@ -60,7 +60,46 @@ test('loads Blender train and drives an endless highway with adjustable time',as
     const preview=await page.screenshot({type:'jpeg',quality:30,scale:'css'});
     console.log('ACCRETION_PREVIEW_JPEG:'+preview.toString('base64'));
   }
+  // Exercise the optional free camera in the real hidden scene. The first
+  // screenshot above must retain the original default chase view.
   await page.evaluate(()=>window.__apex.setInputOverride(null));
+  for(const mode of ['chaseFar','hood','bumper','free']){
+    await page.keyboard.press('c');
+    await page.waitForFunction(m=>window.__apex.state().cameraMode===m,mode);
+  }
+  const relativeX=()=>page.evaluate(()=>{const s=window.__apex.state();return s.cameraPosition[0]-s.pos[0];});
+  const initialX=await relativeX();
+  await page.mouse.move(640,180);
+  await page.mouse.down();
+  await page.mouse.move(870,230,{steps:8});
+  await page.mouse.up();
+  await expect.poll(async()=>Math.abs((await relativeX())-initialX)).toBeGreaterThan(2);
+  const mouseX=await relativeX();
+  // Real browser touch emulation, including a second finger on the accelerator.
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:640,y:180,id:1}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:430,y:200,id:1}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await expect.poll(async()=>Math.abs((await relativeX())-mouseX)).toBeGreaterThan(2);
+  const pedal=page.locator('.touch-overlay [data-control="throttle"]');
+  await expect(pedal).toBeVisible();
+  const box=await pedal.boundingBox();
+  if(!box)throw new Error('missing accelerator');
+  const accelerator={x:box.x+box.width/2,y:box.y+box.height/2,id:2};
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[accelerator]});
+  await expect(pedal).toHaveClass(/\bheld\b/);
+  const touchX=await relativeX();
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[accelerator,{x:640,y:180,id:3}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[accelerator,{x:820,y:180,id:3}]});
+  await expect(pedal).toHaveClass(/\bheld\b/);
+  await expect.poll(async()=>Math.abs((await relativeX())-touchX)).toBeGreaterThan(2);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await expect(pedal).not.toHaveClass(/\bheld\b/);
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});
+  await cdp.detach();
+  await page.keyboard.press('c');
+  await page.waitForFunction(()=>window.__apex.state().cameraMode==='chase');
   await page.keyboard.press('Escape');
   const returnButton=page.getByRole('button',{name:'返回公路'});
   await expect(returnButton).toBeVisible();

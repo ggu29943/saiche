@@ -2,6 +2,8 @@ import { Vector3 } from 'three';
 import type { DriveScene } from '@/game/driveScene';
 import { formatDelta, formatLap } from '@/game/formatTime';
 import { clamp } from '@/math/scalar';
+import { get } from '@/game/settings';
+import { DriftGauge } from './driftGauge';
 import { panel } from './components';
 import { h } from './dom';
 import { Minimap } from './minimap';
@@ -97,6 +99,11 @@ export class Hud {
     });
     this.element=h('div',{class:'hud'},[this.laps.element,h('div',{class:'hud-centre'},[this.delta,this.sector]),
       panel('hud-map',[this.map.element]),speedPanel,this.notice]);
+    if (get().assists.driftAssist) {
+      const gauge = new DriftGauge();
+      this.element.append(gauge.element);
+      drive.onDriftSample = (angle, time) => gauge.update(angle, time);
+    }
     if(drive.online) {
       this.element.prepend(this.tagLayer);
       this.element.querySelector('.hud-centre')!.prepend(this.position);
@@ -107,6 +114,11 @@ export class Hud {
       this.delta.firstElementChild!.append(h('small',{class:'hud-opponent'},[S.hud.versus(drive.opponent.name||S.ghosts.anonymous)]));
     }
     this.update();
+  }
+
+  dispose() {
+    this.drive.onDriftSample = undefined;
+    this.element.remove();
   }
 
   update() {

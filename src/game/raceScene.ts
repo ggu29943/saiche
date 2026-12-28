@@ -5,6 +5,7 @@ import { resetToTrack } from '@/physics/reset';
 import { Vehicle } from '@/physics/vehicle';
 import { PhysicsWorld } from '@/physics/world';
 import { CameraRig } from '@/render/cameraRig';
+import { TyreEffects } from '@/render/tyreEffects';
 import { CarView } from '@/render/carView';
 import type { Quality } from '@/render/quality';
 import type { RaceRenderer } from '@/render/renderer';
@@ -47,10 +48,11 @@ export async function buildRaceScene(trackId: keyof typeof TRACKS, carId: keyof 
     if (!restore) resetToTrack(vehicle, track, demo?.spawnS ?? track.data.startS - track.data.spawnBehindStart);
     const world = restore?.world ?? new PhysicsWorld(vehicle, v => resolveBarriers(v, track), v => resolveBodyGround(v, track.query));
     const cameraRig = new CameraRig(display.camera, track, level.heightAt, demo?.framing);
+    const tyreEffects = demo ? undefined : new TyreEffects(level.scene);
     resources.beforeCompile?.();
     await stage('shaders');
     if (!resources.deferCompile) await display.prepareScene(level.scene, demo ? true : onProgress || restore ? 'race' : false);
-    return { ...level, track, vehicle, world, carView, cameraRig, env: level.environment };
+    return { ...level, track, vehicle, world, carView, cameraRig, tyreEffects, env: level.environment };
   } catch (error) { level.dispose(); throw error; }
 }
 export type RaceScene = Awaited<ReturnType<typeof buildRaceScene>>;

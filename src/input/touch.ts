@@ -25,6 +25,7 @@ export class TouchInput {
       this.bar = { center: axis.center, range: axis.range, steer: 0 };
     }
     this.fingers.set(id, control);
+    if (control === 'handbrake') this.events.push(control);
     if (axis) this.move(id, axis.x);
     return true;
   }
@@ -37,6 +38,7 @@ export class TouchInput {
   release(id: number, cancelled = false) {
     const control = this.fingers.get(id);
     this.fingers.delete(id);
+    if (cancelled && control === 'handbrake') this.events = this.events.filter(event => event !== control);
     if (control === 'steer') this.bar = undefined;
     if (!cancelled && (control === 'pause' || control === 'camera' || control === 'reset')) this.events.push(control);
   }
@@ -58,8 +60,7 @@ export class TouchInput {
   // 按取消处理，不触发暂停、视角、重置。
   releaseAll() {
     if (this.fingers.size === 0) return false;
-    this.fingers.clear();
-    this.bar = undefined;
+    for (const id of this.fingers.keys()) this.release(id, true);
     return true;
   }
 

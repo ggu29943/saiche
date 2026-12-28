@@ -340,3 +340,25 @@
 - Playwright 1.48.2 配套 Chromium 130 使用同一用例并加 `--max-failures=1`，客人点击「多人」时按钮在 15 秒内未达到稳定状态（第 36 行）。
 
 云端为 2 核配额，使用 SwiftShader。按 AGENTS.md §4 停止，未改开场、画质、时限或原用例。建议在能稳定完成双客户端加载的设备上使用上述命令复验。
+
+## feature/drift-assist　WebRTC 直连（待在支持直连的设备复验）
+
+在本地 Wrangler 8787 上跑双人比赛，`tests/e2e/online.spec.ts` 的直连用例在等待两名玩家从中转切到 `direct` 时超过原有的 20 秒。云端 Chromium 156 的受管策略为 `WebRtcIPHandling=disable_non_proxied_udp`。在空白页上直接建立两个 `RTCPeerConnection`，交换 offer 和 answer，分别使用空 ICE 服务器列表和游戏的 STUN 配置。两次都是两端完成候选收集时各有 0 个候选地址，数据通道无法建立。
+
+漂移辅助未修改联网代码或网络策略。房间中转、碰撞、个人暂停和一人开启漂移辅助的双人测试已通过，不能据此判定点对点直连通过。在支持 WebRTC 直连的设备启动本地房间服务后，用 `npx playwright test --trace off --project=desktop tests/e2e/online.spec.ts -g "positions switch to a direct link"` 复验。
+
+## feature/drift-assist　iPad 软件渲染回归（待实机复验）
+
+漂移功能提交 `4eeb266`，对照为未加漂移的 `d0504f6`。本地房间服务开启时，全套共 61 个用例。最后一次连续运行到第 24 项时中断，前 23 项完成，其中双人发车、房主暂停及碰撞通过。按项目和用例名合并本次开发期间的分批记录，桌面 28/29、手机 20/20、iPad 9/12 至少通过一次。新增的手机、iPad 和双人漂移用例都通过。除上面的 WebRTC 直连外，仍有以下三项未通过。
+
+使用 Chromium 156、两核 CPU、SwiftShader 和仓库 iPad 项目配置，两个构建使用相同视口、画质、时限和断言。
+
+| iPad 用例 | 漂移分支 | 对照版本 |
+| --- | --- | --- |
+| 横屏菜单、油门与旋转 | 5 秒内没等到「开始驾驶」 | 同处超时 |
+| 编辑、保存和重置触屏布局 | 刷新后重新开暂停设置时达到全用例 120 秒时限 | 同一操作达到 120 秒时限 |
+| 两赛道直线加速 | 两次分别在海岸、山谷低于 5 秒后 60 km/h 的门槛 | 此次两条赛道均通过 |
+
+在分支上另用只读采样记录原加速用例。山谷实测相邻两个观测点间经过 4984 ms，游戏计时推进 4896 ms，车速达到 86.74 km/h。海岸的两个采样点为 80883 和 87650 ms，期间游戏计时只从 271 走到 362 ms，原断言读到 5.42 km/h。两段均使用默认关闭的漂移辅助，未挂载漂移仪表。`PhysicsWorld.advance` 每批最多补 12 个 1/240 秒的物理步，长停顿后不会把整段时间一次补齐。已确认模拟时间不足，尚未定位长停顿的根因。未改渲染、补步上限或原测试。
+
+可用 `npx playwright test --trace off --project=ipad tests/e2e/smoke.spec.ts tests/e2e/touch.spec.ts:159 tests/e2e/touch.spec.ts:308` 复验该分支。真机另看实际入弯时的短按响应、反打收漂和仪表遮挡。

@@ -301,6 +301,13 @@ export class Vehicle implements VehicleState {
       totalTorque = add(totalTorque, cross(point, force));
     }
 
+    if (inp.drift) {
+      // 只消耗沿路面的动能和同向偏航动能，不施加推进力，不改轮胎或直接改位姿。
+      const planar = sub(this.vel, mul(up, dot(this.vel, up)));
+      totalForce = add(totalForce, mul(norm(planar), -c.mass * inp.drift.deceleration));
+      totalTorque = add(totalTorque, mul(up, -inp.drift.yawTorque));
+    }
+
     // 10. Semi-implicit Euler; resolve the gyroscopic term in body space.
     this.vel = add(this.vel, mul(totalForce, dt / c.mass));
     const I = c.inertia;

@@ -1,4 +1,5 @@
 import type { AssetManager } from '@/assets/assetManager';
+import { slideAngle, tyreSlide } from '@/game/tyreSlide';
 import { clamp } from '@/math/scalar';
 import type { WheelState } from '@/physics/types';
 import type { Vehicle } from '@/physics/vehicle';
@@ -15,6 +16,18 @@ export function skidAmount(wheels: readonly Slip[], kp: number, ap: number) {
     peak = Math.max(peak, longitudinal + lateral);
   }
   return clamp(peak, 0, 1);
+}
+
+// 普通制动、起步仍按原有滑移量播放。持续横滑时，轮胎打滑声到顶后仍随负载和滑速变化。
+export function skidMix(vehicle: Vehicle, speed: number) {
+  const { wheels, kp, ap, cfg } = vehicle;
+  const skid = skidAmount(wheels, kp, ap);
+  const angle = slideAngle(vehicle);
+  const slide = Math.max(tyreSlide(wheels[2], cfg.mass, angle), tyreSlide(wheels[3], cfg.mass, angle));
+  return {
+    level: Math.max(.7 * skid, .94 * Math.sqrt(slide)) * Math.min(1, speed / 8),
+    rate: .9 + .2 * skid + slide * (.05 + .12 * Math.min(1, speed / 30)),
+  };
 }
 
 const loopNames = ['tyre_skid', 'surface_gravel'] as const;
@@ -96,11 +109,11 @@ export class RaceEffects {
   }
 
   update(vehicle: Vehicle, lastImpact: number) {
-    const { wheels, kp, ap } = vehicle, now = this.context.currentTime;
+    const { wheels } = vehicle, now = this.context.currentTime;
     const speed = Math.hypot(...vehicle.vel);
-    const skid = skidAmount(wheels, kp, ap);
+    const skid = skidMix(vehicle, speed);
     const loose = wheels.filter(wheel => wheel.contact && (wheel.surface === 'gravel' || wheel.surface === 'grass')).length;
-    this.setLoop('tyre_skid', skid * .7 * Math.min(1, speed / 8), .9 + .2 * skid, now);
+    this.setLoop('tyre_skid', skid.level, skid.rate, now);
     this.setLoop('surface_gravel', loose / 4 * Math.min(1, speed / 20) * .6, .8 + .4 * Math.min(1, speed / 30), now);
 
     if (lastImpact > 1500 && now - this.lastImpactTime >= .15) {

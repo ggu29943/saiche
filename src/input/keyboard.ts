@@ -7,7 +7,7 @@ const rightKeys = ['KeyD', 'ArrowRight'];
 const handbrakeKey = 'Space';
 
 const actions = new Map<string, ActionEvent>([
-  ['KeyE', 'shiftUp'],
+  [handbrakeKey, 'handbrake'], ['KeyE', 'shiftUp'],
   ['KeyQ', 'shiftDown'],
   ['KeyC', 'camera'],
   ['KeyR', 'reset'],

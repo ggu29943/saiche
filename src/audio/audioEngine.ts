@@ -21,6 +21,8 @@ export class AudioEngine {
   private graph?: { context: AudioContext; master: GainNode; engine: GainNode; fx: GainNode; ui: GainNode; noise: AudioBuffer };
   private volume = DEFAULT_SETTINGS.volume;
   private paused = false;
+  private menuActive = false;
+  private music?: { player: HTMLAudioElement; gain: GainNode };
   private car?: CarConfig;
   private voice?: EngineSource;
   private effects?: RaceEffects;
@@ -49,13 +51,41 @@ export class AudioEngine {
 
   unlock() {
     this.prepareMenuAudio();
+    // 让浏览器流式解码整曲，避免在移动端常驻三分钟的浮点 PCM。
+    if (this.graph && !this.music) {
+      const { context, master } = this.graph;
+      const player = new Audio();
+      player.loop = true;
+      player.preload = 'none';
+      player.src = import.meta.env.BASE_URL + 'assets/audio/sunset.mp3';
+      const gain = new GainNode(context, { gain: this.volume.music });
+      context.createMediaElementSource(player).connect(gain).connect(master);
+      this.music = { player, gain };
+    }
     if (this.car && !this.voice) this.startVoice();
     // Safari requires resume() inside the original keyboard/touch gesture.
     this.resumeFromGesture();
   }
 
+  setMenuMusic(active: boolean) {
+    this.menuActive = active;
+    this.syncMusic();
+  }
+
+  private syncMusic() {
+    if (!this.music) return;
+    const { player } = this.music;
+    if (this.paused || !this.menuActive || !this.volume.music || !this.volume.master) {
+      if (!player.paused) player.pause();
+    } else if (player.paused) {
+      // 自动播放受限时，等下一次真实手势再尝试。
+      void player.play().catch(() => {});
+    }
+  }
+
   // 会在标题页的手势中调用，也能在手柄先进入菜单后接受首次触摸或键盘手势。
   resumeFromGesture = () => {
+    this.syncMusic();
     const context = this.graph?.context;
     if (!this.paused && context && context.state !== 'running') void context.resume().catch(() => {});
   };
@@ -64,6 +94,8 @@ export class AudioEngine {
     this.volume = volume;
     if (!this.graph) return;
     const { context, ui, master, engine, fx } = this.graph;
+    this.music?.gain.gain.setTargetAtTime(volume.music, context.currentTime, .03);
+    this.syncMusic();
     master.gain.setTargetAtTime(volume.master, context.currentTime, .03);
     engine.gain.setTargetAtTime(volume.engine * this.shiftGain, context.currentTime, .03);
     fx.gain.setTargetAtTime(volume.effects, context.currentTime, .03);
@@ -73,6 +105,7 @@ export class AudioEngine {
   setPaused(paused: boolean) {
     if (this.paused === paused) return;
     this.paused = paused;
+    this.syncMusic();
     const context = this.graph?.context;
     if (context) void (paused ? context.suspend() : context.resume()).catch(() => {});
   }

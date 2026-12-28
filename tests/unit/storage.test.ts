@@ -22,7 +22,7 @@ test('persists a settings patch and notifies each active listener', () => {
   const listener = vi.fn();
   const stop = settings.onChange(listener);
   const next = settings.update({ quality: 'high', volume: { master: 0.45 }, assists: { tcs: false } });
-  expect(next.volume).toEqual({ master: 0.45, engine: 0.8, effects: 0.8 });
+  expect(next.volume).toEqual({ master: 0.45, engine: 0.8, effects: 0.8, music: 0.8 });
   expect(listener).toHaveBeenCalledWith(next);
   stop();
   settings.save();
@@ -58,4 +58,13 @@ test('returns null for unavailable reads and warns once if writes fail', () => {
   expect(() => setJSON(key, { version: 1 })).not.toThrow();
   expect(warn).toHaveBeenCalledTimes(1);
   expect(settings.update({ showGhost: false }).showGhost).toBe(false);
+});
+
+test('drift assist is opt-in for existing saves and persists independently of ESC and TCS', () => {
+  for (const driftAssist of [undefined, 'true', 1, null]) {
+    setJSON(key, { version: 1, assists: { driftAssist, esc: false } });
+    expect(settings.load().assists.driftAssist).toBe(false);
+  }
+  settings.update({ assists: { driftAssist: true } });
+  expect(settings.load().assists).toMatchObject({ driftAssist: true, esc: false, tcs: true });
 });

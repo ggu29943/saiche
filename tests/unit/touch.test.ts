@@ -47,6 +47,7 @@ test('releases every held control when the browser drops the final pointerup', (
   touch.press('steer', 1, { x: 117, center: 160, range: 86 });
   touch.press('throttle', 2);
   touch.press('pause', 3);
+  touch.press('handbrake', 5);
   expect(touch.releaseAll()).toBe(true);
   expect(touch.intent()).toMatchObject({ steer: 0, throttle: 0, brake: 0 });
   expect(touch.consumeEvents()).toEqual([]);

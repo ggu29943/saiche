@@ -1,6 +1,7 @@
 import { qRot } from '@/math/quat';
 import { AUTO_RESET_UPSIDE_DOWN_S, PHYSICS_DT, RESET_COOLDOWN_S } from '@/config/constants';
 import type { InputManager } from '@/input/inputManager';
+import { DriftAssist } from '@/input/driftAssist';
 import { InputSmoothing } from '@/input/smoothing';
 import { steeringAssist } from '@/input/steeringAssist';
 import { resetToTrack } from '@/physics/reset';
@@ -31,6 +32,7 @@ export class DriveScene {
   readonly vehicle: Vehicle;
   readonly world: PhysicsWorld;
   private readonly input?: InputManager;
+  readonly drift = new DriftAssist();
   private smoothing = new InputSmoothing();
   private readonly shifts: (-1 | 1)[] = [];
   override: DriveOverride | null = null;
@@ -40,6 +42,7 @@ export class DriveScene {
   private suspended = false;
   private personalPaused = false;
   onPause?: () => void;
+  onDriftSample?: (angleDeg: number, raceTime: number) => void;
   race?: RaceController;
   ghostView?: GhostView;
   opponent?: Opponent;
@@ -94,6 +97,8 @@ export class DriveScene {
     this.world.accumulator = this.world.lastImpact = 0;
     this.elapsedSteps = this.nextResetStep = this.upsideDownSteps = 0;
     this.lapInvalid = false;
+    this.drift.reset();
+    this.level.tyreEffects?.reset();
     this.brake = this.throttleInput = 0;
     this.override = null;
     this.setPaused(false);
@@ -146,6 +151,7 @@ export class DriveScene {
     this.override = null;
     this.brake = this.throttleInput = 0;
     if (paused) {
+      this.drift.reset();
       const car = this.vehicle;
       car.vel = [0, 0, 0];
       car.angvel = [0, 0, 0];
@@ -213,6 +219,7 @@ export class DriveScene {
       return { ...startGridInput, assists };
     }
     if (this.hold) {
+      this.drift.reset();
       // 往前开时踩刹车；快停下（或已挂倒挡）就只拉手刹。
       // 自动挡下停车后一直踩刹车会挂上倒挡，倒挡里刹车又变成倒车油门，车会自己往后开。
       const braking = this.vehicle.gear > 0 && this.vehicle.speedKmh() > HOLD_BRAKE_KMH;
@@ -224,17 +231,24 @@ export class DriveScene {
     const controls = this.override ?? this.smoothing.step(intent, PHYSICS_DT);
     this.brake = controls.brake;
     this.throttleInput = controls.throttle;
-    return {
+    const command: DriveInput = {
       ...controls,
       steer: this.override ? controls.steer : steeringAssist(controls.steer, this.vehicle, settings.steeringAssist[intent.device]),
       shift: touch ? 0 : this.shifts.shift() ?? 0,
       assists,
     };
+    if (!settings.assists.driftAssist || this.race?.finished) {
+      this.drift.reset();
+      return command;
+    }
+    return this.drift.step(this.vehicle, command, this.override?.steer ?? intent.steer);
   };
 
   private recover() {
     if (this.elapsedSteps < this.nextResetStep) return;
     resetToTrack(this.vehicle, this.track, this.progressS);
+    this.drift.reset();
+    this.level.tyreEffects?.reset();
     this.online?.recover();
     this.world.prev = { pos: [...this.vehicle.pos], q: [...this.vehicle.q] };
     this.camera.reset();
@@ -247,6 +261,7 @@ export class DriveScene {
 
   private afterStep = () => {
     this.elapsedSteps++;
+    this.level.tyreEffects?.step(this.vehicle);
     const [x, , z] = this.vehicle.pos;
     const projection = this.track.project(x,z);
     this.progressS = projection?.s ?? this.progressS;
@@ -273,6 +288,7 @@ export class DriveScene {
           this.onPause();
           if (this.frozen) return 0;
         }
+        if (event === 'handbrake' && !this.override && get().assists.driftAssist) this.drift.tap();
         if (event === 'ghost' && this.race) update({showGhost:!get().showGhost});
         if (event === 'reset') this.recover();
         if (event === 'camera') this.camera.cycle();
@@ -285,6 +301,8 @@ export class DriveScene {
       this.race?.phase === 'racing' && !this.race.finished ? online?.resolveContacts : undefined);
     // 软件渲染时 RAF 可能很慢，碰撞数据随物理更新，仍受 STATE_HZ 限制。
     if (online && this.race) online.sendState(this.vehicle, this.race);
+    // 短漂移可能完全落在两次画面回调之间。每批物理步只通知一次，复用现有时钟。
+    if (steps && this.race) this.onDriftSample?.(this.drift.angleDeg, this.race.timer.raceTime);
     return steps;
   }
 
@@ -319,6 +337,7 @@ export class DriveScene {
       }
     }
     const driving = !this.frozen && !this.suspended && (!this.race || this.race.phase === 'racing');
+    this.level.tyreEffects?.draw(this.display.camera);
     this.display.draw(dt, driving && this.input?.touchAvailable);
     return steps;
   }

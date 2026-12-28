@@ -37,7 +37,7 @@ test('emits each driving action once per press and clears a disconnected pad', (
   let current: Gamepad | null = pad;
   const input = new GamepadInput(() => [current]);
   input.poll();
-  for (const [index, action] of [[5, 'shiftUp'], [4, 'shiftDown'], [3, 'camera'], [2, 'reset'], [9, 'pause'], [8, 'ghost']] as const) {
+  for (const [index, action] of [[0, 'handbrake'], [5, 'shiftUp'], [4, 'shiftDown'], [3, 'camera'], [2, 'reset'], [9, 'pause'], [8, 'ghost']] as const) {
     for (let press = 0; press < 2; press++) {
       pad.buttons[index].pressed = true;
       input.poll();

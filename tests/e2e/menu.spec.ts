@@ -44,7 +44,7 @@ test('drives both backgrounds and saves keyboard settings across reloads', async
   await page.waitForFunction(() => window.__apex.state().quality === 'low');
 
   const switches = [
-    ['ABS 防抱死', 'false'], ['TCS 牵引力控制', 'false'], ['ESC 车身稳定', 'false'], ['自动挡', 'false'],
+    ['ABS 防抱死', 'false'], ['TCS 牵引力控制', 'false'], ['ESC 车身稳定', 'false'], ['自动挡', 'false'], ['漂移辅助', 'true'],
     ['键盘', 'false'], ['手柄', 'true'], ['触屏', 'false'],
   ];
   for (const [name, value] of switches) {
@@ -64,7 +64,7 @@ test('drives both backgrounds and saves keyboard settings across reloads', async
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('switch', { name: '幽灵车' })).toHaveAttribute('aria-checked', 'false');
-  for (const name of ['总音量', '引擎', '音效']) {
+  for (const name of ['总音量', '引擎', '音效', '音乐']) {
     const slider = page.getByRole('slider', { name, exact: true });
     await page.keyboard.press('ArrowDown');
     await expect(slider).toBeFocused();
@@ -95,7 +95,7 @@ test('drives both backgrounds and saves keyboard settings across reloads', async
   for (const [name, value] of [...switches, ['幽灵车', 'false']]) {
     await expect(page.getByRole('switch', { name, exact: true })).toHaveAttribute('aria-checked', value);
   }
-  for (const name of ['总音量', '引擎', '音效']) await expect(page.getByRole('slider', { name, exact: true })).toHaveValue('79');
+  for (const name of ['总音量', '引擎', '音效', '音乐']) await expect(page.getByRole('slider', { name, exact: true })).toHaveValue('79');
   expect(errors).toEqual([]);
 });
 

@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { CAR_IDS, CARS, TRACK_IDS } from '@/data';
 import { formatLap } from '@/game/formatTime';
 import { avatar } from '@/game/account';
@@ -79,6 +80,10 @@ export class MainMenu implements Screen {
         keyHint(menuStrings.backKey, menuStrings.back),
       ]),
     ]);
+    // iPadOS 请求桌面站点时会报告 Mac 平台，仍会提供多点触控。
+    const ipad = /iPad/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    this.root.classList.toggle('ipad-web', ipad && !Capacitor.isNativePlatform());
     parent.append(this.root);
     this.focus = new FocusList([...choices, account]);
     this.focus.focus(this.selected);

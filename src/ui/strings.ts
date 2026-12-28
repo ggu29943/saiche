@@ -82,6 +82,7 @@ export const S = {
   nav: { hint: '← → 选择   ↑ ↓ 换色   Enter 确认   Esc 返回', hintTrack: '← → 选择   Enter 开始   Esc 返回' },
   loading: { assets: '加载素材…', mesh: '生成赛道…', terrain: '生成地形…', scenery: '摆放景物…', shaders: '编译着色器…' },
   hud: { lap: (n: number) => `第 ${n} 圈`, versus: (name: string) => `vs ${name}`, last: '上一圈', best: '最佳', kmh: 'km/h', go: 'GO',
+         drift: '漂移角', driftEn: 'DRIFT', degrees: (n: number) => n + '°', tailLeft: '车尾向左', tailRight: '车尾向右',
          invalidReset: '本圈无效：已重置车辆', wrongWay: '逆行',
          newBest: (t: string) => `新的个人最佳！${t}`, sector: (i: number) => `S${i}` },
   pause: { title: '已暂停', resume: '继续', restart: '重新开始', settings: '设置', end: '结束练习',
@@ -90,9 +91,10 @@ export const S = {
              valid: '有效', invalid: '无效', noLaps: '尚未完成一圈', again: '再来一次', menu: '返回主菜单' },
   settings: { title: '设置', quality: '画质', q: { auto: '自动', low: '低', medium: '中', high: '高' },
               assists: '驾驶辅助', abs: 'ABS 防抱死', tcs: 'TCS 牵引力控制', esc: 'ESC 车身稳定', autoGear: '自动挡',
+              driftAssist: '漂移辅助', driftHint: (speed: number) => `达到 ${speed} km/h，转向时点手刹起漂。\n补油维持，反打收漂。角度越大掉速越快。`,
               steerAssist: '转向辅助', keyboard: '键盘', gamepad: '手柄', touch: '触屏',
               display: '显示', camera: '默认视角', cam: { chase: '追尾', chaseFar: '远追尾', hood: '引擎盖', bumper: '保险杠' },
-              ghost: '幽灵车', volume: '音量', master: '总音量', engine: '引擎', effects: '音效',
+              ghost: '幽灵车', volume: '音量', master: '总音量', engine: '引擎', effects: '音效', music: '音乐',
               note: '画质中的地形精度与景物数量在下次加载赛道时生效', back: '返回' },
   help: {
     title: '操作说明',
@@ -102,7 +104,7 @@ export const S = {
               ['Y', '切换视角'], ['X', '重置车辆'], ['View', '幽灵车开关'], ['Menu', '暂停']],
     touch: [['左下「‹‹」「››」', '按住左转 / 右转'], ['右下「油门」', '油门'], ['右下「刹车」', '刹车 / 倒车'], ['「手刹」', '手刹'],
             ['顶部中间按钮', '暂停 / 视角 / 重置'], ['设置 → 触屏布局', '转向方式、按键位置与大小']],
-    credits: '引擎声：engine-sim（AngeTheGreat，MIT）经 tesla-pi 渲染（BSD-3-Clause）· 音效：Freesound（CC0）',
+    credits: '引擎声：engine-sim（AngeTheGreat，MIT）经 tesla-pi 渲染（BSD-3-Clause）· 音效：Freesound（CC0）· 音乐：《追逐落日》',
   },
   touch: {
     start: '轻触开始', throttle: '油门', brake: '刹车', handbrake: '手刹', steer: '转向条', steerKeys: '转向键',

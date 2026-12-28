@@ -6,4 +6,4 @@ export interface RawIntent {
   brake: number;        // [0,1]
   handbrake: number;    // 0 或 1
 }
-export type ActionEvent = 'shiftUp' | 'shiftDown' | 'camera' | 'reset' | 'pause' | 'ghost';
+export type ActionEvent = 'handbrake' | 'shiftUp' | 'shiftDown' | 'camera' | 'reset' | 'pause' | 'ghost';

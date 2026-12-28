@@ -37,6 +37,8 @@ export interface DriveInput {
   handbrake: number;  // [0, 1]
   shift: -1 | 0 | 1;  // 仅手动挡有效；只在按下的那一个物理步为非零
   assists: Assists;
+  /** 仅辅助漂移期间的减速度（m/s²）和带符号的偏航阻尼力矩（N·m）。 */
+  drift?: { deceleration: number; yawTorque: number };
 }
 export type SurfaceId = 'asphalt' | 'kerb' | 'grass' | 'gravel';
 export interface GroundHit { height: number; normal: V3; surface: SurfaceId; }

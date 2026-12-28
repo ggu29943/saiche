@@ -1,7 +1,7 @@
 import type { ActionEvent, RawIntent } from './types';
 
 const actions: ReadonlyArray<readonly [number, ActionEvent]> = [
-  [5, 'shiftUp'], [4, 'shiftDown'], [3, 'camera'], [2, 'reset'], [9, 'pause'], [8, 'ghost'],
+  [0, 'handbrake'], [5, 'shiftUp'], [4, 'shiftDown'], [3, 'camera'], [2, 'reset'], [9, 'pause'], [8, 'ghost'],
 ];
 
 function steering(axis: number) {

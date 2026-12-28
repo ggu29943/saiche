@@ -8,7 +8,7 @@ export type { CameraMode } from '@/render/cameraRig';
 export interface Settings {
   version: 1;
   quality: QualityLevel;
-  assists: Assists;
+  assists: Assists & { driftAssist: boolean };
   steeringAssist: { keyboard: boolean; gamepad: boolean; touch: boolean };
   camera: CameraMode;
   showGhost: boolean;
@@ -17,7 +17,7 @@ export interface Settings {
 }
 export const DEFAULT_SETTINGS: Settings = {
   version: 1, quality: 'auto',
-  assists: { abs: true, tcs: true, esc: true, autoGear: true },
+  assists: { abs: true, tcs: true, esc: true, autoGear: true, driftAssist: false },
   steeringAssist: { keyboard: true, gamepad: false, touch: true },
   camera: 'chase', showGhost: true,
   volume: { master: 0.8, engine: 0.8, effects: 0.8 },

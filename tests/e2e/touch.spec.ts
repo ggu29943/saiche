@@ -238,6 +238,73 @@ test('uses the landscape menus, holds the accelerator and pauses in portrait', a
   await expect(accelerator).toBeVisible();
 });
 
+test('drift assist reads a short handbrake tap and the gauge clears a custom steering position', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('apex.touchLayout.v1', JSON.stringify({
+      version: 1, controls: { steer: { ax: 'left', ay: 'top', dx: 40, dy: 90, scale: 1, opacity: 1 } },
+    }));
+  });
+  await page.goto('/?q=low');
+  await passIntro(page);
+  await page.locator('.title-start').tap();
+  await waitForScreen(page, 'mainMenu');
+  await page.getByRole('button', { name: /设置/ }).tap();
+  await waitForScreen(page, 'settings');
+  const toggle = page.getByRole('switch', { name: '漂移辅助' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.tap();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await page.locator('.settings-panel .dialog-back').tap();
+  await waitForScreen(page, 'mainMenu');
+  await page.evaluate(async () => {
+    await window.__apex.startRace('valley', 'coupe');
+    window.__apex.skipCountdown();
+  });
+  await waitForScreen(page, 'racing');
+  const gauge = page.locator('.hud-drift');
+  await expect(gauge).toBeHidden();
+  const pads = page.locator('.touch-overlay');
+  const pedal = control(pads, 'throttle');
+  const finger = { pointerType: 'touch', pointerId: 1 };
+  await pedal.dispatchEvent('pointerdown', finger);
+  await page.waitForFunction(() => window.__apex.state().speedKmh > 65, null, { polling: 25 });
+  // 同一帧内完成轻点手刹。左手保持方向，右手松油后再补油。
+  await pads.evaluate(layer => {
+    const fire = (selector: string, type: string, pointerId: number) =>
+      layer.querySelector(selector)!.dispatchEvent(new PointerEvent(type, { pointerId, pointerType: 'touch' }));
+    fire('.touch-throttle', 'pointerup', 1);
+    fire('.touch-steer-key.left', 'pointerdown', 2);
+    fire('.touch-handbrake', 'pointerdown', 3);
+    fire('.touch-handbrake', 'pointerup', 3);
+  });
+  // 漂移只有一小段时间，分三次往返浏览器会把起漂时的可见性和收漂后的 0° 混在一起。
+  const slide = await page.waitForFunction(() => {
+    const el = document.querySelector<HTMLElement>('.hud-drift.visible');
+    if (!el || !el.offsetWidth || !el.offsetHeight || getComputedStyle(el).visibility !== 'visible') return;
+    const degrees = el.querySelector('strong')?.textContent ?? '';
+    if (Number.parseInt(degrees, 10) >= 5) {
+      return { degrees, tail: el.querySelector('.drift-arrow')?.getAttribute('aria-label') };
+    }
+  }, null, { polling: 25, timeout: 5000 });
+  expect(await slide.jsonValue()).toEqual({ degrees: expect.stringMatching(/^[1-9]\d?°$/), tail: '车尾向右' });
+  await pedal.dispatchEvent('pointerdown', finger);
+  const meter = await box(gauge);
+  expect(meter.left + meter.width).toBeLessThan(page.viewportSize()!.width / 2);
+  const obstacles = page.locator('.menu-layer .hud-lap, .menu-layer .hud-instruments, .touch-overlay .touch-control');
+  const boxes = await obstacles.evaluateAll(nodes => nodes.map(node => {
+    const el = node as HTMLElement;
+    return { left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
+  }));
+  expect(boxes).toHaveLength(ids.length + hudClasses.length);
+  for (const other of boxes) {
+    expect(meter.left + meter.width <= other.left || other.left + other.width <= meter.left ||
+      meter.top + meter.height <= other.top || other.top + other.height <= meter.top).toBe(true);
+  }
+  await pads.locator('.touch-steer-key.left').dispatchEvent('pointerup', { ...finger, pointerId: 2 });
+  await pads.locator('.touch-steer-key.right').dispatchEvent('pointerdown', { ...finger, pointerId: 4 });
+  await expect(gauge).toBeHidden({ timeout: 10000 });
+});
+
 test('edits, persists and resets the touch layout and switches steering modes in settings', async ({ page }, info) => {
   const ipad = info.project.name === 'ipad';
   const overlay = page.locator('.touch-overlay');

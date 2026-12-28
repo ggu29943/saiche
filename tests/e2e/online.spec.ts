@@ -332,3 +332,44 @@ test('positions switch to a direct link when it beats the relay, and stay on rel
     await guest.context.close();
   }
 });
+
+test('drift assistance stays local in a shared race', async ({ browser }) => {
+  test.skip(!(await reachable()), 'local room server is not running');
+  test.setTimeout(300000);
+  const host = await openLobby(browser, '漂移', 0, () => {
+    localStorage.setItem('apex.settings.v1', JSON.stringify({ version: 1, assists: { driftAssist: true } }));
+  });
+  const guest = await openLobby(browser, '跟车');
+  try {
+    // 两个软件渲染的窗口同时在跑，缩小视口以便看清短暂的漂移过程。
+    await Promise.all([host, guest].map(({ page }) => page.setViewportSize({ width: 864, height: 486 })));
+    await host.page.getByRole('button', { name: '创建房间' }).click();
+    const heading = await host.page.getByRole('heading', { name: /^房间 / }).innerText();
+    await guest.page.getByRole('textbox', { name: '加入' }).fill(heading.replace('房间 ', '').trim());
+    await guest.page.getByRole('button', { name: '加入', exact: true }).click();
+    await guest.page.getByRole('button', { name: '准备', exact: true }).click();
+    await host.page.getByRole('button', { name: '开始比赛' }).click();
+    await Promise.all([host, guest].map(({ page }) => screen(page, 'racing', 150000)));
+    const gauge = host.page.locator('.hud-drift');
+    await expect(gauge).toBeHidden();
+    await host.page.keyboard.down('w');
+    await host.page.waitForFunction(() => window.__apex.state().speedKmh > 65, null, { polling: 25 });
+    await host.page.keyboard.up('w');
+    await host.page.keyboard.down('a');
+    await host.page.keyboard.press('Space');
+    // 用短轮询捕捉起漂，要求仪表确实可见且车辆仍在行进，不能用撞墙后的读数冒充。
+    await host.page.waitForFunction(() => {
+      const el = document.querySelector<HTMLElement>('.hud-drift.visible');
+      return el && el.offsetWidth > 0 && getComputedStyle(el).visibility === 'visible'
+        && Number.parseInt(el.querySelector('strong')!.textContent!) >= 5 && window.__apex.state().speedKmh > 20;
+    }, null, { polling: 25, timeout: 10000 });
+    await host.page.keyboard.up('a');
+    await host.page.keyboard.down('d');
+    await expect(guest.page.locator('.hud-drift')).toHaveCount(0);
+    await expect(guest.page.locator('.hud-position strong')).toHaveText(/^[12]\/2$/);
+    expect(await guest.page.evaluate(() => Math.abs(window.__apex.state().speedKmh))).toBeLessThan(1);
+    await expect(gauge).toBeHidden({ timeout: 10000 });
+  } finally {
+    await Promise.all([host.context.close(), guest.context.close()]);
+  }
+});

@@ -2,6 +2,7 @@ import { PerspectiveCamera, Scene } from 'three';
 import { afterEach, expect, test, vi } from 'vitest';
 import { CARS, TRACKS } from '@/data';
 import { DriveScene } from '@/game/driveScene';
+import * as settings from '@/game/settings';
 import { OnlineRace, canCollide } from '@/game/onlineRace';
 import type { OnlineSession } from '@/game/onlineSession';
 import type { RaceScene } from '@/game/raceScene';
@@ -19,7 +20,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(online: boolean, collisions = true) {
+function setup(online: boolean, collisions = true, software = false) {
   vi.stubGlobal('matchMedia', () => ({ matches: true }));
   const track = new Track(TRACKS.valley);
   const vehicle = new Vehicle(CARS.hatch, track.query);
@@ -31,7 +32,7 @@ function setup(online: boolean, collisions = true) {
   const events: ReturnType<InputManager['consumeEvents']> = [];
   const input = { setEnabled: enabled, poll() {}, consumeEvents: () => events.splice(0),
     intent: () => ({ device: 'touch', throttle: 0, steer: 0, brake: 0, handbrake: 0 }) } as unknown as InputManager;
-  const drive = new DriveScene({ camera, draw() {}, setLaunchRush() {} } as unknown as RaceRenderer, level, input);
+  const drive = new DriveScene({ camera, software, draw() {}, setLaunchRush() {} } as unknown as RaceRenderer, level, input);
   let time = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => time + 5000);
   const sent: CarState[] = [];
@@ -45,6 +46,62 @@ function setup(online: boolean, collisions = true) {
   drive.startGrid(() => {});
   return { drive, vehicle, enabled, sent, pause, events, at: (ms: number) => { time = ms; } };
 }
+
+test.each([false, true])('drift respects race start, pause and recovery in a drive scene (online %s)', online => {
+  const config = structuredClone(settings.get());
+  config.assists.driftAssist = true;
+  vi.spyOn(settings, 'get').mockReturnValue(config);
+  const { drive, at, vehicle, events } = setup(online, false);
+  events.push('handbrake');
+  drive.draw(.05);
+  expect(drive.drift.active).toBe(false);
+  drive.race!.go();
+  drive.override = { steer: 0, throttle: 1, brake: 0, handbrake: 0 };
+  for (let i = 1; i <= 70; i++) { at(i * 50); drive.draw(.05); }
+  expect(vehicle.speedKmh()).toBeGreaterThan(50);
+  expect(drive.drift.active).toBe(false);
+  drive.override = { steer: 1, throttle: 0, brake: 0, handbrake: 1 };
+  drive.draw(.05);
+  drive.override.handbrake = 0;
+  for (let i = 0; i < 10; i++) drive.draw(.05);
+  const angle = drive.drift.angleDeg;
+  expect(angle).toBeGreaterThan(5);
+  drive.setPaused(true);
+  expect(drive.draw(.05)).toBe(0);
+  expect(drive.drift.angleDeg).toBe(angle);
+  drive.setPaused(false);
+  events.push('reset');
+  drive.draw(.05);
+  expect(drive.drift.active).toBe(false);
+  expect(drive.drift.angleDeg).toBe(0);
+});
+
+test('the drift gauge receives short slides between software renderer frames', () => {
+  const config = structuredClone(settings.get());
+  config.assists.driftAssist = true;
+  vi.spyOn(settings, 'get').mockReturnValue(config);
+  let tick!: () => void;
+  vi.stubGlobal('window', { setInterval(fn: () => void) { tick = fn; return 1; } });
+  vi.stubGlobal('document', { visibilityState: 'visible' });
+  const { drive, at } = setup(false, false, true);
+  drive.race!.go();
+  const samples: number[] = [];
+  drive.onDriftSample = angle => samples.push(angle);
+  drive.override = { steer: 0, throttle: 1, brake: 0, handbrake: 0 };
+  // 模拟没有 requestAnimationFrame 的几秒，只驱动比赛原有的物理定时器。
+  for (let i = 1; i <= 260; i++) {
+    if (i === 211) drive.override = { steer: 1, throttle: 0, brake: 0, handbrake: 1 };
+    if (i === 212) drive.override.handbrake = 0;
+    at(i * 1000 / 60);
+    tick();
+  }
+  expect(samples).toHaveLength(260);
+  expect(Math.max(...samples)).toBeGreaterThan(5);
+  drive.setPaused(true);
+  at(5000);
+  tick();
+  expect(samples).toHaveLength(260);
+});
 
 test.each([true, false])('host pause preserves the entire input step even before the server replies (collisions %s)', collisions => {
   const { drive, vehicle, pause, events, at } = setup(true, collisions);

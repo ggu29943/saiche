@@ -340,3 +340,9 @@
 - Playwright 1.48.2 配套 Chromium 130 使用同一用例并加 `--max-failures=1`，客人点击「多人」时按钮在 15 秒内未达到稳定状态（第 36 行）。
 
 云端为 2 核配额，使用 SwiftShader。按 AGENTS.md §4 停止，未改开场、画质、时限或原用例。建议在能稳定完成双客户端加载的设备上使用上述命令复验。
+
+## feature/drift-assist　WebRTC 直连（待在支持直连的设备复验）
+
+在本地 Wrangler 8787 上跑双人比赛，`tests/e2e/online.spec.ts` 的直连用例在等待两名玩家从中转切到 `direct` 时超过原有的 20 秒。云端 Chromium 156 的受管策略为 `WebRtcIPHandling=disable_non_proxied_udp`。在空白页上直接建立两个 `RTCPeerConnection`，交换 offer 和 answer，分别使用空 ICE 服务器列表和游戏的 STUN 配置。两次都是两端完成候选收集时各有 0 个候选地址，数据通道无法建立。
+
+漂移辅助未修改联网代码或网络策略。房间中转、碰撞、个人暂停和一人开启漂移辅助的双人测试已通过，不能据此判定点对点直连通过。在支持 WebRTC 直连的设备启动本地房间服务后，用 `npx playwright test --trace off --project=desktop tests/e2e/online.spec.ts -g "positions switch to a direct link"` 复验。

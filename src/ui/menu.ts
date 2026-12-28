@@ -174,7 +174,7 @@ export class Menu {
           if (scene) { this.hud=new Hud(scene); root.append(this.hud.element); }
           this.countdown.mount(root);
         },
-        unmount: () => { this.countdown.unmount(); this.hud?.element.remove(); this.hud=undefined; },
+        unmount: () => { this.countdown.unmount(); this.hud?.dispose(); this.hud=undefined; },
       },
       paused: this.pause = new PauseScreen(race, id => {
         if (id === 'quit') { this.online?.quit(); void this.show('room'); return; }

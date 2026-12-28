@@ -44,7 +44,7 @@ test('drives both backgrounds and saves keyboard settings across reloads', async
   await page.waitForFunction(() => window.__apex.state().quality === 'low');
 
   const switches = [
-    ['ABS 防抱死', 'false'], ['TCS 牵引力控制', 'false'], ['ESC 车身稳定', 'false'], ['自动挡', 'false'],
+    ['ABS 防抱死', 'false'], ['TCS 牵引力控制', 'false'], ['ESC 车身稳定', 'false'], ['自动挡', 'false'], ['漂移辅助', 'true'],
     ['键盘', 'false'], ['手柄', 'true'], ['触屏', 'false'],
   ];
   for (const [name, value] of switches) {

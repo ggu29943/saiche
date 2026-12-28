@@ -1,3 +1,4 @@
+import { DRIFT_ENTRY_KMH } from '@/input/driftAssist';
 import * as settings from '@/game/settings';
 import { button, keyHint, panel, segments, stripes } from '../components';
 import { FocusList, h, type MenuAction } from '../dom';
@@ -46,8 +47,12 @@ export class SettingsScreen implements Screen {
     const quality = segments(copy.quality, copy.q, () => settings.get().quality, quality => settings.update({ quality }));
     const qualityRow = group(copy.quality, 'settings-inline', [control(quality.element, quality.refresh, quality.adjust)]);
 
-    const driving = (['abs', 'tcs', 'esc', 'autoGear'] as const).map(key =>
-      toggle(copy[key], () => settings.get().assists[key], value => settings.update({ assists: { [key]: value } })));
+    const driving = (['abs', 'tcs', 'esc', 'autoGear', 'driftAssist'] as const).map(key => {
+      const item = toggle(copy[key], () => settings.get().assists[key], value => settings.update({ assists: { [key]: value } }));
+      if (key === 'driftAssist') item.setAttribute('aria-describedby', 'drift-hint');
+      return item;
+    });
+    const hint = h('small', { id: 'drift-hint' }, [copy.driftHint(DRIFT_ENTRY_KMH)]);
     const steering = (['keyboard', 'gamepad', 'touch'] as const).map(device =>
       toggle(copy[device], () => settings.get().steeringAssist[device], value => settings.update({ steeringAssist: { [device]: value } })));
     const cameras = segments(copy.camera, copy.cam, () => settings.get().camera, camera => settings.update({ camera }));
@@ -128,7 +133,7 @@ export class SettingsScreen implements Screen {
         h('header', { class: 'dialog-header' }, [h('h1', { id: 'settings-title' }, [copy.title]), stripes()]),
         h('div', { class: 'panel-scroll' }, [
           qualityRow,
-          group(copy.assists, '', [h('div', { class: 'setting-grid assists-grid' }, driving)]),
+          group(copy.assists, '', [h('div', { class: 'setting-grid assists-grid' }, [...driving, hint])]),
           group(copy.steerAssist, '', [h('div', { class: 'setting-grid steering-grid' }, steering)]),
           group(copy.display, 'display-settings', [cameraRow, ghost]),
           touchGroup,

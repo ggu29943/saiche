@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { gaugePosition } from '@/ui/driftGauge';
+import { gaugePosition, markerRotation } from '@/ui/driftGauge';
 import { touchBoxesOverlap } from '@/ui/touchLayout';
 
 const bounds = { left: 24, top: 14, width: 337, height: 334 };
@@ -19,4 +19,8 @@ test('can move sideways and declines a placement that would hide an existing con
   expect(gaugePosition(gauge, bounds, [strip])).toEqual({ left: 111, top: 78 });
   expect(gaugePosition(gauge, bounds, [bounds])).toBeUndefined();
   expect(gaugePosition(gauge, { ...bounds, height: 50 }, [])).toBeUndefined();
+});
+
+test('the floating arc spans three equal sectors, centred on 30 degrees and capped at 60', () => {
+  expect([0, 20, 30, 40, 60, 85].map(markerRotation)).toEqual([0, 30, 45, 60, 90, 90]);
 });

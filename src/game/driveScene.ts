@@ -98,6 +98,7 @@ export class DriveScene {
     this.elapsedSteps = this.nextResetStep = this.upsideDownSteps = 0;
     this.lapInvalid = false;
     this.drift.reset();
+    this.level.tyreEffects?.reset();
     this.brake = this.throttleInput = 0;
     this.override = null;
     this.setPaused(false);
@@ -247,6 +248,7 @@ export class DriveScene {
     if (this.elapsedSteps < this.nextResetStep) return;
     resetToTrack(this.vehicle, this.track, this.progressS);
     this.drift.reset();
+    this.level.tyreEffects?.reset();
     this.online?.recover();
     this.world.prev = { pos: [...this.vehicle.pos], q: [...this.vehicle.q] };
     this.camera.reset();
@@ -259,6 +261,7 @@ export class DriveScene {
 
   private afterStep = () => {
     this.elapsedSteps++;
+    this.level.tyreEffects?.step(this.vehicle);
     const [x, , z] = this.vehicle.pos;
     const projection = this.track.project(x,z);
     this.progressS = projection?.s ?? this.progressS;
@@ -334,6 +337,7 @@ export class DriveScene {
       }
     }
     const driving = !this.frozen && !this.suspended && (!this.race || this.race.phase === 'racing');
+    this.level.tyreEffects?.draw(this.display.camera);
     this.display.draw(dt, driving && this.input?.touchAvailable);
     return steps;
   }

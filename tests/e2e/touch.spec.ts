@@ -263,6 +263,7 @@ test('drift assist reads a short handbrake tap and the gauge clears a custom ste
   await waitForScreen(page, 'racing');
   const gauge = page.locator('.hud-drift');
   await expect(gauge).toBeHidden();
+  await expect(gauge.locator('.drift-band')).toHaveCount(3);
   const pads = page.locator('.touch-overlay');
   const pedal = control(pads, 'throttle');
   const finger = { pointerType: 'touch', pointerId: 1 };
@@ -283,10 +284,19 @@ test('drift assist reads a short handbrake tap and the gauge clears a custom ste
     if (!el || !el.offsetWidth || !el.offsetHeight || getComputedStyle(el).visibility !== 'visible') return;
     const degrees = el.querySelector('strong')?.textContent ?? '';
     if (Number.parseInt(degrees, 10) >= 5) {
-      return { degrees, tail: el.querySelector('.drift-arrow')?.getAttribute('aria-label') };
+      const marker = el.querySelector<SVGGElement>('.drift-marker');
+      if (!marker || !marker.getClientRects().length || getComputedStyle(marker).visibility !== 'visible') return;
+      const rotation = marker.transform.baseVal.getItem(0).angle;
+      const fills = Array.from(el.querySelectorAll('.drift-band'), band => 1 - Number(band.getAttribute('stroke-dashoffset')));
+      return { degrees, rotation, fills, tail: el.querySelector('.drift-arrow')?.getAttribute('aria-label') };
     }
   }, null, { polling: 25, timeout: 5000 });
-  expect(await slide.jsonValue()).toEqual({ degrees: expect.stringMatching(/^[1-9]\d?°$/), tail: '车尾向右' });
+  const reading = await slide.jsonValue();
+  if (!reading) throw new Error('Missing visible drift gauge');
+  expect(reading).toMatchObject({ degrees: expect.stringMatching(/^[1-9]\d?°$/), tail: '车尾向右' });
+  const angle = Math.min(60, parseInt(reading.degrees, 10));
+  expect(reading.rotation).toBeCloseTo(angle * 1.5, 3);
+  expect(reading.fills.reduce((sum, fill) => sum + fill, 0)).toBeCloseTo(angle / 20, 3);
   await pedal.dispatchEvent('pointerdown', finger);
   const meter = await box(gauge);
   expect(meter.left + meter.width).toBeLessThan(page.viewportSize()!.width / 2);

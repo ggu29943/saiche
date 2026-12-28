@@ -1,15 +1,11 @@
 import * as THREE from 'three';
 import { hash2 } from '@/math/noise';
+import { ACCRETION_ORBIT_RADIUS, ACCRETION_METRES_PER_RADIUS, ACCRETION_MASS_SCALE, accretionOrbitAngle, localAccretionPosition } from './accretionOrbit';
+export { ACCRETION_ORBIT_RADIUS } from './accretionOrbit';
 
 // A single spatial model for both the material underneath the vehicle and the
 // lensed image of its far side. Local straight-road physics remain untouched;
 // the travelled distance advances an orbital chart around the hole.
-export const ACCRETION_ORBIT_RADIUS=10.4;
-const METRES_PER_RADIUS=12.0;
-// The local visual chart is an oblique chord of the annulus. At the normal
-// unchanged chase heading the central object is thirty degrees to the left;
-// the right half of the view opens into the outer disk and space.
-const CHART_INWARD_X=.5, CHART_INWARD_Z=Math.sqrt(.75);
 const skyVertex = `
   varying vec3 vRay;
   void main() {
@@ -25,13 +21,12 @@ const skyFragment = `
   uniform float carX;
   // Centaurus A-inspired massive central object, deliberately compressed
   // to game scale. Camera, orbital radius and local metres stay fixed.
-  const float RS=1.52;
+  const float RS=${ACCRETION_MASS_SCALE};
   const float CRITICAL=2.598076*RS;
   const float INNER=3.02*RS;
   const float OUTER=15.2;
-  const float ORBIT=10.4;
-  const float METRES=12.0;
-  const vec2 CHART_INWARD=vec2(${CHART_INWARD_X},${CHART_INWARD_Z});
+  const float ORBIT=${ACCRETION_ORBIT_RADIUS.toFixed(1)};
+  const float METRES=${ACCRETION_METRES_PER_RADIUS.toFixed(1)};
   float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
   float gauss(float x,float w){return exp(-x*x/(w*w));}
   vec3 rotateOrbit(vec3 p,float angle){
@@ -73,8 +68,8 @@ const skyFragment = `
     float fine=mix(pow(.5+.5*sin(detail),5.0),.11,smoothstep(4.0,15.0,distanceFromEye));
     float knots=.55+.45*sin(a*21.0+r*9.0+1.4*sin(a*5.0+r*1.7));
     // Retain the existing amber/dark contrast at the unchanged driving radius.
-    float hot=exp(-.215*(r-INNER));
-    float density=smoothstep(INNER,INNER+.55*RS,r)*(1.0-smoothstep(OUTER-1.6,OUTER+.4,r));
+    float hot=exp(-.80*(r-INNER));
+    float density=smoothstep(INNER,INNER+.22*RS,r)*(1.0-smoothstep(OUTER-1.6,OUTER+.4,r));
     float gaps=.12+.88*band;
     vec3 tangent=vec3(-p.z,0.,p.x)/max(r,.001);
     float boost=pow(1.0/(1.0-.28*dot(tangent,-incoming)),2.0);
@@ -85,7 +80,7 @@ const skyFragment = `
     if(nearSurface){
       // Soft local wheel/contact footprint on the same disk intersection.
       vec3 local=rotateOrbit(p,-orbitAngle);
-      vec2 delta=(local.xz-(-ORBIT*CHART_INWARD+vec2(carX/METRES,0.)))*METRES;
+      vec2 delta=(local.xz-vec2(-ORBIT+carX/METRES,0.))*METRES;
       float shadow=exp(-pow(delta.x/1.12,2.0)-pow(delta.y/2.25,2.0));
       emission*=1.0-.84*shadow;
     }
@@ -206,12 +201,11 @@ export function buildAccretionRoad(scene: THREE.Scene) {
     flow.value=(flow.value+Math.max(0,dt))%40000;
     speed.value=reduced?0:Math.min(1,Math.abs(speedKmh)/240);
     sky.position.copy(camera.position);
-    // Local straight driving advances a rolling orbital chart. Its inward
-    // axis falls left of the unchanged chase camera. Both real view rays and
-    // the point under the car share this center and orbital phase.
-    orbitAngle.value=(-z/(ACCRETION_ORBIT_RADIUS*METRES_PER_RADIUS))%(Math.PI*2);
-    observer.value.set(-ACCRETION_ORBIT_RADIUS*CHART_INWARD_X+camera.position.x/METRES_PER_RADIUS,
-      camera.position.y/METRES_PER_RADIUS,-ACCRETION_ORBIT_RADIUS*CHART_INWARD_Z+(camera.position.z-z)/METRES_PER_RADIUS);
+    // The same exact tangent chart rotates the eye and its outgoing rays.
+    // There is no forward offset of the gravitational center; it stays to
+    // the left of the car, even as the travelled distance wraps the orbit.
+    orbitAngle.value=accretionOrbitAngle(z);
+    observer.value.fromArray(localAccretionPosition(camera.position.x,camera.position.y,camera.position.z-z));
     carX.value=x;
     updateStars(z);
   }

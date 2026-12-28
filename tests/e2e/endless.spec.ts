@@ -54,6 +54,7 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   await expect(page.locator('.hud:not(.touch-hud-placeholder) .hud-map')).toHaveCount(0);
   await page.evaluate(()=>window.__apex.setInputOverride({steer:0,throttle:1,brake:0,handbrake:0}));
   await page.waitForFunction(z=>window.__apex.state().pos[2]>z+18&&window.__apex.state().speedKmh>35,onDisk.pos[2]);
+  expect((await page.evaluate(()=>window.__apex.state())).cameraMode).toBe('chase');
   await page.screenshot({path:testInfo.outputPath('endless-accretion.png')});
   // Compact diagnostic preview is printed only in CI so the rendered pixels can be reviewed without a running game host.
   if(process.env.CI){
@@ -71,10 +72,16 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   const initialX=await relativeX();
   await page.mouse.move(640,180);
   await page.mouse.down();
-  await page.mouse.move(870,230,{steps:8});
+  await page.mouse.move(444,165,{steps:8});
   await page.mouse.up();
   await expect.poll(async()=>Math.abs((await relativeX())-initialX)).toBeGreaterThan(2);
   const mouseX=await relativeX();
+  expect(mouseX).toBeLessThan(-3);
+  await page.screenshot({path:testInfo.outputPath('endless-accretion-free.png')});
+  if(process.env.CI){
+    const preview=await page.screenshot({type:'jpeg',quality:30,scale:'css'});
+    console.log('ACCRETION_FREE_PREVIEW_JPEG:'+preview.toString('base64'));
+  }
   // Real browser touch emulation, including a second finger on the accelerator.
   const cdp=await page.context().newCDPSession(page);
   await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});

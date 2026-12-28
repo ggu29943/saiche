@@ -80,7 +80,9 @@ export class DriveScene {
       this.input = input;
       this.input.setEnabled(true);
       this.camera.mode = get().camera;
-      this.orbitPointer = new OrbitPointer(display.renderer.domElement,
+      // Headless simulation drivers have no interactive render surface.
+      const canvas = display.renderer?.domElement;
+      if (canvas) this.orbitPointer = new OrbitPointer(canvas,
         () => this.camera.mode === 'free' && !this.frozen && !this.suspended && !this.personalPaused && !this.hold &&
           (!this.race || this.race.phase === 'racing'),
         (dx,dy) => this.camera.orbit(dx,dy));

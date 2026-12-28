@@ -26,42 +26,53 @@ const skyFragment = `
   }
   void main() {
     vec3 d=normalize(vDirection);
-    vec3 axis=normalize(vec3(-.09,.19,1.0));
+    // The driver is on the outer disk, looking past its vast luminous plane toward the shadow.
+    vec3 axis=normalize(vec3(-.24,.24,1.0));
     vec3 u=normalize(cross(vec3(0.,1.,0.),axis));
     vec3 v=cross(axis,u);
     float front=dot(d,axis);
     vec2 p=vec2(dot(d,u),dot(d,v))/max(.05,front);
     float radius=length(p);
-    // Bend the star map just outside the shadow, producing a subtle lensing echo.
-    float distortion=front>.72 ? .019*gaussian(radius-.176,.11)/max(.11,radius) : 0.0;
+    float distortion=front>.54 ? .041*gaussian(radius-.315,.18)/max(.19,radius) : 0.0;
     vec3 lensed=normalize(d+(u*p.x+v*p.y)*distortion);
     vec2 uv=vec2(atan(lensed.z,lensed.x)/6.2831853+.5,asin(clamp(lensed.y,-1.,1.))/3.14159265+.5);
     float dust=.5+.5*sin(d.x*5.5+d.y*11.0+sin(d.z*7.0)*2.9);
     vec3 col=vec3(.005,.008,.018)+vec3(.026,.016,.05)*pow(dust,4.0);
     col+=vec3(.55,.72,1.1)*stars(uv*vec2(390.,230.),11.0)*2.0;
     col+=vec3(1.0,.65,.38)*stars(uv*vec2(160.,100.),31.0)*1.8;
-    if(front>.58) {
-      // A broad, tilted disk, photon ring and luminous lensed arcs around a dark center.
-      float c=.97,s=.24;
+    // Far portion of the same disk: the receding local surface fades into this diffuse horizon.
+    float plane=gaussian(d.y+.014,.083);
+    float planeFilaments=.62+.26*sin(d.y*149.0+5.0*sin(d.x*4.0+d.z*3.0))+.12*sin(d.y*247.0+d.x*11.0);
+    col+=vec3(.58,.105,.032)*plane*planeFilaments;
+    col+=vec3(.20,.036,.032)*gaussian(d.y+.008,.17);
+    if(front>.30) {
+      // A huge shadow and Doppler-asymmetric, gravitationally lensed plasma. The outer
+      // ellipse fills the horizon and is visibly joined to the material beneath the car.
+      float c=.989,s=.148;
       vec2 q=mat2(c,-s,s,c)*p;
-      float r=length(vec2(q.x,q.y/.30));
-      float polar=atan(q.y/.30,q.x);
-      float fibers=.52+.28*sin(r*109.0+polar*3.0-flow*2.3)+.20*sin(r*173.0-polar*7.0+flow*1.5);
-      float envelope=smoothstep(.14,.23,r)*(1.0-smoothstep(.44,.67,r));
-      float disc=envelope*(.26+.74*pow(clamp(fibers,0.0,1.0),2.0));
-      float hot=gaussian(r-.205,.075);
-      float beaming=mix(.47,1.65,smoothstep(-.39,.39,q.x));
-      vec3 plasma=mix(vec3(.86,.10,.035),vec3(2.55,.89,.22),hot);
+      float r=length(vec2(q.x,q.y/.245));
+      float polar=atan(q.y/.245,q.x);
+      float turbulent=sin(polar*8.0+r*24.0-flow*.20);
+      float fibers=.55+.26*sin(r*65.0+polar*3.0+turbulent-flow*.7)+.19*sin(r*117.0-polar*7.0+flow*.32);
+      float envelope=smoothstep(.25,.37,r)*(1.0-smoothstep(.94,1.54,r));
+      float disc=envelope*(.22+.78*pow(clamp(fibers,0.0,1.0),2.0));
+      float hot=gaussian(r-.39,.22);
+      float beaming=mix(.42,1.95,smoothstep(-.70,.57,q.x));
+      vec3 plasma=mix(vec3(.69,.085,.024),vec3(2.95,.91,.20),hot);
       col+=plasma*disc*beaming;
-      // The upper lensed image arches above the black shadow, the underside is dimmer.
       float theta=atan(q.y,q.x);
-      float halo=gaussian(radius-.174,.036);
-      float arc=gaussian(radius-(.171+.027*abs(sin(theta))),.012);
-      float ring=gaussian(radius-.145,.006);
-      col+=vec3(.45,.075,.025)*halo;
-      col+=vec3(2.9,1.00,.25)*arc*(.45+.55*smoothstep(-.18,.15,q.y));
-      col=mix(vec3(.00025,.0003,.0007),col,smoothstep(.129,.139,radius));
-      col+=vec3(3.7,1.55,.53)*ring;
+      float upper=smoothstep(-.17,.22,q.y);
+      float archRadius=.323+.047*pow(abs(sin(theta)),1.5);
+      float halo=gaussian(radius-.33,.065);
+      float arc=gaussian(radius-archRadius,.021);
+      float echo=gaussian(radius-(archRadius+.058),.020);
+      float ring=gaussian(radius-.291,.008);
+      float asym=.57+.43*smoothstep(-.29,.28,q.x);
+      col+=vec3(.68,.12,.030)*halo;
+      col+=vec3(3.0,1.05,.26)*arc*(.48+.72*upper)*asym;
+      col+=vec3(.98,.21,.050)*echo*upper*(.4+.6*asym);
+      col=mix(vec3(.00016,.00020,.00040),col,smoothstep(.272,.283,radius));
+      col+=vec3(4.6,2.04,.68)*ring*asym;
     }
     gl_FragColor=vec4(col,1.0);
   }
@@ -76,26 +87,35 @@ const diskVertex = `
 const diskFragment = `
   uniform float flow;
   varying vec3 vWorld;
+  // Filter sub-pixel fine filaments at grazing angles instead of allowing them to flicker.
+  float ribbon(float phase,float power){
+    float weight=1.0-smoothstep(.60,2.7,fwidth(phase));
+    return mix(.18,pow(.5+.5*sin(phase),power),weight);
+  }
   void main(){
-    float x=abs(vWorld.x), z=vWorld.z;
-    // Long asymmetric plasma filaments and curved shear bands; no asphalt or lane paint.
-    float bend=sin(z*.013+flow*.20)*1.6+sin(z*.0032)*2.8;
-    float strands=.5+.5*sin(x*.115+bend+sin(x*.045-z*.024)*.65);
-    float fine=.5+.5*sin(x*.81+sin(z*.14+x*.06)*1.8+flow*.8);
-    float granule=.5+.5*sin(z*.18+sin(x*.69+z*.07)*2.5-flow*1.2);
-    float band=pow(clamp(strands*.75+fine*.25,0.0,1.0),3.0);
-    float outside=smoothstep(8.0,20.0,x);
-    float intensity=outside*band*(.33+.67*granule);
-    vec3 col=mix(vec3(.029,.022,.045),vec3(.065,.014,.016),outside);
-    col+=mix(vec3(.80,.11,.028),vec3(1.7,.48,.085),pow(fine,4.0))*intensity;
-    col+=vec3(.22,.09,.045)*pow(fine,11.0)*(1.0-outside)*.22;
-    // Glowing plasma at the corridor boundary communicates the unchanged physical edge.
-    float edge=exp(-pow((x-10.0)/.27,2.0));
-    float halo=exp(-pow((x-10.0)/2.7,2.0));
-    col+=vec3(1.30,.38,.075)*edge+vec3(.095,.023,.008)*halo;
+    float x=vWorld.x, z=vWorld.z;
+    // The plasma has a continuous shearing orbital field across the whole disk. The
+    // traversable patch uses the SAME luminous turbulence as the surrounding material.
+    // These curved, crossing streams are deliberately not aligned with the driving axis.
+    float drift=.075*x+.12*z+3.3*sin(.024*x+.006*z)+1.6*sin(.009*z-.038*x);
+    float shear=.205*x+.34*z+3.8*sin(drift*.48)+1.55*sin(.068*x-.026*z);
+    float waves=ribbon(shear+flow*.38,2.7);
+    float fine=ribbon(shear*3.8+1.5*sin(x*.46+z*.31)-flow*.48,4.2);
+    float filament=ribbon(shear*7.1+2.0*sin(drift*1.75+z*.089)+flow*.22,7.0);
+    float eddies=.5+.5*sin(x*.23-z*.16+2.0*sin(shear*.44)+flow*.09);
+    float heat=.5+.5*sin(drift*.65-flow*.075);
+    vec3 deep=mix(vec3(.073,.011,.032),vec3(.16,.036,.026),heat);
+    vec3 copper=mix(vec3(.45,.052,.018),vec3(1.08,.29,.055),heat);
+    vec3 gold=mix(vec3(1.25,.24,.035),vec3(2.0,.76,.17),eddies);
+    vec3 col=deep+copper*(.16+.72*waves)+gold*(.31*fine+.15*filament);
+    col+=vec3(.11,.022,.035)*eddies*(.25+.4*waves);
+    // The original finite lateral handling envelope is suggested only by diffuse,
+    // turbulent plasma near its edges, never by hard stripes or a dark road corridor.
+    float vagueBounds=exp(-pow((abs(x)-10.0)/2.8,2.0));
+    col+=vec3(.11,.035,.007)*vagueBounds*(.16+.40*eddies+.28*waves);
     float d=length(vWorld.xz-cameraPosition.xz);
-    float fog=1.0-smoothstep(370.0,1250.0,d);
-    gl_FragColor=vec4(col*fog,1.0);
+    float opacity=1.0-smoothstep(350.0,1220.0,d);
+    gl_FragColor=vec4(col,opacity);
   }
 `;
 
@@ -116,7 +136,7 @@ export function buildAccretionRoad(scene: THREE.Scene) {
   });
   const sky=new THREE.Mesh(new THREE.SphereGeometry(900,32,20),skyMaterial);
   sky.name='black-hole-sky'; sky.renderOrder=-1000; sky.frustumCulled=false; root.add(sky);
-  const diskMat=new THREE.ShaderMaterial({vertexShader:diskVertex,fragmentShader:diskFragment,uniforms:{flow}});
+  const diskMat=new THREE.ShaderMaterial({vertexShader:diskVertex,fragmentShader:diskFragment,uniforms:{flow},transparent:true,depthWrite:false});
   // World coordinates stay continuous when the plane's position is recentered.
   const diskGeometry=new THREE.PlaneGeometry(2200,3600);
   diskGeometry.rotateX(-Math.PI/2);

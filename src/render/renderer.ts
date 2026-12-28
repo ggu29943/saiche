@@ -32,8 +32,12 @@ export class RaceRenderer {
   private scene?: THREE.Scene;
   private menu: SceneMode = false;
   private inFlight: WebGLSync | null = null;
-  private completedFrames = 0;
-  get presentedFrames() { return this.completedFrames; }
+  private worldRevision = 0;
+  private submittedRevision = 0;
+  private presentedRevision = 0;
+  /** Ticket for the first frame submitted after a visual-only scene change. */
+  markWorldChange() { return ++this.worldRevision; }
+  hasPresentedWorld(ticket:number) { return this.presentedRevision >= ticket; }
   private submittedAt = 0;
   private nextSoftwareFrame = 0;
   readonly software: boolean;
@@ -236,7 +240,7 @@ export class RaceRenderer {
       if (status !== gl.WAIT_FAILED) {
         if (this.pendingFrame) this.present(this.pendingFrame);
         canvas.dataset.ready = 'true';
-        this.completedFrames++;
+        this.presentedRevision=this.submittedRevision;
       }
       this.pendingFrame = undefined;
       if (this.software) {
@@ -258,6 +262,7 @@ export class RaceRenderer {
       this.composer.setSize(innerWidth, innerHeight);
     }
     this.renderer.info.reset();
+    this.submittedRevision=this.worldRevision;
     this.composer.render(dt);
     this.pendingFrame = this.composer.menuBuffer;
     if (this.pendingFrame) this.renderer.setRenderTarget(null);
@@ -267,7 +272,7 @@ export class RaceRenderer {
       if (this.pendingFrame) this.present(this.pendingFrame);
       this.pendingFrame = undefined;
       canvas.dataset.ready = 'true';
-      this.completedFrames++;
+      this.presentedRevision=this.submittedRevision;
     }
   }
 

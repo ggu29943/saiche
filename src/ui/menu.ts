@@ -324,13 +324,13 @@ export class Menu {
       }
       phase('cover');
       if(!available())return;
-      const before=drive.display.presentedFrames;
       if(!drive.setAccretion(active))return;
-      // Two completions account for a potentially still-in-flight frame of the old world.
-      const deadline=performance.now()+5000;
-      while(available()&&drive.display.presentedFrames<before+2&&performance.now()<deadline)await delay(25);
+      // A pending submission from before the switch cannot fulfill this ticket.
+      const ticket=drive.display.markWorldChange();
+      const deadline=performance.now()+(drive.display.software?18000:12000);
+      while(available()&&!drive.display.hasPresentedWorld(ticket)&&performance.now()<deadline)await delay(25);
       if(!available())return;
-      if(drive.display.presentedFrames<before+2){drive.setAccretion(!active);return;}
+      if(!drive.display.hasPresentedWorld(ticket)){drive.setAccretion(!active);return;}
       await this.show('racing');
       phase('reveal');await delay(reduced?300:380);
     } finally {

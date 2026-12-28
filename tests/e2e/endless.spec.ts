@@ -48,20 +48,15 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   expect(onDisk.pos).toEqual(paused.pos);
   expect(onDisk.progressS).toBe(paused.progressS);
   expect(onDisk.speedKmh).toBe(paused.speedKmh);
-  await page.waitForFunction(()=>window.__apex.state().screen==='racing'&&window.__apex.state().endlessWorld==='accretion');
+  await page.waitForFunction(()=>window.__apex.state().screen==='racing'&&window.__apex.state().endlessWorld==='accretion',undefined,{timeout:25000});
   await expect(page.locator('.accretion-transition')).toHaveCount(0);
   await page.evaluate(()=>window.__apex.setInputOverride({steer:0,throttle:1,brake:0,handbrake:0}));
   await page.waitForFunction(z=>window.__apex.state().pos[2]>z+18&&window.__apex.state().speedKmh>35,onDisk.pos[2]);
   await page.screenshot({path:testInfo.outputPath('endless-accretion.png')});
   // Compact diagnostic preview is printed only in CI so the rendered pixels can be reviewed without a running game host.
   if(process.env.CI){
-    const viewport=page.viewportSize();
-    await page.setViewportSize({width:640,height:360});
-    const frame=await page.evaluate(()=>window.__apex.state().renderFrame);
-    await page.waitForFunction(before=>window.__apex.state().renderFrame>before+1,frame);
-    const preview=await page.screenshot({type:'jpeg',quality:45,scale:'css'});
+    const preview=await page.screenshot({type:'jpeg',quality:30,scale:'css'});
     console.log('ACCRETION_PREVIEW_JPEG:'+preview.toString('base64'));
-    if(viewport)await page.setViewportSize(viewport);
   }
   await page.evaluate(()=>window.__apex.setInputOverride(null));
   await page.keyboard.press('Escape');

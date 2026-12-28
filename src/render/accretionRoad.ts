@@ -1,121 +1,145 @@
 import * as THREE from 'three';
 import { hash2 } from '@/math/noise';
 
-// The disk is deliberately stylized: a locally straight slice of a fantastical accretion flow.
-// No physics positions, vehicle properties or lap progress are rebased.
+// A single spatial model for both the material underneath the vehicle and the
+// lensed image of its far side. Local straight-road physics remain untouched;
+// the travelled distance advances an orbital chart around the hole.
+export const ACCRETION_ORBIT_RADIUS=10.4;
+const METRES_PER_RADIUS=12.0;
 const skyVertex = `
-  varying vec3 vDirection;
+  varying vec3 vRay;
   void main() {
-    vDirection=position;
+    vRay=position;
     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
   }
 `;
 const skyFragment = `
-  varying vec3 vDirection;
+  varying vec3 vRay;
   uniform float flow;
+  uniform float orbitAngle;
+  uniform vec3 observer;
+  uniform float carX;
+  const float RS=1.0;
+  const float CRITICAL=2.598076;
+  const float INNER=3.02;
+  const float OUTER=14.6;
+  const float ORBIT=10.4;
+  const float METRES=12.0;
   float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
-  float gaussian(float x,float w){return exp(-x*x/(w*w));}
-  float stars(vec2 p,float seed) {
+  float gauss(float x,float w){return exp(-x*x/(w*w));}
+  vec3 rotateOrbit(vec3 p,float angle){
+    float c=cos(angle),s=sin(angle);
+    return vec3(c*p.x-s*p.z,p.y,s*p.x+c*p.z);
+  }
+  float starField(vec2 p,float seed,float size){
     vec2 cell=floor(p);
-    vec2 offset=vec2(hash(cell+seed),hash(cell+seed+61.3))*.66+.17;
-    float radius=mix(.026,.084,pow(hash(cell+seed+12.0),4.0));
+    vec2 offset=vec2(hash(cell+seed),hash(cell+seed+61.3))*.74+.13;
+    float power=pow(hash(cell+seed+12.0),3.0);
     float d=length(fract(p)-offset);
-    float aa=clamp(max(fwidth(p.x),fwidth(p.y))*.55,.007,.22);
-    float dotShape=1.0-smoothstep(radius,radius+aa,d);
-    return dotShape*pow(hash(cell+seed+23.0),3.0);
+    float aa=clamp(max(fwidth(p.x),fwidth(p.y))*.42,.012,.24);
+    return (1.0-smoothstep(size+power*.04,size+power*.04+aa,d))*power;
   }
-  void main() {
-    vec3 d=normalize(vDirection);
-    // The driver is on the outer disk, looking past its vast luminous plane toward the shadow.
-    vec3 axis=normalize(vec3(-.24,.24,1.0));
-    vec3 u=normalize(cross(vec3(0.,1.,0.),axis));
-    vec3 v=cross(axis,u);
-    float front=dot(d,axis);
-    vec2 p=vec2(dot(d,u),dot(d,v))/max(.05,front);
-    float radius=length(p);
-    float distortion=front>.54 ? .041*gaussian(radius-.315,.18)/max(.19,radius) : 0.0;
-    vec3 lensed=normalize(d+(u*p.x+v*p.y)*distortion);
-    vec2 uv=vec2(atan(lensed.z,lensed.x)/6.2831853+.5,asin(clamp(lensed.y,-1.,1.))/3.14159265+.5);
-    float dust=.5+.5*sin(d.x*5.5+d.y*11.0+sin(d.z*7.0)*2.9);
-    vec3 col=vec3(.005,.008,.018)+vec3(.026,.016,.05)*pow(dust,4.0);
-    col+=vec3(.55,.72,1.1)*stars(uv*vec2(390.,230.),11.0)*2.0;
-    col+=vec3(1.0,.65,.38)*stars(uv*vec2(160.,100.),31.0)*1.8;
-    // Far portion of the same disk: the receding local surface fades into this diffuse horizon.
-    float plane=gaussian(d.y+.014,.083);
-    float planeFilaments=.62+.26*sin(d.y*149.0+5.0*sin(d.x*4.0+d.z*3.0))+.12*sin(d.y*247.0+d.x*11.0);
-    col+=vec3(.58,.105,.032)*plane*planeFilaments;
-    col+=vec3(.20,.036,.032)*gaussian(d.y+.008,.17);
-    if(front>.30) {
-      // A huge shadow and Doppler-asymmetric, gravitationally lensed plasma. The outer
-      // ellipse fills the horizon and is visibly joined to the material beneath the car.
-      float c=.989,s=.148;
-      vec2 q=mat2(c,-s,s,c)*p;
-      float r=length(vec2(q.x,q.y/.245));
-      float polar=atan(q.y/.245,q.x);
-      float turbulent=sin(polar*8.0+r*24.0-flow*.20);
-      float fibers=.55+.26*sin(r*65.0+polar*3.0+turbulent-flow*.7)+.19*sin(r*117.0-polar*7.0+flow*.32);
-      float envelope=smoothstep(.25,.37,r)*(1.0-smoothstep(.94,1.54,r));
-      float disc=envelope*(.22+.78*pow(clamp(fibers,0.0,1.0),2.0));
-      float hot=gaussian(r-.39,.22);
-      float beaming=mix(.42,1.95,smoothstep(-.70,.57,q.x));
-      vec3 plasma=mix(vec3(.69,.085,.024),vec3(2.95,.91,.20),hot);
-      col+=plasma*disc*beaming;
-      float theta=atan(q.y,q.x);
-      float upper=smoothstep(-.17,.22,q.y);
-      float archRadius=.323+.047*pow(abs(sin(theta)),1.5);
-      float halo=gaussian(radius-.33,.065);
-      float arc=gaussian(radius-archRadius,.021);
-      float echo=gaussian(radius-(archRadius+.058),.020);
-      float ring=gaussian(radius-.291,.008);
-      float asym=.57+.43*smoothstep(-.29,.28,q.x);
-      col+=vec3(.68,.12,.030)*halo;
-      col+=vec3(3.0,1.05,.26)*arc*(.48+.72*upper)*asym;
-      col+=vec3(.98,.21,.050)*echo*upper*(.4+.6*asym);
-      col=mix(vec3(.00016,.00020,.00040),col,smoothstep(.272,.283,radius));
-      col+=vec3(4.6,2.04,.68)*ring*asym;
+  vec3 cosmos(vec3 d){
+    vec2 uv=vec2(atan(d.z,d.x)/6.2831853+.5,asin(clamp(d.y,-1.,1.))/3.14159265+.5);
+    float cloud=pow(max(0.0,0.5+0.5*sin(d.x*6.5+d.y*13.0+sin(d.z*5.0)*3.1)),5.0);
+    vec3 color=vec3(.003,.005,.014)+cloud*vec3(.021,.030,.056);
+    color+=vec3(.57,.76,1.02)*starField(uv*vec2(340.,210.),11.,.023)*1.55;
+    color+=vec3(1.0,.77,.56)*starField(uv*vec2(153.,108.),31.,.037)*1.30;
+    return color;
+  }
+  // Finite annulus; dark gaps and winding streams arise from its polar radius
+  // and azimuth, not from an unrelated screen-space road texture.
+  vec4 diskSample(vec3 p,vec3 incoming,float distanceFromEye,bool nearSurface){
+    float r=length(p.xz);
+    if(r<INNER||r>OUTER+.8)return vec4(0.);
+    float phi=atan(p.z,p.x);
+    float omega=flow*.76*pow(4.0/max(r,3.0),1.5);
+    float a=phi-omega;
+    float broad=r*3.4+.78*sin(a*4.0+r*.83)+.42*sin(a*7.0-r*.22);
+    float striation=r*12.2+1.37*sin(a*8.0+r*1.47)+.67*sin(a*17.0-r*2.1);
+    float detail=r*37.0+2.4*sin(a*15.0+r*3.9);
+    // Mip-like attenuation of sub-pixel filaments at a grazing angle; bounded
+    // analytic math is cheaper than expensive per-pixel integration.
+    float lod=smoothstep(7.0,26.0,distanceFromEye);
+    float band=pow(.5+.5*sin(broad),1.7);
+    float filament=mix(pow(.5+.5*sin(striation),3.1),.22,lod*.80);
+    float fine=mix(pow(.5+.5*sin(detail),5.0),.11,smoothstep(4.0,15.0,distanceFromEye));
+    float knots=.55+.45*sin(a*21.0+r*9.0+1.4*sin(a*5.0+r*1.7));
+    float hot=exp(-.17*(r-INNER));
+    float density=smoothstep(INNER,INNER+.55,r)*(1.0-smoothstep(OUTER-1.6,OUTER+.4,r));
+    float gaps=.12+.88*band;
+    vec3 tangent=vec3(-p.z,0.,p.x)/max(r,.001);
+    float boost=pow(1.0/(1.0-.28*dot(tangent,-incoming)),2.0);
+    vec3 base=mix(vec3(.009,.013,.034),vec3(.072,.022,.012),hot);
+    vec3 core=mix(vec3(.24,.075,.021),vec3(1.37,.42,.12),hot);
+    vec3 bright=mix(vec3(.73,.32,.13),vec3(2.65,1.58,.82),hot);
+    vec3 emission=(base+gaps*(core*(.17+.47*band)+bright*(.30*filament+.12*fine)*(.55+.45*knots)))*boost;
+    if(nearSurface){
+      // Soft local wheel/contact footprint on the same disk intersection.
+      vec3 local=rotateOrbit(p,-orbitAngle);
+      vec2 delta=(local.xz-vec2(-ORBIT+carX/METRES,0.))*METRES;
+      float shadow=exp(-pow(delta.x/1.12,2.0)-pow(delta.y/2.25,2.0));
+      emission*=1.0-.84*shadow;
     }
-    gl_FragColor=vec4(col,1.0);
+    float alpha=density*mix(.52,.98,1.0-smoothstep(4.0,24.0,distanceFromEye));
+    alpha*=.65+.35*band;
+    return vec4(emission*density,clamp(alpha*.96,0.,.96));
   }
-`;
-const diskVertex = `
-  varying vec3 vWorld;
-  void main(){
-    vWorld=(modelMatrix*vec4(position,1.0)).xyz;
-    gl_Position=projectionMatrix*viewMatrix*vec4(vWorld,1.0);
-  }
-`;
-const diskFragment = `
-  uniform float flow;
-  varying vec3 vWorld;
-  // Filter sub-pixel fine filaments at grazing angles instead of allowing them to flicker.
-  float ribbon(float phase,float power){
-    float weight=1.0-smoothstep(.60,2.7,fwidth(phase));
-    return mix(.18,pow(.5+.5*sin(phase),power),weight);
+  vec3 addDisk(vec3 col,vec4 layer){
+    return col*(1.0-layer.a)+layer.rgb;
   }
   void main(){
-    float x=vWorld.x, z=vWorld.z;
-    // The plasma has a continuous shearing orbital field across the whole disk. The
-    // traversable patch uses the SAME luminous turbulence as the surrounding material.
-    // These curved, crossing streams are deliberately not aligned with the driving axis.
-    float drift=.075*x+.12*z+3.3*sin(.024*x+.006*z)+1.6*sin(.009*z-.038*x);
-    float shear=.205*x+.34*z+3.8*sin(drift*.48)+1.55*sin(.068*x-.026*z);
-    float waves=ribbon(shear+flow*.38,2.7);
-    float fine=ribbon(shear*3.8+1.5*sin(x*.46+z*.31)-flow*.48,4.2);
-    float filament=ribbon(shear*7.1+2.0*sin(drift*1.75+z*.089)+flow*.22,7.0);
-    float eddies=.5+.5*sin(x*.23-z*.16+2.0*sin(shear*.44)+flow*.09);
-    float heat=.5+.5*sin(drift*.65-flow*.075);
-    vec3 deep=mix(vec3(.073,.011,.032),vec3(.16,.036,.026),heat);
-    vec3 copper=mix(vec3(.45,.052,.018),vec3(1.08,.29,.055),heat);
-    vec3 gold=mix(vec3(1.25,.24,.035),vec3(2.0,.76,.17),eddies);
-    vec3 col=deep+copper*(.16+.72*waves)+gold*(.31*fine+.15*filament);
-    col+=vec3(.11,.022,.035)*eddies*(.25+.4*waves);
-    // The original finite lateral handling envelope is suggested only by diffuse,
-    // turbulent plasma near its edges, never by hard stripes or a dark road corridor.
-    float vagueBounds=exp(-pow((abs(x)-10.0)/2.8,2.0));
-    col+=vec3(.11,.035,.007)*vagueBounds*(.16+.40*eddies+.28*waves);
-    float d=length(vWorld.xz-cameraPosition.xz);
-    float opacity=1.0-smoothstep(350.0,1220.0,d);
-    gl_FragColor=vec4(col,opacity);
+    vec3 O=rotateOrbit(observer,orbitAngle);
+    vec3 D=rotateOrbit(normalize(vRay),orbitAngle);
+    // Two-segment gravitational lens approximation. Impact parameter b comes
+    // from the actual view ray and BH center, in Schwarzschild radii. A weak
+    // field 2/b bend grows rapidly near the critical photon capture impact
+    // parameter; rays that fall below it return no background.
+    float tLens=-dot(O,D);
+    vec3 B=O+tLens*D;
+    float b=length(B);
+    bool forward=tLens>0.;
+    bool captured=forward&&b<CRITICAL;
+    vec3 bent=D;
+    if(forward&&!captured){
+      float nearCritical=max(.0001,b/CRITICAL-1.0);
+      float weak=2.0*RS/max(b,.001)+.60/pow(max(b,CRITICAL),2.0);
+      float strong=max(0.,-.82*log(nearCritical)-.17);
+      float bend=min(3.06,weak+strong);
+      bent=normalize(D*cos(bend)-B/max(b,.001)*sin(bend));
+    }
+    vec3 color=captured?vec3(.0004,.0006,.0012):cosmos(bent);
+    if(forward){
+      // Back half of the SAME disk, seen along the bent rather than initial
+      // direction. This creates the upper/lower lensed images around the hole.
+      if(!captured&&abs(bent.y)>.00008){
+        float t=-B.y/bent.y;
+        if(t>0.&&t<OUTER*4.0){
+          vec3 p=B+bent*t;
+          color=addDisk(color,diskSample(p,bent,tLens+t,false));
+        }
+      }
+      // Narrow higher-order images: unresolved near-critical winding of
+      // photons through the annulus. Energy and Doppler asymmetry are bounded.
+      float ring=gauss(b-CRITICAL-.035,.055);
+      float halo=gauss(b-CRITICAL-.16,.23);
+      float asym=.65+.65*smoothstep(-.85,.85,dot(normalize(B+vec3(.0001)),normalize(cross(vec3(0.,1.,0.),O))));
+      color+=vec3(1.60,.60,.24)*(ring*.68+halo*.23)*asym;
+    }
+    // Foreground annulus intersection, including in front of the critical
+    // silhouette. It is driven by the same point and orbital flow as the
+    // far image, and may reveal dark space outside the disk's finite edge.
+    if(abs(D.y)>.00008){
+      float t=-O.y/D.y;
+      if(t>0.&&(!forward||t<tLens)&&t<OUTER*5.0){
+        vec3 p=O+D*t;
+        color=addDisk(color,diskSample(p,D,t,true));
+      }
+    }
+    // A soft upper/lower halo is confined to the actual lens impact parameter.
+    // Use compressive exposure rather than saturating the entire disk.
+    color=vec3(1.0)-exp(-color*1.04);
+    gl_FragColor=vec4(color,1.0);
   }
 `;
 
@@ -130,17 +154,12 @@ export function spaceStarChunkIndices(z: number) {
 
 export function buildAccretionRoad(scene: THREE.Scene) {
   const root=new THREE.Group(); root.name='accretion-road'; scene.add(root);
-  const flow={value:0};
+  const flow={value:0}, orbitAngle={value:0}, observer={value:new THREE.Vector3()}, carX={value:0};
   const skyMaterial=new THREE.ShaderMaterial({
-    side:THREE.BackSide, depthTest:false,depthWrite:false, vertexShader:skyVertex,fragmentShader:skyFragment,uniforms:{flow},
+    side:THREE.BackSide, depthTest:false,depthWrite:false, vertexShader:skyVertex,fragmentShader:skyFragment,uniforms:{flow,orbitAngle,observer,carX},
   });
   const sky=new THREE.Mesh(new THREE.SphereGeometry(900,32,20),skyMaterial);
   sky.name='black-hole-sky'; sky.renderOrder=-1000; sky.frustumCulled=false; root.add(sky);
-  const diskMat=new THREE.ShaderMaterial({vertexShader:diskVertex,fragmentShader:diskFragment,uniforms:{flow},transparent:true,depthWrite:false});
-  // World coordinates stay continuous when the plane's position is recentered.
-  const diskGeometry=new THREE.PlaneGeometry(2200,3600);
-  diskGeometry.rotateX(-Math.PI/2);
-  const disk=new THREE.Mesh(diskGeometry,diskMat);disk.name='accretion-driving-surface';disk.position.y=-.018;root.add(disk);
   // Near the player: real world-space landmarks that move past the camera as it travels.
   // A fixed pool is rebuilt only when crossing a chunk, not on every frame.
   const speed={value:0};
@@ -166,7 +185,7 @@ export function buildAccretionRoad(scene: THREE.Scene) {
       const x=side*(near?13+hash2(chunk,j,611)*14:33+hash2(chunk,j,611)*135);
       const y=near ? .55+hash2(chunk,j,519)*3.8:3+hash2(chunk,j,519)*36;
       const at=chunk*SPACE_STAR_CHUNK+(j+.25+hash2(chunk,j,319)*.5)/STARS_PER_CHUNK*SPACE_STAR_CHUNK;
-      const scale=(near ? .095 : .16)+hash2(chunk,j,822)*(near ? .22 : .43);
+      const scale=(near ? .13 : .18)+hash2(chunk,j,822)*(near ? .28 : .46);
       pose.position.set(x,y,at);pose.scale.set(scale,scale,scale*(1.1+hash2(chunk,j,529)*.65));pose.updateMatrix();
       stars.setMatrixAt(i,pose.matrix);
       const warmth=hash2(chunk,j,544);
@@ -175,17 +194,22 @@ export function buildAccretionRoad(scene: THREE.Scene) {
     }
     stars.instanceMatrix.needsUpdate=true;if(stars.instanceColor)stars.instanceColor.needsUpdate=true;
   }
-  function update(z:number,dt:number,speedKmh:number,camera:THREE.Camera,reduced:boolean){
+  function update(z:number,dt:number,speedKmh:number,camera:THREE.Camera,reduced:boolean,x=0){
     flow.value=(flow.value+Math.max(0,dt))%40000;
     speed.value=reduced?0:Math.min(1,Math.abs(speedKmh)/240);
     sky.position.copy(camera.position);
-    disk.position.z=Math.floor(z/SPACE_STAR_CHUNK)*SPACE_STAR_CHUNK;
+    // +Z is the local orbital tangent; the hole lies at +X, inward. Rotate
+    // both the camera origin and outgoing rays by the same travelled angle.
+    orbitAngle.value=(-z/(ACCRETION_ORBIT_RADIUS*METRES_PER_RADIUS))%(Math.PI*2);
+    observer.value.set(-ACCRETION_ORBIT_RADIUS+camera.position.x/METRES_PER_RADIUS,
+      camera.position.y/METRES_PER_RADIUS,(camera.position.z-z)/METRES_PER_RADIUS);
+    carX.value=x;
     updateStars(z);
   }
   function dispose(){
     root.removeFromParent();
     stars.dispose(); starsGeometry.dispose(); starsMat.dispose();
-    sky.geometry.dispose(); skyMaterial.dispose(); diskGeometry.dispose(); diskMat.dispose();
+    sky.geometry.dispose(); skyMaterial.dispose();
   }
   return {root,update,dispose};
 }

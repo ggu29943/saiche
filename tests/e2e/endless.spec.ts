@@ -20,6 +20,7 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   await page.evaluate(async()=>{await window.__apex.startRace('endless','hatch');window.__apex.skipCountdown();});
   await page.waitForFunction(()=>window.__apex.state().screen==='racing');
   await expect(page.locator('.hud:not(.touch-hud-placeholder) .hud-lap')).toContainText('自由驾驶');
+  await expect(page.locator('.hud:not(.touch-hud-placeholder) .hud-map')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('slider',{name:'地图时间'})).toBeVisible();
   await page.getByRole('slider',{name:'地图时间'}).fill('0');
@@ -50,6 +51,7 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   expect(onDisk.speedKmh).toBe(paused.speedKmh);
   await page.waitForFunction(()=>window.__apex.state().screen==='racing'&&window.__apex.state().endlessWorld==='accretion',undefined,{timeout:25000});
   await expect(page.locator('.accretion-transition')).toHaveCount(0);
+  await expect(page.locator('.hud:not(.touch-hud-placeholder) .hud-map')).toHaveCount(0);
   await page.evaluate(()=>window.__apex.setInputOverride({steer:0,throttle:1,brake:0,handbrake:0}));
   await page.waitForFunction(z=>window.__apex.state().pos[2]>z+18&&window.__apex.state().speedKmh>35,onDisk.pos[2]);
   await page.screenshot({path:testInfo.outputPath('endless-accretion.png')});
@@ -67,4 +69,14 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   await page.waitForFunction(()=>window.__apex.state().screen==='racing'&&window.__apex.state().endlessWorld==='road');
   await expect(page.locator('.accretion-transition')).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test('retains the minimap for both closed circuits',async({page})=>{
+  await page.goto('/?view=drive&track=valley&car=hatch&q=low');
+  await expect(page.locator('#game canvas')).toHaveAttribute('data-ready','true',{timeout:60000});
+  for(const track of ['valley','coast'] as const){
+    await page.evaluate(async id=>{await window.__apex.startRace(id,'hatch');window.__apex.skipCountdown();},track);
+    await page.waitForFunction(id=>window.__apex?.state().screen==='racing'&&window.__apex.state().trackId===id,track);
+    await expect(page.locator('.hud:not(.touch-hud-placeholder) .hud-map svg')).toBeVisible();
+  }
 });

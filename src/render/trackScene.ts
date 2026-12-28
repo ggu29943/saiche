@@ -69,7 +69,7 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
       endless=await buildEndlessRoad(scene,assets,mats,quality);
       await checkpoint('scenery');
       let inSpace=false;
-      const updateEndless=(z:number,dt:number,speed=0,reduced=false)=>{
+      const updateEndless=(z:number,dt:number,speed=0,reduced=false,x=0)=>{
         if(track.accretion!==inSpace){
           inSpace=track.accretion;
           endless!.root.visible=!inSpace;
@@ -77,7 +77,7 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
           if(inSpace&&!accretion)accretion=buildAccretionRoad(scene);
           if(accretion)accretion.root.visible=inSpace;
         }
-        if(inSpace)accretion!.update(z,dt,speed,display.camera,reduced);
+        if(inSpace)accretion!.update(z,dt,speed,display.camera,reduced,x);
         else endless!.update(z,dt);
       };
       // Graphics-context restoration reuses the same track and preserves its hidden world.

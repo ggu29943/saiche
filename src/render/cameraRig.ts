@@ -15,6 +15,13 @@ const chaseParameters = {
   chase: { distance: 5.6, height: 1.75, lookAhead: 2, lookHeight: 0.9, fov: 62, speedFov: 10 },
   chaseFar: { distance: 7.6, height: 2.40, lookAhead: 2.5, lookHeight: 1.0, fov: 58, speedFov: 8 },
 };
+// The hidden annulus is viewed from its outer, oblique chase side. A purely
+// tangential normal chase camera would put the central hole outside the frame.
+// This is a visual framing only, not a changed car orientation or trajectory.
+const accretionParameters = {
+  chase: { distance: 8.6, height: 4.9, lookAhead: 4.4, lookHeight: 1.1, fov: 68, speedFov: 5, left: -7.0, lookLeft: 12.6 },
+  chaseFar: { distance: 12.2, height: 7.2, lookAhead: 5.5, lookHeight: 1.3, fov: 68, speedFov: 5, left: -9.9, lookLeft: 17.5 },
+};
 const bumperMounts = { hatch: [0.55, 2.20], coupe: [0.50, 2.25], rally: [0.58, 2.20] } as const;
 const up = new Vector3(0, 1, 0);
 const cameraFacing = new Quaternion().setFromAxisAngle(up, Math.PI);
@@ -80,7 +87,8 @@ export class CameraRig {
       camera.quaternion.setFromAxisAngle(up, yaw).slerp(quaternion, 0.5).multiply(cameraFacing);
       fov = 72;
     } else {
-      const view = this.framing ?? chaseParameters[this.mode];
+      const orbital = this.track.accretion ? accretionParameters[this.mode] : undefined;
+      const view = orbital ?? this.framing ?? chaseParameters[this.mode];
       const speed = vehicle.speedKmh();
       this.forward.set(Math.sin(yaw), 0, Math.cos(yaw));
       if (Math.hypot(...vehicle.vel) > 3 && speed / 3.6 < -1) this.forward.negate();
@@ -91,7 +99,8 @@ export class CameraRig {
       } else this.smoothed.lerp(this.forward, expDecay(6, dt)).normalize();
       this.left.set(this.smoothed.z, 0, -this.smoothed.x);
       this.target.copy(position).addScaledVector(this.smoothed, -view.distance);
-      if (this.framing) this.target.addScaledVector(this.left, this.framing.left);
+      if (orbital) this.target.x += orbital.left;
+      else if (this.framing) this.target.addScaledVector(this.left, this.framing.left);
       this.target.y += view.height;
       this.follow(dt);
       const { x, z } = this.chasePosition;
@@ -99,7 +108,8 @@ export class CameraRig {
         (this.track.height(x, z) ?? -Infinity) + 0.4);
       camera.position.copy(this.chasePosition);
       this.target.copy(position).addScaledVector(this.smoothed, view.lookAhead);
-      if (this.framing) this.target.addScaledVector(this.left, this.framing.lookLeft);
+      if (orbital) this.target.x += orbital.lookLeft;
+      else if (this.framing) this.target.addScaledVector(this.left, this.framing.lookLeft);
       this.target.y += view.lookHeight;
       camera.lookAt(this.target);
       this.impactAmplitude = Math.max(
@@ -114,6 +124,7 @@ export class CameraRig {
         camera.position.addScaledVector(localY, amplitude * valueNoise(time, 5, 1));
       }
       fov = view.fov + view.speedFov * clamp(speed / 300, 0, 1);
+      if (orbital && camera.aspect < 1.45) fov = Math.max(fov, 80);
       if (!this.snap) fov = lerp(camera.fov, fov, expDecay(4, dt));
     }
     if (camera.fov !== fov) {

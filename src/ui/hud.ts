@@ -75,7 +75,7 @@ export class Hud {
   private readonly tachBars=this.tach.querySelectorAll('i');
   private litBars=0;
   private atLimiter=false;
-  private readonly map: Minimap;
+  private readonly map?: Minimap;
   readonly element: HTMLElement;
   private gearNumber?: number;
   private flashUntil=0;
@@ -89,7 +89,7 @@ export class Hud {
   private readonly projected=new Vector3();
 
   constructor(private readonly drive: DriveScene) {
-    this.map=new Minimap(drive.track);
+    if (!drive.track.data.endless) this.map=new Minimap(drive.track);
     if (drive.track.data.endless) this.laps.element.querySelector('dl')!.style.display='none';
     const speedPanel=panel('hud-instruments',[
       h('div',{class:'hud-assists'},[this.abs,this.tcs]),this.gearFrame,this.speed,h('span',{class:'hud-kmh'},[S.hud.kmh]),this.tach]);
@@ -99,7 +99,7 @@ export class Hud {
       el.style.setProperty('--rpm-lit',rpm>=redlineRpm?'#FF3B30':rpm>=.85*redlineRpm?'var(--amber)':'#E8EAED');
     });
     this.element=h('div',{class:'hud'},[this.laps.element,h('div',{class:'hud-centre'},[this.delta,this.sector]),
-      panel('hud-map',[this.map.element]),speedPanel,this.notice]);
+      ...(this.map ? [panel('hud-map',[this.map.element])] : []),speedPanel,this.notice]);
     if (get().assists.driftAssist) {
       const gauge = new DriftGauge();
       this.element.append(gauge.element);
@@ -176,7 +176,7 @@ export class Hud {
       this.tach.style.setProperty('--rpm-flash',this.atLimiter?'rpm-limit .1s steps(1,end) infinite':'none');
     }
     const markers=online?.markers() ?? [];
-    this.map.update(car.carRoot.position,ghostView?.root.visible?ghostView.root.position:null,markers);
+    this.map?.update(car.carRoot.position,ghostView?.root.visible?ghostView.root.position:null,markers);
     if(online) {
       const {place,total}=online.standing(race);
       text(this.placeValue,S.online.position(place,total));

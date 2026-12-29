@@ -69,7 +69,7 @@ export class PauseScreen implements Screen {
         rail.addEventListener('keydown',event=>{
           if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Enter',' '].includes(event.key))event.stopPropagation();
         });
-        label.after(h('label',{class:'endless-time endless-rail'},[S.settings.endlessRail,rail]));
+        label.after(h('label',{class:'endless-rail'},[S.settings.endlessRail,rail]));
       }
     }
     parent.append(this.root);

@@ -41,7 +41,7 @@ export async function buildRaceScene(trackId: SoloTrackId, carId: keyof typeof C
     CarView.load(CARS[carId], track.data.id, manager),
   ]);
   try {
-    carView.setPaintEnvironment(level.scene);
+    level.lightCar(carView);
     carView.setPaint(resources.paint ?? get().paint[carId]);
     level.scene.add(carView.carRoot);
     const vehicle = restore?.world.vehicle ?? new Vehicle(carView.cfg, track.query);

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import type { AssetManager } from '@/assets/assetManager';
 import type { Track } from '@/track/track';
+import { smoothstep } from '@/math/scalar';
 import { canopyLight } from './foliage';
 import { loadMenuProbe } from './menuProbe';
 import { createClouds } from './clouds';
@@ -52,10 +53,33 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
            gl_FragColor = vec4(radiance * transmission + vec3(.19, .038, .013) * haze, 1.0);`,
         );
       }
+      if (track.data.endless) {
+        // 规格未指定：低太阳高度时加长光程，暖光留在地平线，天顶仍为冷色。
+        // 只在生成一次的环境探针里遮住地平线以下的天空。太阳高光由实时光源提供。
+        u.roadProbe = { value: 1 };
+        u.twilight = { value: 0 };
+        sky.material.fragmentShader = sky.material.fragmentShader
+          .replace('uniform vec3 up;', 'uniform vec3 up; uniform float roadProbe, twilight;')
+          .replace('gl_FragColor = vec4( retColor, 1.0 );', `
+            float late = 1.0 - smoothstep(.04, .48, vSunDirection.y);
+            float air = exp(-3.0 * max(direction.y, 0.0));
+            vec3 skyLight = retColor * vec3(.64,.80,1.0);
+            vec3 sunset = mix(vec3(.30,.34,.55), vec3(1.08,.55,.27), air);
+            sunset *= .76 + .46 * max(cosTheta,0.);
+            skyLight = mix(skyLight, sunset + retColor * vec3(.30,.13,.06), late);
+            vec3 blueHour = mix(vec3(.014,.026,.064),vec3(.064,.108,.178),air * air);
+            blueHour += vec3(.035,.058,.085) * pow(max(cosTheta,0.), 16.);
+            skyLight = mix(skyLight, blueHour, twilight);
+            if (roadProbe > .5) {
+              skyLight = mix(vec3(.078,.094,.077), min(skyLight,vec3(1.8)), smoothstep(-.08,.18,direction.y));
+            }
+            gl_FragColor = vec4(skyLight, 1.0);`);
+      }
       u.sunPosition.value.copy(dir);
       const skyOnly = new THREE.Scene();
       skyOnly.add(sky);
       reflection = cached ?? pmrem!.fromScene(skyOnly, 0, .1, 20000);
+      if (track.data.endless) u.roadProbe.value = 0;
       // In the game draw sky, clouds and distant water in that order, after opaque scenery.
       sky.material.transparent = true;
       clouds = createClouds(track.data, dir);
@@ -68,32 +92,51 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
   scene.environmentIntensity = coastal ? env.ambientEnvIntensity * env.exposure : .45;
   scene.backgroundIntensity = env.exposure;
   const roadFog = new THREE.Fog(coastal ? '#D99D79' : env.fogColor, env.fogNear, env.fogFar);
+  // 规格未指定：近景保留对比度，远坡按太阳高度融入天光，海岸的低斜光穿过更多湿空气。
+  if (!track.data.endless) {
+    roadFog.near = Math.min(45, env.fogNear);
+    roadFog.far = env.fogFar * (coastal ? .47 : .62);
+  }
   scene.fog = roadFog;
 
-  const canopy = 'sky' in reflection ? { sky: reflection.sky.multiplyScalar(scene.environmentIntensity), sun: dir }
+  // The static probe must not overwrite the live time-of-day colour on async readback.
+  const canopy = track.data.endless ? { sky: roadFog.color.clone(), sun: dir }
+    : 'sky' in reflection ? { sky: reflection.sky.multiplyScalar(scene.environmentIntensity), sun: dir }
     : canopyLight(renderer, reflection, scene.fog.color, scene.environmentIntensity, dir);
   const sun = new THREE.DirectionalLight(env.sunColor, env.sunIntensity * env.exposure);
   sun.name = 'sun';
   sun.castShadow = true;
-  sun.shadow.bias = -.0004;
-  sun.shadow.normalBias = .02;
-  if(track.data.endless)sun.shadow.radius=1.65;
   let texel = 0, currentQuality = quality, space = false;
+  function fitShadows() {
+    const { shadowMapSize, shadowRange } = QUALITY[currentQuality];
+    // 规格未指定：低角度下放宽投影范围，容纳长树影。PCFSoft 的滤波宽度也随世界像素增大。
+    const lowSun = 1 - smoothstep(.10, .70, dir.y);
+    const range = shadowRange * (1 + (track.data.endless ? .28 * lowSun : 0));
+    texel = 2 * range / shadowMapSize;
+    const camera = sun.shadow.camera;
+    Object.assign(camera, { left: -range, right: range, top: range, bottom: -range, near: 1, far: 800 });
+    camera.updateProjectionMatrix();
+    // Bias is in normalized shadow depth, not metres. Keep the offset below half a texel.
+    sun.shadow.bias = -.22 * texel / (camera.far - camera.near);
+    sun.shadow.normalBias = .44 * texel;
+    sun.shadow.radius = 1.05 + .79 * lowSun;
+  }
   function setQuality(next: Quality) {
     currentQuality = next;
-    const { shadowMapSize: size, shadowRange: range, shadows } = QUALITY[next];
+    const { shadowMapSize: size, shadows } = QUALITY[next];
     sun.castShadow = !space && shadows;
     if (sun.shadow.mapSize.x !== size) {
       sun.shadow.dispose();
       sun.shadow.map = null;
     }
     sun.shadow.mapSize.set(size, size);
-    Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range, near: 1, far: 800 });
-    sun.shadow.camera.updateProjectionMatrix();
-    texel = 2 * range / size;
+    fitShadows();
   }
   setQuality(quality);
-  scene.add(sun, sun.target);
+  // Diffuse sky and ground bounce keep the car's shaded flank readable without
+  // lifting the exposure of the whole frame or softening the sun's highlight.
+  const bounce = new THREE.HemisphereLight(coastal ? '#c7dafa' : '#dbecff', coastal ? '#c3997f' : '#b7aa91', coastal ? .63 : .16);
+  scene.add(sun, sun.target, bounce);
   const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
   const up = new THREE.Vector3().crossVectors(right, dir).normalize();
   const marker = new URLSearchParams(location.search).get('debugSun') === '1'
@@ -111,20 +154,42 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
     // still lights one flank of the car instead of projecting its shadow
     // entirely beneath/behind the vehicle from the chase camera.
     dir.set(Math.cos(angle),elev,-.45).applyAxisAngle(new THREE.Vector3(0,1,0),.85).normalize();
-    right.crossVectors(dir,new THREE.Vector3(0,1,0)).normalize(); up.crossVectors(right,dir).normalize();
-    const daylight=Math.max(0,Math.min(1,(dir.y+.08)/.28));
-    const night=dir.y<-.08;
-    if(night){dir.y=Math.max(.25,-dir.y);dir.normalize();right.crossVectors(dir,new THREE.Vector3(0,1,0)).normalize();up.crossVectors(right,dir).normalize();}
-    const dusk=Math.max(0,1-Math.abs(dir.y)/.32)*daylight;
-    const warm=new THREE.Color('#fff5dc').lerp(new THREE.Color('#ff9b62'),dusk);
-    sun.color.copy(night?new THREE.Color('#9ab7ef'):warm); sun.intensity=night?.22:env.sunIntensity*daylight;
-    scene.environmentIntensity=night?.075:.025+.425*daylight;
-    const dark=new THREE.Color('#101a30');
-    roadFog.color.copy(dark).lerp(new THREE.Color('#c9d6e3').lerp(new THREE.Color('#d19983'),dusk),daylight);
-    canopy.sky.copy(roadFog.color).multiplyScalar(scene.environmentIntensity);
-    if(sky){sky.visible=!night; sky.material.uniforms.sunPosition.value.copy(dir);}
-    if(clouds){clouds.dome.visible=!night;clouds.dome.material.uniforms.sunColor.value.copy(warm);}
-    scene.background=night?dark:null;
+    // The sky remains luminous for a while after the sun crosses the horizon.
+    // Reuse the same shadow light for moonlight, fading it in after sunset.
+    const elevation = dir.y;
+    const daylight = smoothstep(-.04, .19, elevation);
+    const dusk = 1 - smoothstep(.04, .48, elevation);
+    const twilight = 1 - smoothstep(-.19, .06, elevation);
+    const moon = 1 - smoothstep(-.33, -.015, elevation);
+    dir.y = Math.max(.025,Math.abs(elevation));
+    dir.normalize();
+    right.crossVectors(dir,new THREE.Vector3(0,1,0)).normalize();
+    up.crossVectors(right,dir).normalize();
+    fitShadows();
+    sun.color.set('#fff4df').lerp(new THREE.Color('#ff9956'),dusk).lerp(new THREE.Color('#a0bff5'),twilight);
+    sun.intensity = env.sunIntensity * daylight + .68 * moon;
+    bounce.intensity = .30 + .44*dusk - .21*twilight;
+    bounce.color.set('#d7eaff').lerp(new THREE.Color('#ffe2d6'),dusk).lerp(new THREE.Color('#abc7ff'),twilight);
+    bounce.groundColor.set('#b7aa91').lerp(new THREE.Color('#757b9a'),twilight);
+    scene.environmentIntensity = .455 - .134 * dusk - .115 * twilight;
+    roadFog.near = 32;
+    roadFog.far = 1070 - 210*dusk;
+    roadFog.color.set('#bfd7e9').lerp(new THREE.Color('#edb38a'),dusk).lerp(new THREE.Color('#475e78'),twilight);
+    canopy.sky.set('#c0dcf6').lerp(new THREE.Color('#b9adbf'),dusk).lerp(new THREE.Color('#91aaca'),twilight)
+      .multiplyScalar(scene.environmentIntensity);
+    if (sky) {
+      sky.visible = true;
+      sky.material.uniforms.sunPosition.value.copy(dir);
+      sky.material.uniforms.twilight.value = twilight;
+    }
+    if (clouds) {
+      clouds.dome.visible = true;
+      const u = clouds.dome.material.uniforms;
+      u.sunColor.value.copy(sun.color).multiplyScalar(1 - .94 * twilight);
+      u.lightColor.value.set('#fffaf2').lerp(new THREE.Color('#ffb47b'),dusk).lerp(new THREE.Color('#495b73'),twilight);
+      u.shadeColor.value.set('#8b9eb7').lerp(new THREE.Color('#906e72'),dusk).lerp(new THREE.Color('#1d2c47'),twilight);
+    }
+    scene.background = null;
     // Update the shadow anchor even while the time slider is changed from a paused screen.
     update(lastPosition);
   }
@@ -132,6 +197,7 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
     const active = probe !== null;
     if(!track.data.endless||space===active)return;
     space=active;
+    bounce.visible = !active;
     scene.environment = probe ?? reflection.texture;
     if(active){
       if(sky)sky.visible=false;
@@ -180,7 +246,7 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
       marker.geometry.dispose();
       marker.material.dispose();
     }
-    scene.remove(sun, sun.target);
+    scene.remove(sun, sun.target, bounce);
     sun.dispose();
   }
   setTime(track.timeOfDay);

@@ -16,6 +16,7 @@ import type { AssetManager } from '@/assets/assetManager';
 import { menuLandscape } from './menuLandscape';
 import { setupEnvironment } from './environment';
 import { buildWater } from './water';
+import { roadContact } from './roadContact';
 import { buildEndlessRoad } from './endlessRoad';
 import type { EndlessRailMotion } from '@/game/endlessRailMotion';
 import type { CarView } from './carView';
@@ -26,9 +27,26 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
   const scene = new THREE.Scene();
   scene.name = track.data.id;
   const shadowBatches: TreeShadows[] = [];
+  // Water installs its own temporary mirror hook. Keep contact updates in the
+  // original callback so they still run after the first reflection has drawn.
+  let contact: (() => void) | undefined;
+  function lightCar(car: CarView) {
+    car.setPaintEnvironment(scene);
+    const update = roadContact(mats, car);
+    let paintTime = track.timeOfDay;
+    contact = () => {
+      if (track.accretion) return;
+      if (track.data.endless && paintTime !== track.timeOfDay) {
+        car.setPaintEnvironment(scene);
+        paintTime = track.timeOfDay;
+      }
+      update();
+    };
+  }
   // 在 WebGL 上传实例矩阵之前选择投影树，跳过没有提交 3D 画面的帧。
   scene.onBeforeRender = () => {
-    for (const batch of shadowBatches) if (batch.visible) batch.select(environment.sun.target.position);
+    contact?.();
+    for (const batch of shadowBatches) if (batch.visible) batch.select(environment.sun.target.position, environment.sun.shadow.camera.right);
   };
   const { renderer } = display;
   // 只有菜单预热传入 signal。比赛、赛道查看器和本地 APK 仍等待完整贴图。
@@ -84,7 +102,7 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
       };
       // Graphics-context restoration reuses the same track and preserves its hidden world.
       if(track.accretion)updateEndless(0,0);
-      return { scene, heightAt:(x:number,z:number)=>track.accretion?0:endless!.heightAt(x,z), environment, water, mats, setQuality(next:Quality) {
+      return { scene, lightCar, heightAt:(x:number,z:number)=>track.accretion?0:endless!.heightAt(x,z), environment, water, mats, setQuality(next:Quality) {
         environment.setQuality(next); endless!.setQuality(next); setTrackAnisotropy(mats,QUALITY[next].anisotropy);
       }, updateEndless, dispose };
     }
@@ -104,14 +122,14 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
       water?.setQuality(next);
       setTrackAnisotropy(mats, QUALITY[next].anisotropy);
       scenery.traverse(node => {
-        if (node instanceof TreeShadows) node.visible = next === 'medium';
+        if (node instanceof TreeShadows) node.visible = next !== 'high';
         else if (node instanceof TreeCluster) node.setShadowDetail(next);
         else if (node instanceof THREE.InstancedMesh && !(node.parent instanceof TreeCluster) && node.name.startsWith('tree_')) {
           node.castShadow = QUALITY[next].treeShadows;
         }
       });
     }
-    return { scene, heightAt, environment, water, mats, setQuality, updateEndless:undefined, dispose };
+    return { scene, lightCar, heightAt, environment, water, mats, setQuality, updateEndless:undefined, dispose };
   } catch (error) { dispose(); throw error; }
 }
 

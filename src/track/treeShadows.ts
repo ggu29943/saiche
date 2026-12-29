@@ -5,7 +5,7 @@ import { QUALITY } from '@/render/quality';
 // 规格未指定：阴影中心沿投影平面移动 3 m 后再筛一遍。选树时预留同样宽的边，避免漏投。
 const margin = 3;
 
-/** 中画质每个树种共用一个投影批次。只裁剪光源看不到的树，保留镜头外投到路上的树影。 */
+/** 中低画质每个树种共用一个投影批次。只裁剪光源看不到的树，保留镜头外投到路上的树影。 */
 export class TreeShadows extends InstancedMesh {
   private readonly right: Vector3;
   private readonly lightUp: Vector3;
@@ -13,6 +13,7 @@ export class TreeShadows extends InstancedMesh {
   private lastX = Infinity;
   private lastY = Infinity;
   private selected = 0;
+  private range = 0;
 
   constructor(card: BufferGeometry, leaves: Material, private readonly trees: InstancedBufferAttribute, sun: Vector3) {
     super(card, leaves, trees.count);
@@ -34,22 +35,23 @@ export class TreeShadows extends InstancedMesh {
       sphere.copy(card.boundingSphere!).applyMatrix4(matrix);
       this.bounds[i*3] = sphere.center.dot(this.right);
       this.bounds[i*3+1] = sphere.center.dot(this.lightUp);
-      this.bounds[i*3+2] = sphere.radius + QUALITY.medium.shadowRange + margin;
+      this.bounds[i*3+2] = sphere.radius + margin;
     }
   }
 
   override onBeforeShadow() { this.count = this.selected; }
   override onAfterShadow() { this.count = 0; }
 
-  select(target: Vector3) {
+  select(target: Vector3, range: number = QUALITY.medium.shadowRange) {
     const x = target.dot(this.right), y = target.dot(this.lightUp);
-    if (Math.abs(x - this.lastX) < margin && Math.abs(y - this.lastY) < margin) return;
+    if (this.range === range && Math.abs(x - this.lastX) < margin && Math.abs(y - this.lastY) < margin) return;
+    this.range = range;
     this.lastX = x;
     this.lastY = y;
     const { bounds, instanceMatrix, trees } = this;
     this.selected = 0;
     for (let i = 0; i < trees.count; i++) {
-      const limit = bounds[i*3+2];
+      const limit = bounds[i*3+2] + range;
       if (Math.abs(bounds[i*3] - x) > limit || Math.abs(bounds[i*3+1] - y) > limit) continue;
       instanceMatrix.copyAt(this.selected++, trees, i);
     }

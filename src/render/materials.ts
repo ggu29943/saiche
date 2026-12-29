@@ -55,7 +55,10 @@ export function terrainMaterial(grassAlbedo: THREE.Texture, rockAlbedo: THREE.Te
         vec3 grass = g1.rgb * (0.7 + 0.6 * g2.g);
         vec3 rock = texture2D(rockMap, vWPos.xz / 9.0).rgb;
         float k = 1.0 - smoothstep(0.78, 0.92, vWNy);
-        vec3 land = mix(grass, rock, k);
+        // 规格未指定：复用大尺度草图给开阔山坡分出草甸与岩肩，不额外采样。
+        float meadow = smoothstep(.06, .19, g2.g);
+        vec3 turf = grass * mix(vec3(.61,.79,.92), vec3(1.14,1.11,.90), meadow);
+        vec3 land = mix(turf, rock * vec3(.78,.79,.80), k);
         #ifdef COAST_SHORE
           float y = vWPos.y - seaLevel;
           if (y < 1.6) {

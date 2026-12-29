@@ -126,7 +126,7 @@ async function buildVariant(name: string, items: Candidate[], trees: boolean, se
   }
   if (fallback?.ready) {
     const shadows = new TreeShadows(fallback.distant, fallback.leaves, placements(items, new THREE.Vector3(), seed), light.sun);
-    shadows.visible = quality === 'medium';
+    shadows.visible = quality !== 'high';
     group.add(shadows);
   }
   for (const batch of trees ? treeCells(items) : [items]) {

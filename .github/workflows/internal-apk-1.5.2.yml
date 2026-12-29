@@ -1,0 +1,98 @@
+name: Internal APK 1.5.2 (separate app)
+on:
+  push:
+    branches: ['internal-apk-1.5.2-3a3415e']
+
+permissions:
+  contents: read
+
+jobs:
+  build-internal-apk:
+    if: github.ref == 'refs/heads/internal-apk-1.5.2-3a3415e'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Isolate test package and update channel in disposable runner
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo 'Reviewed game source: 3a3415ee02104eac56f0d5d0b9b326f9ecec6c84'
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          app_id = 'io.github.ggu29943.apexline'
+          test_id = app_id + '.internal'
+          version = '1.5.2'
+          pkg, lock = Path('package.json'), Path('package-lock.json')
+          p, l = json.loads(pkg.read_text()), json.loads(lock.read_text())
+          assert p['version'] == l['version'] == l['packages']['']['version'] == '1.5.1'
+          p['version'] = l['version'] = l['packages']['']['version'] = version
+          pkg.write_text(json.dumps(p,indent=2,ensure_ascii=False)+'\n')
+          lock.write_text(json.dumps(l,indent=2,ensure_ascii=False)+'\n')
+          def replace(path, old, new, count=1):
+              f=Path(path); s=f.read_text()
+              assert s.count(old)==count, (path,old,s.count(old))
+              f.write_text(s.replace(old,new))
+          replace('android/app/build.gradle',f'applicationId "{app_id}"',f'applicationId "{test_id}"')
+          replace('capacitor.config.ts',f"appId: '{app_id}'",f"appId: '{test_id}'")
+          replace('capacitor.config.ts',"appName: '极限线'","appName: '极限线 测试版'")
+          replace('android/app/src/main/res/values/strings.xml','>极限线</string>','>极限线 测试版</string>',2)
+          replace('android/app/src/main/res/values/strings.xml',f'>{app_id}</string>',f'>{test_id}</string>',2)
+          replace('android/app/src/main/AndroidManifest.xml','android:allowBackup="true"','android:allowBackup="false"')
+          # No shared external-file provider in the internal app; its private
+          # WebView/localStorage and app-specific external directory are separate.
+          replace('android/app/src/main/res/xml/file_paths.xml','<external-path ','<external-files-path ')
+          updater=Path('src/platform/update.ts')
+          s=updater.read_text().replace("import { Capacitor } from '@capacitor/core';\n",'')
+          start=s.index('export function updatesEnabled() {')
+          end=s.index('\n}',start)+2
+          s=s[:start]+'export function updatesEnabled() { return false; }'+s[end:]
+          marker='export async function checkForUpdate(current = APP_VERSION, fetchImpl: typeof fetch = fetch, timeoutMs = 8000): Promise<UpdateResult> {'
+          assert s.count(marker)==1
+          s=s.replace(marker,marker+"\n  if (!updatesEnabled()) return { status: 'latest' };")
+          updater.write_text(s)
+          PY
+      - run: npm ci
+      - run: npm run android:sync
+      - run: ./gradlew assembleStandardDebug
+        working-directory: android
+      - name: Verify independent app package, provider, version and signature
+        run: |
+          apk=android/app/build/outputs/apk/standard/debug/app-standard-debug.apk
+          size=$(stat -c %s "$apk")
+          echo "Independent APK: $size bytes"
+          (( size > 0 && size <= 25 * 1024 * 1024 ))
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$tools" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/apk-certs"
+          cat "$RUNNER_TEMP/apk-certs"
+          fingerprints=$(awk '/certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/apk-certs" | sort -u)
+          [[ "$fingerprints" == '21c4890d1534465472d52d559ba7432d98bcc5285b24012f963798d921c75034' ]]
+          "${tools%/*}/aapt" dump badging "$apk" > "$RUNNER_TEMP/apk-info"
+          grep -F "package: name='io.github.ggu29943.apexline.internal' versionCode='10502' versionName='1.5.2'" "$RUNNER_TEMP/apk-info"
+          grep -F "application-label:'极限线 测试版'" "$RUNNER_TEMP/apk-info"
+          grep -F "launchable-activity: name='io.github.ggu29943.apexline.MainActivity'" "$RUNNER_TEMP/apk-info"
+          "${tools%/*}/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/apk-manifest"
+          grep -F 'io.github.ggu29943.apexline.internal.fileprovider' "$RUNNER_TEMP/apk-manifest"
+          ! grep -F 'io.github.ggu29943.apexline.fileprovider' "$RUNNER_TEMP/apk-manifest"
+          ! grep -F 'sharedUserId' "$RUNNER_TEMP/apk-manifest"
+          grep 'android:allowBackup.*0x0' "$RUNNER_TEMP/apk-manifest"
+          mkdir -p "$RUNNER_TEMP/internal-apk"
+          cp "$apk" "$RUNNER_TEMP/internal-apk/apex-line-1.5.2-independent.apk"
+          cd "$RUNNER_TEMP/internal-apk"
+          sha256sum apex-line-1.5.2-independent.apk | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apex-line-1.5.2-independent-apk
+          path: ${{ runner.temp }}/internal-apk/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

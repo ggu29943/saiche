@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import type { AssetManager } from '@/assets/assetManager';
 import { hash2 } from '@/math/noise';
 import type { TrackMaterials } from './materials';
-import { QUALITY, type Quality } from './quality';
+import type { Quality } from './quality';
+import type { CanopyLight } from './foliage';
+import { makeTreeModel, TreeCluster } from '@/track/trees';
 
 export const ROAD_CHUNK = 400;
 const RAIL_X = -26, WATER_Y = -2.2;
@@ -25,9 +27,43 @@ export function endlessChunkIndices(z:number, radius:number) {
   const center=Math.floor(z/ROAD_CHUNK);
   return Array.from({length:2*radius+1},(_,i)=>center-radius+i);
 }
-interface Part { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[] }
+const TREE_NAMES = ['tree_a','tree_b','tree_c'] as const;
+interface EndlessTree { x:number; y:number; z:number; scale:number; variant:number; rotation:number; cell:string }
+// Keep the fast-moving landmarks just beyond the guardrails. The railway and
+// river have their own clear corridors; irregular, staggered rows avoid a hedge.
+export function endlessTrees(index:number): EndlessTree[] {
+  const trees:EndlessTree[]=[];
+  const add=(j:number,x:number,z:number,scale:number,band:string)=>{
+    const y=endlessTerrain(x,index*ROAD_CHUNK+z);
+    if(y<=WATER_Y+.6)return;
+    // The coarse terrain mesh slopes away just outside the right grass strip.
+    // Sink the roadside roots slightly so they stay planted on that surface.
+    const rootDepth=band==='road' ? (x>0 ? .55 : .12) : .20;
+    trees.push({x,y:y-rootDepth,z,scale,variant:Math.floor(hash2(index,j,138)*TREE_NAMES.length),
+      rotation:hash2(index,j,139)*2*Math.PI,cell:band==='road'?band+Math.floor(z/100):band});
+  };
+  for(let i=0;i<50;i++){
+    const j=i*2, z=(i+.5)*8;
+    add(j,-15.1-hash2(index,j,136)*1.7,z+(hash2(index,j,135)-.5)*3,.78+hash2(index,j,140)*.25,'road');
+    add(j+1,14.3+hash2(index,j+1,136)*.3,z+(hash2(index,j+1,135)-.5)*3,.72+hash2(index,j+1,140)*.24,'road');
+  }
+  for(let i=0;i<25;i++){
+    const j=100+i;
+    add(j,-20.3-hash2(index,j,136)*.3,(i+.5)*16+(hash2(index,j,135)-.5)*3,.65+hash2(index,j,140)*.17,'road');
+  }
+  // More distant woodland remains bounded and is drawn using the existing LOD.
+  for(let i=0;i<96;i++){
+    const j=125+i, x=-39-hash2(index,j,136)*220;
+    add(j,x,hash2(index,j,135)*ROAD_CHUNK,.75+hash2(index,j,140)*.60,'left-hills');
+  }
+  for(let i=0;i<40;i++){
+    const j=221+i, x=245+hash2(index,j,136)*115;
+    add(j,x,hash2(index,j,135)*ROAD_CHUNK,.80+hash2(index,j,140)*.60,'right-hills');
+  }
+  return trees;
+}
 type Box = [x:number,y:number,z:number,w:number,h:number,l:number];
-export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, mats:TrackMaterials, initialQuality:Quality) {
+export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, mats:TrackMaterials, initialQuality:Quality, light:CanopyLight) {
   let quality=initialQuality;
   const root=new THREE.Group(); root.name='endless-road'; scene.add(root);
   const chunks=new Map<number,THREE.Group>();
@@ -40,32 +76,21 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
   const line=material(0xededdf), steel=material(0x829095,.55,.55), post=material(0x65716e,.7,.35);
   const sleepers=material(0x524c45), river=material(0x315c73,.2,.18);
   const gravel=material(0x77736b);
-  const parts:Part[][]=[];
   const train=new THREE.Group(); train.name='endless-train'; root.add(train);
-  const [trees, engine, coach]=await Promise.all([
-    Promise.all(['tree_a','tree_b','tree_c'].map(id=>assets.loadScenery(id))),
+  // The closed circuits already use these textured 3D tree species, solid
+  // proxies and crossed-card LOD. Reuse them directly instead of the missing
+  // scenery GLBs and cone fallback.
+  const [sprays, cards, engine, coach]=await Promise.all([
+    assets.loadTexture('scenery/tree_sprays.png',true),
+    Promise.all(TREE_NAMES.map(id=>assets.loadTexture('scenery/'+id+'.png',true))),
     assets.loadGLB('scenery/endless-locomotive.glb'),assets.loadGLB('scenery/endless-coach.glb'),
   ]);
-  for (const model of trees) {
-    const list:Part[]=[];
-    if (model) {
-      model.updateMatrixWorld(true);
-      model.traverseVisible(node=>{
-        if (!(node instanceof THREE.Mesh)) return;
-        const geo=node.geometry.clone().applyMatrix4(node.matrixWorld); sharedGeo.add(geo);
-        // AssetManager owns the original model. The instanced meshes share a geometry copy.
-        const mats=Array.isArray(node.material)?node.material:[node.material]; mats.forEach(m=>sharedMats.add(m));
-        list.push({geometry:geo,material:node.material});
-        sharedGeo.add(node.geometry);
-      });
-    }
-    parts.push(list);
+  const models=TREE_NAMES.map((id,i)=>makeTreeModel(id,sprays,cards[i],light));
+  for(const model of models){
+    sharedGeo.add(model.canopy);sharedGeo.add(model.distant);sharedGeo.add(model.proxy);
+    sharedMats.add(model.solid);sharedMats.add(model.leaves);sharedMats.add(model.plain);
   }
-  if (parts.every(p=>!p.length)) {
-    const cone=new THREE.ConeGeometry(2.7,7,6);cone.translate(0,4.7,0);sharedGeo.add(cone);
-    const stem=new THREE.CylinderGeometry(.22,.33,3,6);stem.translate(0,1.5,0);sharedGeo.add(stem);
-    parts[0]=[{geometry:cone,material:material(0x315a3b)},{geometry:stem,material:material(0x6c4e33)}];
-  }
+  const treeDistance=(q:Quality)=>q==='high'?125:q==='medium'?93:70;
   const fallbackCar=(locomotive:boolean)=>{
     const group=new THREE.Group();
     const body=new THREE.Mesh(box,material(locomotive?0x2b5163:0x8d9b91));
@@ -119,23 +144,40 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     }
     geo.computeVertexNormals();const land=new THREE.Mesh(geo,mats.terrain);land.receiveShadow=true;land.name='hills';group.add(land);
     strip(group,18,240,WATER_Y,river,'river');
-    const placements:THREE.Matrix4[][]=parts.map(()=>[]);
-    for(let j=0;j<100;j++){
-      const z=hash2(index,j,135)*ROAD_CHUNK;
-      const side=j%3===0?1:-1;
-      const x=side===1?150+hash2(index,j,137)*170:-38-hash2(index,j,136)*230;
-      const y=endlessTerrain(x,index*ROAD_CHUNK+z);
-      if(y<=WATER_Y+.6)continue;
-      const variant=Math.floor(hash2(index,j,138)*parts.length)%parts.length;
-      if(!parts[variant].length)continue;
-      pose.position.set(x,y-.1,z);pose.rotation.set(0,hash2(index,j,139)*2*Math.PI,0);
-      pose.scale.setScalar(.7+hash2(index,j,140)*.8);pose.updateMatrix();placements[variant].push(pose.matrix.clone());
+    // Batch by species and short roadside cells. The camera selects detailed
+    // sprays only close by; distant trees use the same crossed cards/proxy as
+    // the closed circuits, including from overhead/free-camera views.
+    const batches=new Map<string,EndlessTree[]>();
+    for(const tree of endlessTrees(index)){
+      const key=tree.cell+':'+tree.variant;
+      const batch=batches.get(key);
+      if(batch)batch.push(tree);else batches.set(key,[tree]);
     }
-    for(let variant=0;variant<parts.length;variant++)for(const part of parts[variant]){
-      const matrices=placements[variant];if(!matrices.length)continue;
-      const m=new THREE.InstancedMesh(part.geometry,part.material,matrices.length);m.name='tree_endless';
-      matrices.forEach((matrix,i)=>m.setMatrixAt(i,matrix));m.castShadow=QUALITY[quality].treeShadows;
-      m.receiveShadow=true;m.computeBoundingSphere();group.add(m);
+    for(const batch of batches.values()){
+      const model=models[batch[0].variant];
+      const center=new THREE.Vector3();
+      for(const tree of batch){center.x+=tree.x;center.y+=tree.y;center.z+=tree.z;}
+      center.divideScalar(batch.length);
+      const makeMesh=(geo:THREE.BufferGeometry,mat:THREE.Material,name:string)=>{
+        const mesh=new THREE.InstancedMesh(geo,mat,batch.length);
+        mesh.name=name;mesh.receiveShadow=true;
+        return mesh;
+      };
+      const near=makeMesh(model.canopy,model.solid,'tree_endless');
+      const far=makeMesh(model.distant,model.leaves,'tree_endless-distant');
+      const proxy=makeMesh(model.proxy,model.plain,'tree_endless-proxy');
+      for(let i=0;i<batch.length;i++){
+        const tree=batch[i];
+        pose.position.set(tree.x-center.x,tree.y-center.y,tree.z-center.z);
+        pose.rotation.set(0,tree.rotation,0);pose.scale.setScalar(tree.scale);pose.updateMatrix();
+        near.setMatrixAt(i,pose.matrix);far.setMatrixAt(i,pose.matrix);proxy.setMatrixAt(i,pose.matrix);
+      }
+      for(const mesh of [near,far,proxy])mesh.computeBoundingSphere();
+      far.receiveShadow=false;far.visible=proxy.visible=false;
+      const cluster=new TreeCluster(model,proxy);
+      cluster.addLevel(near,0);cluster.addLevel(far,treeDistance(quality),.10);
+      cluster.setShadowDetail(quality);
+      cluster.position.copy(center);group.add(cluster);
     }
     return group;
   }
@@ -160,7 +202,7 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     const service=Math.round((z-travel)/period);
     train.position.set(RAIL_X,.36,travel+service*period);
   }
-  function setQuality(next:Quality){quality=next;for(const g of chunks.values())g.traverse(o=>{if(o instanceof THREE.InstancedMesh&&o.name==='tree_endless')o.castShadow=QUALITY[next].treeShadows;});lastCenter=NaN;}
+  function setQuality(next:Quality){quality=next;for(const g of chunks.values())g.traverse(o=>{if(o instanceof TreeCluster){o.levels[1].distance=treeDistance(next);o.setShadowDetail(next);}});lastCenter=NaN;}
   function dispose(){
     for(const chunk of chunks.values())removeChunk(chunk);chunks.clear();
     sharedGeo.forEach(g=>g.dispose());

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ENDLESS_TRACK, SOLO_TRACK_IDS, TRACK_IDS } from '@/data';
 import { Track } from '@/track/track';
 import { LapTimer } from '@/game/lapTimer';
-import { endlessChunkIndices, endlessTerrain } from '@/render/endlessRoad';
+import { endlessChunkIndices, endlessTerrain, endlessTrees, ROAD_CHUNK } from '@/render/endlessRoad';
 describe('endless highway',()=>{
   it('is a local-only map; old racing track ids stay unchanged',()=>{
     expect(TRACK_IDS).toEqual(['valley','coast']);
@@ -21,6 +21,21 @@ describe('endless highway',()=>{
     for(let i=1;i<1000;i++) expect(timer.step(1,i*1000)).toEqual([]);
     expect(timer.lapDist).toBe(999000);
     expect(timer.laps).toHaveLength(0);
+  });
+  it('keeps dense deterministic trees along both shoulders and off the driving corridors',()=>{
+    for(const index of [-1000,-1,0,1,1000]){
+      const trees=endlessTrees(index);
+      expect(trees).toEqual(endlessTrees(index));
+      expect(trees.length).toBeLessThanOrEqual(261);
+      expect(trees.filter(t=>t.cell.startsWith('road')&&t.x<0)).toHaveLength(75);
+      expect(trees.filter(t=>t.cell.startsWith('road')&&t.x>0)).toHaveLength(50);
+      expect(new Set(trees.map(t=>t.variant)).size).toBe(3);
+      for(const t of trees){
+        expect(t.z).toBeGreaterThanOrEqual(0);expect(t.z).toBeLessThan(ROAD_CHUNK);
+        expect(endlessTerrain(t.x,index*ROAD_CHUNK+t.z)).toBeGreaterThan(-1.6);
+        expect(t.x<=-39||(t.x>=-21&&t.x<=-15)||(t.x>=14.3&&t.x<=14.6)||t.x>=245).toBe(true);
+      }
+    }
   });
   it('keeps a fixed streaming window and flat roadway',()=>{
     for (const z of [-1e6,-1,0,1e6]){

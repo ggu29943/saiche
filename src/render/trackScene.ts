@@ -67,7 +67,7 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
     await checkpoint('mesh');
     if (track.data.endless) {
       await checkpoint('terrain');
-      endless=await buildEndlessRoad(scene,assets,mats,quality);
+      endless=await buildEndlessRoad(scene,assets,mats,quality,environment.canopy);
       await checkpoint('scenery');
       let inSpace=false;
       const updateEndless=(z:number,dt:number,speed=0,reduced=false,car?:CarView)=>{

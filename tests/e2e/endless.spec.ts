@@ -7,12 +7,18 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   });
   const locomotive=page.waitForResponse(r=>r.url().endsWith('/assets/scenery/endless-locomotive.glb'));
   const coach=page.waitForResponse(r=>r.url().endsWith('/assets/scenery/endless-coach.glb'));
+  const treeTextures=['tree_sprays','tree_a','tree_b','tree_c'].map(name=>page.waitForResponse(r=>r.url().endsWith('/assets/scenery/'+name+'.png')));
   await page.goto('/?view=drive&track=endless&car=hatch&q=low');
   expect((await locomotive).ok()).toBe(true);
   expect((await coach).ok()).toBe(true);
+  for(const response of await Promise.all(treeTextures))expect(response.ok()).toBe(true);
   await expect(page.locator('#game canvas')).toHaveAttribute('data-ready','true',{timeout:60000});
   await page.waitForFunction(()=>window.__apex?.state().trackId==='endless'&&window.__apex.state().fps>0);
   await page.screenshot({path:testInfo.outputPath('endless-day.png')});
+  if(process.env.CI){
+    const preview=await page.screenshot({type:'jpeg',quality:45,scale:'css'});
+    console.log('ENDLESS_DAY_PREVIEW_JPEG:'+preview.toString('base64'));
+  }
   await page.evaluate(()=>window.__apex.setInputOverride({steer:0,throttle:1,brake:0,handbrake:0}));
   await page.waitForFunction(()=>window.__apex.state().speedKmh>35,{},{timeout:30000});
   expect((await page.evaluate(()=>window.__apex.state())).pos[2]).toBeGreaterThan(5);

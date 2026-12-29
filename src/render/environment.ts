@@ -207,9 +207,10 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
       scene.fog=null;
       // The tangent chart always points +X at the hot rim. Only the car's
       // normals rotate with its heading, never the light with the camera.
-      scene.environmentIntensity=6.5;
-      sun.color.set('#ffe2b7');sun.intensity=1.65;sun.castShadow=false;
-      dir.set(1,.36,0).normalize();
+      // 规格未指定：明亮的盘面已进入环境探针，只给星空和暗部适量补光。
+      scene.environmentIntensity=1.61;
+      sun.color.set('#ffecd3');sun.intensity=1.78;sun.castShadow=false;
+      dir.set(1,.48,0).normalize();
       right.crossVectors(dir,new THREE.Vector3(0,1,0)).normalize();up.crossVectors(right,dir).normalize();
       update(lastPosition);
     } else {

@@ -74,44 +74,44 @@ const skyFragment = `
     vec4 cloud=noiseAt(soften(vec2(dr*4.,(orbit-flow*.001)*256.)+1.3*w.xy),footprint*5.);
     vec2 uv=vec2(dr*18.,(orbit-flow*.0013)*512.)+1.8*w.zw+1.15*cloud.yx;
     vec4 mist=noiseAt(soften(uv),footprint*18.);
-    vec4 dust=noiseAt(uv*vec2(4.7,4.)+mist.wz*1.4,footprint*85.);
+    vec4 dust=noiseAt(vec2(193.*dr,(orbit-flow*.00135)*512.)+.81*mist.wz+2.34*cloud.yw,footprint*193.);
     float eddy=.49*w.y+.36*cloud.z+.22*mist.y+.17*dust.x;
     float column=smoothstep(-.27,.44,eddy);
     float beaming=clamp(angularMomentum*sqrt(1.-RS/r)/r,-1.,1.);
     float doppler=1./(1.-.29*beaming);
-    // Warm thermal emission gives way to cold, scattered light and a
-    // handful of much brighter, orbiting grains at the driving radius.
+    // 规格未指定：在同一轨道坐标中分别计算宽幅辉光、拉长的热流与细丝。
+    // 纹理沿方位角周期闭合，近场与远端的透镜像共享这层辐射。
     vec4 veil=noiseAt(vec2(dr*8.,(orbit-flow*.00085)*256.)+w.wy+.65*cloud.yz,footprint*8.);
-    float cloudLight=max(0.,.42+.35*veil.y+.27*cloud.x+.19*mist.z);
-    float density=.41*cloudLight+.59*column;
-    vec3 body=mix(vec3(.0026,.0046,.0105),vec3(.024,.044,.091),density*density);
-    float halo=gauss(dr-2.4,1.23);
-    body+=vec3(.031,.036,.058)*halo*(.34+density);
-    vec4 wisps=noiseAt(vec2(dr*75.,(orbit-flow*.001)*3072.)+2.3*mist.xz+3.1*cloud.yx,footprint*75.);
-    float froth=smoothstep(.05,.48,.59*wisps.z+.41*mist.z+.35*cloud.w+.25*veil.y);
-    body+=vec3(.024,.038,.070)*(.23+density)*froth;
-    float strands=smoothstep(.02,.54,.7*dust.z+.36*mist.w+.26*veil.x);
-    body+=vec3(.021,.036,.064)*strands*(.20+column);
-    float hot=gauss(dr-.57,.43);
-    float warm=exp(-1.58*dr);
-    float inner=.63+cloudLight*.72+column*.73;
-    vec3 temperature=mix(vec3(1.,.49,.17),vec3(.96,.78,.57),.5+.5*beaming);
-    vec3 plasma=vec3(.85,.45,.19)*warm*inner;
-    plasma+=temperature*hot*(.78+1.52*column);
-    plasma+=vec3(.50,.31,.13)*gauss(dr-1.32,.67)*(.34+column);
-    plasma+=temperature*gauss(dr-1.18,.83)*(.20+cloudLight)*(.17+.39*veil.z);
+    float density=clamp(.45+.48*w.y+.38*veil.y+.23*cloud.x+.17*mist.z,.0,1.);
+    float radial=lane+.065*w.x+.033*cloud.x+.009*veil.z;
+    vec2 flowUV=vec2(radial*11.,(orbit-.0013*flow)*256.);
+    vec4 plumes=noiseAt(soften(flowUV+cloud.xy*.71),footprint*11.);
+    vec4 filaments=noiseAt(vec2(radial*62.,(orbit-.0011*flow)*512.)+1.25*plumes.yz+.52*mist.wx,footprint*62.);
+    float braid=.46*plumes.x+.32*filaments.z+.31*cloud.y+.21*w.z;
+    float gas=smoothstep(-.29,.39,braid);
+    float crest=smoothstep(-.08,.46,filaments.y+.38*plumes.x+.2*dust.y);
+    float thread=smoothstep(.12,.46,dust.w+.28*filaments.x);
+    // The dense, fast inner flow is nearly white. The outer lanes become
+    // optically cooler, leaving blue-grey scattered light in the troughs.
+    float core=gauss(radial-.72,.77);
+    float mantle=gauss(radial-2.56,2.44);
+    float band=gauss(radial-3.44,1.28);
+    float energy=core*(.61+1.74*gas)+mantle*(.025+.175*gas*gas+.095*density);
+    energy+=band*(1.06*thread+.56*crest*crest)*(.32+gas)+.046*column*mantle;
+    vec3 smoke=mix(vec3(.002,.006,.018),vec3(.016,.026,.069),density);
+    vec3 body=smoke*(.52+column+.32*dust.x);
+    vec3 gold=mix(vec3(1.,.61,.29),vec3(1.,.8,.56),.5+.5*beaming);
+    vec3 white=vec3(1.,.948,.878);
+    vec3 temperature=mix(gold,white,smoothstep(.18,.95,energy));
+    vec3 plasma=temperature*energy;
+    plasma+=vec3(.38,.49,.74)*band*max(0.,.2*filaments.w+.17*mist.y);
     if(fold>0.){
-      // Retain elongated hot and cold filaments, but soften their peaks
-      // into a continuous luminous flow. Optical depth remains unchanged.
-      float radial=lane+.24*w.x+.11*cloud.z;
-      vec4 filaments=noiseAt(soften(vec2(5.*radial,(orbit-.0013*flow)*512.)+cloud.xy),footprint*5.);
-      float stream=smoothstep(-.44,.50,.76*filaments.x+.5*cloud.y+.44*w.y+.16*mist.x);
-      float glow=gauss(radial-.74,1.16);
-      float crest=gauss(radial-.64,.38+.35*column);
-      vec3 gas=temperature*(.12+1.58*mix(stream,stream*stream,.72))*glow;
-      gas+=vec3(1.,.79,.53)*crest*stream*(.36+1.27*column);
-      gas+=vec3(.33,.35,.50)*gauss(radial-2.25,1.43)*stream*density;
-      plasma=mix(plasma,gas,fold);
+      // Keep gaps in the lensed arc, never a second constant-width rim.
+      float stream=smoothstep(-.38,.44,braid+.4*veil.y);
+      float bright=gauss(radial-.75,1.21);
+      vec3 folded=mix(gold,white,stream)*bright*(.16+2.3*stream*stream);
+      folded+=vec3(.51,.43,.38)*gauss(radial-2.17,1.3)*gas*density;
+      plasma=mix(plasma,folded,fold);
     }
     vec3 grains=vec3(0.);
     if(footprint<.03){
@@ -120,22 +120,35 @@ const skyFragment = `
       grains+=stars(particles*2.09+25.,footprint*88.)*(.10+.64*density);
       grains*=1.-smoothstep(.009,.03,footprint);
     }
-    vec3 color=(body+plasma+grains)*doppler*doppler;
+    // 规格未指定：辐射值在盘面自身降低约 0.23 EV，平滑压住小面积热斑。
+    // 按相同的比例缩放三个通道，避免高亮区被逐通道截成一片白色。
+    vec3 color=.85*(body+plasma+grains)*doppler*doppler;
+    color/=1.+.37*max(0.,max(color.r,max(color.g,color.b))-1.18);
     if(local){
       vec2 delta=(rotateOrbit(p,vec2(orbitBasis.x,-orbitBasis.y))-vec2(-ORBIT+carX/METRES,0.))*METRES;
-      // Occlude only the glowing dust immediately beneath each tyre.
+      // Contact dims the emitting dust even where no directional shadow can fall.
       if(dot(delta,delta)<9.){
         float occlusion=0.;
+        vec2 hub=vec2(0.);
+        float contact=0.;
         for(int i=0;i<4;i++){
+          hub+=.25*tyres[i].xy;
+          contact+=.25*tyres[i].z;
           vec2 diff=delta-tyres[i].xy;
           float d2=dot(diff,diff);
           // A tight core and a soft penumbra. Their outer edge disappears
           // before the 3 m bounds, even with the longest wheelbase.
-          float core=max(0.,1.-d2*10.);
+          float patchCore=max(0.,1.-d2*10.);
           float soft=max(0.,1.-d2*1.14);
-          occlusion=max(occlusion,tyres[i].z*(.32*core*core+.26*soft*soft));
+          occlusion=max(occlusion,tyres[i].z*(.35*patchCore*patchCore+.32*soft*soft));
         }
-        color*=1.-occlusion;
+        // Scattering is slightly weaker below the chassis; the emitting
+        // layer stays bright, unlike a shadow thrown onto an asphalt road.
+        vec2 axis=normalize(tyres[0].xy+tyres[1].xy-tyres[2].xy-tyres[3].xy+vec2(1e-6));
+        vec2 q=delta-hub;
+        vec2 dist=abs(vec2(dot(q,axis),dot(q,vec2(-axis.y,axis.x))));
+        float under=(1.-smoothstep(.29,1.17,dist.y))*(1.-smoothstep(1.2,2.4,dist.x));
+        color*=(1.-occlusion)*(1.-.41*under*contact);
       }
     }
     return vec4(coverage*color,coverage);
@@ -200,14 +213,14 @@ const skyFragment = `
         float light=1.+.68*shift;
         float edge=gauss(d-.001,.004);
         float corona=.32*gauss(d-.002,.019)+.054*gauss(d-.04,.105);
-        color+=light*(edge*vec3(3.8,3.3,2.65)+corona*vec3(1.,.67,.37));
+        color+=light*(edge*vec3(3.25,2.94,2.62)+corona*vec3(.81,.59,.41));
       }
     }
     color=front.rgb+(1.-front.a)*color;
     // Shallow optical haze over the disk, strongest toward the inner rim.
     float grazing=gauss(D.y+.044,.043);
     float facing=smoothstep(.34,.88,ca);
-    color+=grazing*mix(vec3(.013,.027,.052),vec3(.062,.042,.031),facing);
+    color+=grazing*mix(vec3(.021,.025,.035),vec3(.052,.040,.032),facing);
     gl_FragColor=vec4(color,1.);
   }
 `;
@@ -223,8 +236,8 @@ export function spaceStarChunkIndices(z: number) {
 
 export function buildAccretionRoad(scene: THREE.Scene, renderer: THREE.WebGLRenderer, entryZ: number, entryX = 0) {
   const root=new THREE.Group(); root.name='accretion-road'; scene.add(root);
-  // Blue-violet light from below, with dimmer sky fill above.
-  const diskLight = new THREE.HemisphereLight(0x9aaefb, 0xb1a1ff, 1.15);
+  // Cool zenith, warm reflected light from the emitting plane.
+  const diskLight = new THREE.HemisphereLight(0xadc7ff, 0xffe5ce, 1.06);
   root.add(diskLight);
   const flow={value:0}, observer={value:new THREE.Vector3()}, carX={value:0};
   const orbitBasis={value:new THREE.Vector2(1,0)}, grainBasis={value:new THREE.Vector2(1,0)};

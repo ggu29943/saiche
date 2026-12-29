@@ -136,7 +136,7 @@ const glossySky = `
     // facing down towards it. Feed linear radiance into Three's BRDF.
     float height=cameraPosition.y-(vec4(vViewPosition,0.)*viewMatrix).y;
     float bounce=(1.-smoothstep(.05,.74,height))*smoothstep(0.,.22,-D.y);
-    light+=vec3(.031,.051,.096)*bounce;
+    light+=vec3(.078,.064,.054)*bounce;
     // Lift faint sky reflections without multiplying the white-hot rim
     // by the same amount. ACES still runs just once, with the whole scene.
     float gain=mix(intensity,glossGain,1./(1.+.5*max3(light)));
@@ -163,11 +163,11 @@ export function lightClearSurfaces(car: CarView, uniforms: ReflectionUniforms) {
           #include <lights_fragment_maps>
           #ifdef USE_CLEARCOAT
             vec3 ray=reflect(-geometryViewDir,geometryClearcoatNormal);
-            clearcoatRadiance=skyReflection(ray,material.clearcoatRoughness,clearcoatRadiance,envMapIntensity,5.);
+            clearcoatRadiance=skyReflection(ray,material.clearcoatRoughness,clearcoatRadiance,envMapIntensity,3.1);
           #else
             // The glass layer has 45% coverage and no second specular lobe.
             vec3 ray=reflect(-geometryViewDir,geometryNormal);
-            radiance=skyReflection(ray,material.roughness,radiance,envMapIntensity,30.);
+            radiance=skyReflection(ray,material.roughness,radiance,envMapIntensity,9.);
           #endif
         `);
     };

@@ -35,9 +35,11 @@ test('the hot rim stays on the left as the camera moves and the road recovers it
     track.timeOfDay = hour;
     env.setTime(hour);
     const original = direction(), intensity = scene.environmentIntensity;
+    const roadColor = env.sun.color.clone(), roadStrength = env.sun.intensity;
     env.setSpace(disk);
     expect(scene.environment).toBe(disk);
     expect(env.sun.castShadow).toBe(false);
+    expect(env.sun.color.r).toBeGreaterThan(env.sun.color.b);
     for (const x of [-5, 5]) {
       env.update(new THREE.Vector3(3, .5, 420), new THREE.Vector3(x, 3, 419));
       const light = direction();
@@ -48,6 +50,8 @@ test('the hot rim stays on the left as the camera moves and the road recovers it
     env.setSpace(null);
     expect(scene.environment).toBe(road.texture);
     expect(scene.environmentIntensity).toBe(intensity);
+    expect(env.sun.color.equals(roadColor)).toBe(true);
+    expect(env.sun.intensity).toBe(roadStrength);
     expect(direction().distanceTo(original)).toBeLessThan(1e-8);
     expect(env.sun.castShadow).toBe(true);
   }
@@ -66,6 +70,10 @@ test.each(Object.values(CARS))('$id contact patches follow rendered wheels and r
   const disk = buildAccretionRoad(scene, renderer, 0);
   const sky = scene.getObjectByName('black-hole-sky') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   const patches: THREE.Vector3[] = sky.material.uniforms.tyres.value;
+  const fill = scene.getObjectByProperty('isHemisphereLight', true) as THREE.HemisphereLight;
+  expect(fill.groundColor.r).toBeGreaterThan(fill.groundColor.b);
+  expect(fill.color.b).toBeGreaterThan(fill.color.r);
+  expect(fill.castShadow).toBe(false);
   for (const yaw of [0, Math.PI / 2, Math.PI]) {
     vehicle.reset([4, 0, 350], yaw);
     car.update(vehicle, vehicle.wheels, .5);
@@ -82,6 +90,7 @@ test.each(Object.values(CARS))('$id contact patches follow rendered wheels and r
     disk.update(350, .016, 0, camera, false, car);
     expect(patches.every(patch => patch.z === 0)).toBe(true);
     disk.setVisible(false);
+    expect(fill.parent!.visible).toBe(false);
     expect(car.paint.onBeforeCompile).toBe(paint);
     expect(car.glass.onBeforeCompile).toBe(glass);
     disk.setVisible(true);

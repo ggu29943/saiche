@@ -65,9 +65,15 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   const trainAgain=(await page.evaluate(()=>window.__apex.state().endlessRail))!;
   expect(trainAgain.z).toBeCloseTo(highPaused.z,3);
   expect(trainAgain.speedKmh).toBeCloseTo(highPaused.speedKmh,5);
-  await expect(page.getByRole('slider',{name:'地图时间'})).toBeVisible();
-  await page.getByRole('slider',{name:'地图时间'}).fill('0');
+  const time=page.getByRole('slider',{name:'地图时间'});
+  const timeFill=()=>time.evaluate(e=>e.style.getPropertyValue('--level'));
+  await expect(time).toBeVisible();
+  await time.fill('12');
+  await expect(page.locator('.endless-time')).toContainText('12:00');
+  expect(await timeFill()).toBe('50%');
+  await time.fill('0');
   await expect(page.locator('.endless-time')).toContainText('00:00');
+  expect(await timeFill()).toBe('0%');
   await page.keyboard.press('Escape');
   await page.waitForFunction(()=>window.__apex.state().screen==='racing');
   await page.screenshot({path:testInfo.outputPath('endless-night.png')});
@@ -84,6 +90,7 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   await page.keyboard.press('Home');
   await page.keyboard.press('End');
   await expect(page.locator('.endless-time')).toContainText('24:00');
+  expect(await timeFill()).toBe('100%');
   expect((await page.evaluate(()=>window.__apex.state())).endlessWorld).toBe('road');
   for(const key of ['Home','End','Home','End'])await page.keyboard.press(key);
   await expect(page.locator('.accretion-transition')).toBeVisible();
@@ -170,8 +177,46 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   await returnButton.click();
   await page.waitForFunction(()=>window.__apex.state().screen==='racing'&&window.__apex.state().endlessWorld==='road');
   await expect(page.locator('.accretion-transition')).toHaveCount(0);
-  // Real pause-menu restart must return the train to its starting position and speed.
+  // Real pause menu at the phone screenshot aspect ratio, then a shorter landscape screen.
+  const pauseTouch=await page.context().newCDPSession(page);
+  await pauseTouch.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
+  await page.setViewportSize({width:820,height:369});
   await page.keyboard.press('Escape');
+  await expect(page.locator('#ui[data-touch] .pause-screen')).toBeVisible();
+  for (const [width,height,fraction] of [[820,369,.75],[710,320,.25]] as const) {
+    await page.setViewportSize({width,height});
+    await time.fill('12');
+    const layout=await page.evaluate(()=>{
+      const rect=(s:string)=>document.querySelector(s)!.getBoundingClientRect();
+      const end=rect('.pause-actions .pause-choice:last-child');
+      const label=rect('.endless-time'), range=rect('.endless-time input'), dist=rect('.pause-summary'), rail=rect('.endless-rail');
+      return {end:end.bottom,timeTop:label.top,timeBottom:label.bottom,distTop:dist.top,railBottom:rail.bottom,
+        range:{x:range.x,y:range.y,width:range.width,height:range.height}};
+    });
+    expect(layout.timeTop).toBeGreaterThanOrEqual(layout.end);
+    expect(layout.distTop).toBeGreaterThanOrEqual(layout.timeBottom);
+    expect(height-layout.timeBottom).toBeGreaterThan(32);
+    expect(layout.railBottom).toBeLessThanOrEqual(height-6);
+    expect(layout.range.height).toBeGreaterThanOrEqual(28);
+    expect(await timeFill()).toBe('50%');
+    const point=(f:number)=>({x:layout.range.x+layout.range.width*f,y:layout.range.y+layout.range.height/2,id:1});
+    await pauseTouch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point(.5)]});
+    await pauseTouch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[point((.5+fraction)/2)]});
+    await pauseTouch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[point(fraction)]});
+    await pauseTouch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    const value=Number(await time.inputValue());
+    expect(Math.abs(value-fraction*24)).toBeLessThan(2);
+    expect(await timeFill()).toBe(value/24*100+'%');
+    await page.screenshot({path:testInfo.outputPath('endless-pause-'+height+'.png')});
+    if(process.env.CI){
+      const preview=await page.screenshot({type:'jpeg',quality:50,scale:'css'});
+      console.log('ENDLESS_PAUSE_'+height+'_JPEG:'+preview.toString('base64'));
+      console.log('ENDLESS_PAUSE_LAYOUT:'+JSON.stringify({width,height,value,...layout}));
+    }
+  }
+  await pauseTouch.send('Emulation.setTouchEmulationEnabled',{enabled:false});
+  await pauseTouch.detach();
+  // Real pause-menu restart must return the train to its starting position and speed.
   await page.getByRole('button',{name:'重新开始'}).click();
   await page.waitForFunction(()=>{const s=window.__apex.state();return s.screen==='countdown'&&s.endlessRail!.speedKmh===0&&Math.abs(s.endlessRail!.z-95)<.001;});
   expect(errors).toEqual([]);

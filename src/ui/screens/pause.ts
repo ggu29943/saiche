@@ -47,17 +47,17 @@ export class PauseScreen implements Screen {
       } else {
         const gesture=new EndlessPortalGesture(track.timeOfDay);
         const label = h('label',{class:'endless-time'},['时间 ']);
-        const input = h('input',{type:'range',min:0,max:24,step:.25,'aria-label':'地图时间'});
+        const input = h('input',{class:'volume-range',type:'range',min:0,max:24,step:.25,'aria-label':'地图时间'});
         input.value=String(track.timeOfDay);
         const value=h('span',{class:'num'});
-        const refresh=()=>{ const minutes=Math.round(Number(input.value)*60); value.textContent=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0'); };
+        const refresh=()=>{ const minutes=Math.round(input.valueAsNumber*60); value.textContent=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0'); input.style.setProperty('--level',(input.valueAsNumber/24*100)+'%'); };
         input.addEventListener('input',()=>{
           if(this.traveling)return;
           track.timeOfDay=Number(input.value);refresh();
           if(gesture.sample(track.timeOfDay,performance.now()))this.travel(true);
         });
         input.addEventListener('keydown',event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'||event.key==='Home'||event.key==='End')event.stopPropagation();});
-        label.append(input,value); summary.after(label); refresh();
+        label.append(input,value); summary.before(label); refresh();
         const rail = h('select', {'aria-label': S.settings.endlessRail}, [
           h('option',{value:'train'},[S.settings.rail.train]),
           h('option',{value:'highSpeed'},[S.settings.rail.highSpeed]),
@@ -69,7 +69,7 @@ export class PauseScreen implements Screen {
         rail.addEventListener('keydown',event=>{
           if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Enter',' '].includes(event.key))event.stopPropagation();
         });
-        label.after(h('label',{class:'endless-rail'},[S.settings.endlessRail,rail]));
+        summary.after(h('label',{class:'endless-rail'},[S.settings.endlessRail,rail]));
       }
     }
     parent.append(this.root);

@@ -52,7 +52,7 @@ function posts(track: Track) {
   const count = Math.round(track.length/4);
   const mesh = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.12,0.9,0.12),
-    new THREE.MeshStandardMaterial({color:'#7D8187',metalness:0.8,roughness:0.5}),
+    new THREE.MeshStandardMaterial({color:'#7D8187',metalness:0.45,roughness:0.55,shadowSide:THREE.DoubleSide}),
     count*2,
   );
   const matrix = new THREE.Matrix4();
@@ -83,7 +83,7 @@ export function buildBarriers(track: Track, mats: TrackMaterials): THREE.Group {
   group.name = 'barriers';
   const wall = track.data.barrier.type === 'wall';
   const material = wall ? mats.concrete :
-    new THREE.MeshStandardMaterial({color:'#9EA3A8',metalness:0.6,roughness:0.45});
+    new THREE.MeshStandardMaterial({color:'#9EA3A8',metalness:0.38,roughness:0.50,shadowSide:THREE.DoubleSide});
   group.add(beam(track,1,wall,material),beam(track,-1,wall,material));
   if (!wall) group.add(posts(track));
   return group;

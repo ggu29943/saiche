@@ -77,6 +77,7 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
   sun.castShadow = true;
   sun.shadow.bias = -.0004;
   sun.shadow.normalBias = .02;
+  if(track.data.endless)sun.shadow.radius=1.65;
   let texel = 0, currentQuality = quality, space = false;
   function setQuality(next: Quality) {
     currentQuality = next;
@@ -105,8 +106,11 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
     if(!track.data.endless||space||hour===currentTime)return;
     currentTime=hour;
     const angle=(hour-6)/24*Math.PI*2;
-    const elev=Math.sin(angle)*.87;
-    dir.set(Math.cos(angle),elev,-.45).normalize();
+    const elev=Math.sin(angle)*.79;
+    // The road runs north-east relative to the solar path. At noon the sun
+    // still lights one flank of the car instead of projecting its shadow
+    // entirely beneath/behind the vehicle from the chase camera.
+    dir.set(Math.cos(angle),elev,-.45).applyAxisAngle(new THREE.Vector3(0,1,0),.85).normalize();
     right.crossVectors(dir,new THREE.Vector3(0,1,0)).normalize(); up.crossVectors(right,dir).normalize();
     const daylight=Math.max(0,Math.min(1,(dir.y+.08)/.28));
     const night=dir.y<-.08;
@@ -117,6 +121,7 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
     scene.environmentIntensity=night?.075:.025+.425*daylight;
     const dark=new THREE.Color('#101a30');
     roadFog.color.copy(dark).lerp(new THREE.Color('#c9d6e3').lerp(new THREE.Color('#d19983'),dusk),daylight);
+    canopy.sky.copy(roadFog.color).multiplyScalar(scene.environmentIntensity);
     if(sky){sky.visible=!night; sky.material.uniforms.sunPosition.value.copy(dir);}
     if(clouds){clouds.dome.visible=!night;clouds.dome.material.uniforms.sunColor.value.copy(warm);}
     scene.background=night?dark:null;

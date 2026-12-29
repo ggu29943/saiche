@@ -2,19 +2,18 @@ name: endless-road-preview
 
 on:
   push:
-    branches: ['1.5.1']
-  workflow_dispatch:
+    branches: ['1.5.2']
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: endless-road-preview-1.5.1
+  group: endless-road-preview-1.5.2
   cancel-in-progress: true
 
 jobs:
   validate-preview:
-    if: github.ref == 'refs/heads/1.5.1'
+    if: github.ref == 'refs/heads/1.5.2'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -22,13 +21,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Export original train meshes from Blender
+      - name: Verify committed railway assets
         run: |
-          if [ ! -s public/assets/scenery/endless-locomotive.glb ] || [ ! -s public/assets/scenery/endless-coach.glb ] || [ ! -s public/assets/scenery/endless-highspeed-cab.glb ] || [ ! -s public/assets/scenery/endless-highspeed-coach.glb ]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends blender python3-numpy python3-pil
-            blender --background --factory-startup --python-exit-code 1 --python scripts/build-endless-train.py -- --missing-only
-          fi
           test -s public/assets/scenery/endless-locomotive.glb
           test -s public/assets/scenery/endless-coach.glb
           test -s public/assets/scenery/endless-highspeed-cab.glb
@@ -36,19 +30,10 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run test:unit
-      - name: Save Blender exports on preview branch only
-        run: |
-          git add public/assets/scenery/endless-locomotive.glb public/assets/scenery/endless-coach.glb public/assets/scenery/endless-highspeed-cab.glb public/assets/scenery/endless-highspeed-coach.glb
-          if ! git diff --cached --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "assets: export original low-poly train from Blender"
-            git push origin HEAD:refs/heads/1.5.1
-          fi
       - name: Install headless Chromium
         run: npx playwright install --with-deps chromium
       - name: Drive the endless highway in Chromium
-        run: npx playwright test tests/e2e/endless.spec.ts --project=desktop --trace off
+        run: npx playwright test tests/e2e/endless.spec.ts tests/e2e/endlessScenery.spec.ts --project=desktop --trace off
       - uses: actions/upload-artifact@v4
         with:
           name: endless-road-preview

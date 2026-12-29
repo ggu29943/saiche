@@ -152,6 +152,8 @@ export class App {
         rpm: this.drive?.vehicle.rpm ?? 0, gear: this.drive?.vehicle.gear ?? 0,
         pos: this.drive ? [...this.drive.vehicle.pos] : [0,0,0],
         renderFrame: this.display?.renderer.info.render.frame ?? 0,
+        drawCalls: this.display?.renderer.info.render.calls ?? 0,
+        triangles: this.display?.renderer.info.render.triangles ?? 0,
         peakCarImpact: this.drive?.online?.peakCarImpact ?? 0,
         q: this.drive ? [...this.drive.vehicle.q] : [1,0,0,0],
         lap: this.drive?.race?.timer.lap ?? 0, lapTimeMs: Math.round((this.drive?.race?.timer.lapTime ?? 0)*1000),

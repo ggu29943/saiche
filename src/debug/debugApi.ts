@@ -12,7 +12,7 @@ export interface DebugApi {
     pos: [number, number, number]; q: [number, number, number, number];
     lap: number; lapTimeMs: number; lastLapMs: number | null; bestLapMs: number | null;
     lapInvalid: boolean; progressS: number;
-    renderFrame: number; fps: number; quality: 'low' | 'medium' | 'high';
+    renderFrame: number; fps: number; drawCalls: number; triangles: number; quality: 'low' | 'medium' | 'high';
     onlinePaths: Record<string, 'relay' | 'direct'>; // 联机：其他玩家的位置走中转还是直连
   };
   onlineCars(): { id: string; meshes: number; transparent: number; paint?: number }[];

@@ -10,7 +10,7 @@ export function endlessRiverMaterial(normals:THREE.Texture|null, time:{value:num
   }
   const water=new THREE.MeshPhysicalMaterial({
     color:0xffffff,normalMap:normals,normalScale:new THREE.Vector2(.66,.66),
-    roughness:.27,metalness:.05,reflectivity:.30,envMapIntensity:.95,
+    roughness:.27,metalness:.05,reflectivity:.30,envMapIntensity:.78,
   });
   water.customProgramCacheKey=()=> 'endless-river-v1';
   water.onBeforeCompile=shader=>{
@@ -50,7 +50,7 @@ export function endlessRiverMaterial(normals:THREE.Texture|null, time:{value:num
         vec3 riverColor=mix(riverShallow,riverDeep,smoothstep(.05,2.0,depth));
         // Uneven bands of surface scattering retain their texture even where
         // the sky reflection would otherwise make the entire river flat blue.
-        riverColor*=.66+.43*streak+.16*swell;
+        riverColor*=.60+.53*streak+.17*swell;
         float foam=(1.0-smoothstep(.03,.42,depth))*smoothstep(.56,.87,streak*swell);
         diffuseColor.rgb=mix(riverColor,riverLace,foam*.42);
       `)

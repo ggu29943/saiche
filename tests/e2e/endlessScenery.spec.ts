@@ -11,7 +11,7 @@ async function capture(page:Page, info:TestInfo, name:string){
   expect(state.drawCalls).toBeLessThan(1500);
   expect(state.triangles).toBeLessThan(4000000);
   if(process.env.CI){
-    const preview=await page.screenshot({type:'jpeg',quality:48,scale:'css'});
+    const preview=await page.screenshot({type:'jpeg',quality:36,scale:'css'});
     console.log(name.toUpperCase().replaceAll('-','_')+'_JPEG:'+preview.toString('base64'));
   }
 }
@@ -53,6 +53,9 @@ test('mobile low-quality river, planted woodland, real shadows and chunk streami
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await page.waitForFunction(()=>{const s=window.__apex.state();return s.cameraPosition[0]-s.pos[0]<-3&&s.cameraPosition[1]-s.pos[1]>3;});
   await capture(page,info,'river-noon-bank');
+  const waveFrame=await page.evaluate(()=>window.__apex.state().renderFrame);
+  await page.waitForFunction(frame=>window.__apex.state().renderFrame>=frame+12,waveFrame);
+  await capture(page,info,'river-noon-flow');
   await setTime(page,'9');
   await capture(page,info,'river-morning-bank');
   await setTime(page,'17');

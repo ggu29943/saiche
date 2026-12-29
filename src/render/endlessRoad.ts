@@ -57,8 +57,8 @@ export function endlessTrees(index:number): EndlessTree[] {
   // frames the river without covering it or extending roots into the water.
   for(let i=0;i<67;i++){
     const j=i*2,z=(i+.5)*ROAD_CHUNK/67;
-    add(j,-15.0-hash2(index,j,136)*1.7,z+(hash2(index,j,135)-.5)*2.4,.74+hash2(index,j,140)*.28,true);
-    add(j+1,14.3+hash2(index,j+1,136)*.4,z+(hash2(index,j+1,135)-.5)*2.4,.70+hash2(index,j+1,140)*.26,true);
+    add(j,-15.0-hash2(index,j,136)*1.7,z+(hash2(index,j,135)-.5)*4.8,.74+hash2(index,j,140)*.28,true);
+    add(j+1,14.3+hash2(index,j+1,136)*.4,z+(hash2(index,j+1,135)-.5)*4.8,.70+hash2(index,j+1,140)*.26,true);
   }
   for(let i=0;i<36;i++){
     const j=134+i;

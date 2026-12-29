@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { QUALITY, type Quality } from './quality';
 import type { CanopyLight } from './foliage';
+import { RIVER_WARP } from './endlessRiver';
 
 // Reflect both the world and the camera's up axis. This keeps a right-handed
 // view matrix. A water point therefore projects to (u, 1-v) in the mirror.
@@ -13,6 +14,39 @@ export function reflectCamera(source: THREE.PerspectiveCamera, target: THREE.Per
   target.far = 540;
   target.updateProjectionMatrix();
   target.updateMatrixWorld();
+}
+
+// 规格未指定：倒影仍按原分辨率绘制，只裁掉水面与波纹都取不到的像素。
+// In the reflected camera, a ray D reaches the river at
+// x = eye.x + (level - eye.y) * D.x / D.y. Project the two banks as
+// half-planes in screen space. The bounds stay conservative even with roll.
+export function scissorRiver(camera: THREE.PerspectiveCamera, level: number, band: THREE.Box3,
+  buffer: THREE.WebGLRenderTarget) {
+  const m = camera.matrixWorld.elements, p = camera.projectionMatrix.elements;
+  const x = camera.position.x, height = level - camera.position.y;
+  let left = -1, right = 1, bottom = -1, top = 1;
+  function clip(nx: number, ny: number) {
+    // nx*D.x + ny*D.y >= 0  =>  a*ndc.x + b*ndc.y + c >= 0.
+    const a = (nx*m[0] + ny*m[1]) / p[0], b = (nx*m[4] + ny*m[5]) / p[5];
+    const c = a*p[8] + b*p[9] - nx*m[8] - ny*m[9];
+    const dx = -c - b*(b < 0 ? bottom : top);
+    if (a > 0) left = Math.max(left, dx/a);
+    if (a < 0) right = Math.min(right, dx/a);
+    const dy = -c - a*(a < 0 ? left : right);
+    if (b > 0) bottom = Math.max(bottom, dy/b);
+    if (b < 0) top = Math.min(top, dy/b);
+  }
+  clip(0, 1);
+  if (x < band.min.x) clip(1, 0);
+  if (x > band.max.x) clip(-1, 0);
+  clip(height, x - band.min.x);
+  clip(-height, band.max.x - x);
+  const w = buffer.width, h = buffer.height;
+  const lo = (n: number, size: number) => Math.max(0, Math.floor((.5 + n*.5 - RIVER_WARP)*size) - 1);
+  const hi = (n: number, size: number) => Math.min(size, Math.ceil((.5 + n*.5 + RIVER_WARP)*size) + 1);
+  const x0 = lo(left,w), y0 = lo(bottom,h);
+  buffer.scissor.set(x0, y0, Math.max(0, hi(right,w) - x0), Math.max(0, hi(top,h) - y0));
+  buffer.scissorTest = true;
 }
 
 // 规格未指定：单个小反射缓冲供所有河段使用。只绘制天空、岸坡和树片，
@@ -99,6 +133,7 @@ export function riverReflection(scene: THREE.Scene, light: CanopyLight, sun: THR
     band.max.z = view.position.z + 540;
     if (!frustum.intersectsBox(band)) return;
     reflectCamera(view,camera,level);
+    scissorRiver(camera,level,band,buffer);
     haze.color.copy(scene.fog.color);
     for (const {source,copy} of skyLayers) {
       copy.position.copy(camera.position);

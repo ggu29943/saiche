@@ -1,8 +1,8 @@
 import { expect, test, vi } from 'vitest';
 import * as THREE from 'three';
-import { endlessRiverMaterial } from '@/render/endlessRiver';
+import { endlessRiverMaterial, RIVER_WARP } from '@/render/endlessRiver';
 import { forestCover, type EndlessTree } from '@/render/endlessForest';
-import { reflectCamera, riverReflection } from '@/render/riverReflection';
+import { reflectCamera, riverReflection, scissorRiver } from '@/render/riverReflection';
 import { QUALITY } from '@/render/quality';
 import { ROAD_CHUNK, endlessTrees } from '@/render/endlessRoad';
 
@@ -23,6 +23,45 @@ test('reflected rays meet the same point on the river even with a rolled free ca
     expect(reflected.x).toBeCloseTo(actual.x,7);
     expect(reflected.y).toBeCloseTo(-actual.y,7);
   }
+});
+
+test('a rolled river reflection keeps both banks, ripple lookups and their bilinear neighbours', () => {
+  const y = -2.2;
+  const band = new THREE.Box3(new THREE.Vector3(18,y,-540), new THREE.Vector3(156,y,540));
+  const view = new THREE.PerspectiveCamera(62, 896/414, .1, 1400);
+  const mirror = new THREE.PerspectiveCamera();
+  const target = new THREE.WebGLRenderTarget(512,256);
+  const p = new THREE.Vector3();
+  const warp = RIVER_WARP;
+  for (const [x, height, lookX, lookZ, roll] of [
+    [0, 2.23, 0, 30, 0], [0, 1.4, 38, 20, .4], [29, 5, 64, 45, -.46],
+    [92, 21, 83, 6, 1.4], [184, 4, 63, -42, -.25], [5, 3, 4, -80, .16],
+  ]) {
+    view.position.set(x,height,0);
+    view.up.set(0,1,0);
+    view.lookAt(lookX,0,lookZ);
+    view.rotateZ(roll);
+    view.updateMatrixWorld();
+    reflectCamera(view,mirror,y);
+    scissorRiver(mirror,y,band,target);
+    const {x: x0, y: y0, z: w, w: h} = target.scissor;
+    expect(target.scissorTest).toBe(true);
+    if (x===0 && roll===0) expect(w*h).toBeLessThan(target.width*target.height*.5);
+    let visible = 0;
+    for (let z=-500; z<=500; z+=10) for (let x=18; x<=156; x+=6) {
+      p.set(x,y,z).project(view);
+      if (Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))>1) continue;
+      visible++;
+      const u = .5+.5*p.x, v = .5-.5*p.y;
+      if (x0 > Math.max(0,(u-warp)*target.width-1) || y0 > Math.max(0,(v-warp)*target.height-1) ||
+          x0+w < Math.min(target.width,(u+warp)*target.width+1) ||
+          y0+h < Math.min(target.height,(v+warp)*target.height+1)) {
+        throw new Error(`river reflection clipped at ${x}, ${z} with camera roll ${roll}`);
+      }
+    }
+    expect(visible).toBeGreaterThan(0);
+  }
+  target.dispose();
 });
 
 test('the reflection stays within the quality budget, skips an invisible river and restores the active target', () => {

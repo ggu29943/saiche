@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import type { CanopyLight } from './foliage';
 
+// Maximum displacement in screen UVs, shared with the reflection pass.
+export const RIVER_WARP = .16;
+
 // The Lambert pass supplies visibility from the same shadow map as the banks.
 // Reflection, transmission through the shallows and glints are combined in linear light.
 export function endlessRiverMaterial(normals: THREE.Texture | null, time: {value:number},
@@ -67,7 +70,8 @@ export function endlessRiverMaterial(normals: THREE.Texture | null, time: {value
         vec2 texel = 1. / vec2(textureSize(riverMirror,0));
         float margin = .83 * length(gradient*texel);
         float spill = max(0.,margin - depth - dot(gradient,offsetUV));
-        screen += offsetUV + gradient * (spill / max(1.,dot(gradient,gradient)));
+        vec2 displaced = offsetUV + gradient * (spill / max(1.,dot(gradient,gradient)));
+        screen += clamp(displaced, -${RIVER_WARP}, ${RIVER_WARP});
         vec3 reflection = texture2D(riverMirror,clamp(screen,.002,.998)).rgb;
         float fresnel = (.045 + .86 * pow(1.-facing,3.7)) * smoothstep(0.,.46,depth);
         // The visible bottom follows the actual land triangles. Sand gives way

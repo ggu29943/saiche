@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 test('loads Blender train and drives an endless highway with adjustable time',async({page},testInfo)=>{
+  test.setTimeout(180000);
   const errors:string[]=[];
   page.on('pageerror',error=>errors.push(error.message));
   page.on('console',message=>{
@@ -31,25 +32,39 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   await page.waitForFunction(()=>window.__apex.state().screen==='racing');
   await expect(page.locator('.hud:not(.touch-hud-placeholder) .hud-lap')).toContainText('自由驾驶');
   await expect(page.locator('.hud:not(.touch-hud-placeholder) .hud-map')).toHaveCount(0);
+  await page.waitForFunction(()=>{const s=window.__apex.state();return s.endlessRail!.speedKmh>=5;});
   await page.keyboard.press('Escape');
   const rail=page.getByRole('combobox',{name:'无限直道列车'});
   await expect(rail).toHaveValue('train');
+  const pausedFrame=await page.evaluate(()=>window.__apex.state().renderFrame);
+  await page.waitForFunction(frame=>window.__apex.state().renderFrame>frame,pausedFrame);
   const trainBefore=(await page.evaluate(()=>window.__apex.state().endlessRail))!;
-  expect(trainBefore.speedKmh).toBe(300);
+  expect(trainBefore.speedKmh).toBeGreaterThan(0);
+  expect(trainBefore.speedKmh).toBeLessThan(100);
+  await page.waitForTimeout(500);
+  expect((await page.evaluate(()=>window.__apex.state().endlessRail))!).toEqual(trainBefore);
   await rail.selectOption('highSpeed');
   await page.waitForFunction(()=>window.__apex.state().endlessRail?.rail==='highSpeed');
   const high=(await page.evaluate(()=>window.__apex.state().endlessRail))!;
-  expect(high.speedKmh).toBe(400);
+  expect(high.speedKmh).toBeCloseTo(trainBefore.speedKmh,5);
   expect(high.z).toBeCloseTo(trainBefore.z,3);
+  const highStartTime=await page.evaluate(()=>window.__apex.state().lapTimeMs);
   await page.keyboard.press('Escape');
   await page.waitForFunction(()=>window.__apex.state().screen==='racing');
-  await page.waitForFunction(z=>(window.__apex.state().endlessRail?.z??0)>z+8,high.z);
+  await page.waitForFunction(initial=>{const r=window.__apex.state().endlessRail!;return r.z>initial.z+8&&r.speedKmh>initial.speedKmh+8;},high);
+  const accelerating=await page.evaluate(()=>window.__apex.state());
+  expect(accelerating.endlessRail!.speedKmh).toBeLessThan(400);
+  expect(Math.abs(accelerating.endlessRail!.speedKmh-high.speedKmh-(400/90)*(accelerating.lapTimeMs-highStartTime)/1000)).toBeLessThan(4);
   await page.screenshot({path:testInfo.outputPath('endless-highspeed.png')});
   await page.keyboard.press('Escape');
+  const highPauseFrame=await page.evaluate(()=>window.__apex.state().renderFrame);
+  await page.waitForFunction(frame=>window.__apex.state().renderFrame>frame,highPauseFrame);
   const highPaused=(await page.evaluate(()=>window.__apex.state().endlessRail))!;
   await rail.selectOption('train');
   await page.waitForFunction(()=>window.__apex.state().endlessRail?.rail==='train');
-  expect((await page.evaluate(()=>window.__apex.state().endlessRail))!.z).toBeCloseTo(highPaused.z,3);
+  const trainAgain=(await page.evaluate(()=>window.__apex.state().endlessRail))!;
+  expect(trainAgain.z).toBeCloseTo(highPaused.z,3);
+  expect(trainAgain.speedKmh).toBeCloseTo(highPaused.speedKmh,5);
   await expect(page.getByRole('slider',{name:'地图时间'})).toBeVisible();
   await page.getByRole('slider',{name:'地图时间'}).fill('0');
   await expect(page.locator('.endless-time')).toContainText('00:00');
@@ -155,6 +170,10 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   await returnButton.click();
   await page.waitForFunction(()=>window.__apex.state().screen==='racing'&&window.__apex.state().endlessWorld==='road');
   await expect(page.locator('.accretion-transition')).toHaveCount(0);
+  // Real pause-menu restart must return the train to its starting position and speed.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'重新开始'}).click();
+  await page.waitForFunction(()=>{const s=window.__apex.state();return s.screen==='countdown'&&s.endlessRail!.speedKmh===0&&Math.abs(s.endlessRail!.z-95)<.001;});
   expect(errors).toEqual([]);
 });
 

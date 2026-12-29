@@ -15,6 +15,7 @@ import { RaceRenderer } from '@/render/renderer';
 import type { RaceScene } from './raceScene';
 import type { Track } from '@/track/track';
 import { get, update } from './settings';
+import { EndlessRailMotion } from './endlessRailMotion';
 import { RaceController, startGridInput } from './raceController';
 import { GhostView } from '@/render/ghostView';
 import { menuDriveInput, type DemoDrive } from './menuDriver';
@@ -61,6 +62,7 @@ export class DriveScene {
   private physicsTimer?: number;
   private pendingSteps = 0;
   private previousRemainder = 0;
+  private readonly railMotion = new EndlessRailMotion();
   private upsideDownSteps = 0;
   private nextResetStep = 0;
 
@@ -100,6 +102,7 @@ export class DriveScene {
   }
 
   startGrid(light: (count: number) => void) {
+    this.railMotion.reset();
     this.setAccretion(false);
     this.ghostView?.dispose();
     this.progressS = this.track.data.startS - this.track.data.spawnBehindStart;
@@ -138,7 +141,7 @@ export class DriveScene {
   setAccretion(active:boolean) {
     if (!this.track.data.endless || !this.level.updateEndless || this.online || this.demo || this.track.accretion===active) return false;
     this.track.accretion=active;
-    this.level.updateEndless(this.vehicle.pos[2],0,this.vehicle.speedKmh(),this.reduced.matches,this.car);
+    this.level.updateEndless(this.vehicle.pos[2],0,this.vehicle.speedKmh(),this.reduced.matches,this.car,this.railMotion);
     this.car.setPaintEnvironment(this.level.scene);
     this.level.tyreEffects?.reset();
     return true;
@@ -288,6 +291,10 @@ export class DriveScene {
 
   private afterStep = () => {
     this.elapsedSteps++;
+    // Count only real simulation steps, not render time or countdown/portal time.
+    if (this.track.data.endless && !this.track.accretion && (!this.race || this.race.phase === 'racing')) {
+      this.railMotion.advance(PHYSICS_DT,get().endlessRail);
+    }
     this.level.tyreEffects?.step(this.vehicle);
     const [x, , z] = this.vehicle.pos;
     const projection = this.track.project(x,z);
@@ -369,7 +376,7 @@ export class DriveScene {
     }
     const driving = !this.frozen && !this.suspended && (!this.race || this.race.phase === 'racing');
     if (this.level.updateEndless) {
-      this.level.updateEndless(pose.pos[2], this.frozen || this.suspended ? 0 : dt, this.vehicle.speedKmh(),this.reduced.matches,this.car);
+      this.level.updateEndless(pose.pos[2], this.frozen || this.suspended ? 0 : dt, this.vehicle.speedKmh(),this.reduced.matches,this.car,this.railMotion);
       this.level.environment.setTime(this.track.timeOfDay);
     }
     this.level.tyreEffects?.draw(this.display.camera);

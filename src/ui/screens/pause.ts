@@ -1,4 +1,5 @@
 import { formatLap } from '@/game/formatTime';
+import * as settings from '@/game/settings';
 import { EndlessPortalGesture } from '@/game/endlessPortal';
 import type { RaceController } from '@/game/raceController';
 import { button, stripes } from '../components';
@@ -57,6 +58,18 @@ export class PauseScreen implements Screen {
         });
         input.addEventListener('keydown',event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'||event.key==='Home'||event.key==='End')event.stopPropagation();});
         label.append(input,value); summary.after(label); refresh();
+        const rail = h('select', {'aria-label': S.settings.endlessRail}, [
+          h('option',{value:'train'},[S.settings.rail.train]),
+          h('option',{value:'highSpeed'},[S.settings.rail.highSpeed]),
+        ]);
+        rail.value=settings.get().endlessRail;
+        rail.addEventListener('change',()=>{
+          if(!this.traveling)settings.update({endlessRail:rail.value as settings.EndlessRail});
+        });
+        rail.addEventListener('keydown',event=>{
+          if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Enter',' '].includes(event.key))event.stopPropagation();
+        });
+        label.after(h('label',{class:'endless-time endless-rail'},[S.settings.endlessRail,rail]));
       }
     }
     parent.append(this.root);

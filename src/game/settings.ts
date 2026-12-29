@@ -5,6 +5,7 @@ import { getJSON, setJSON } from './storage';
 export type QualityLevel = 'auto' | 'low' | 'medium' | 'high';
 import type { CameraMode } from '@/render/cameraRig';
 export type { CameraMode } from '@/render/cameraRig';
+export type EndlessRail = 'train' | 'highSpeed';
 export interface Settings {
   version: 1;
   quality: QualityLevel;
@@ -12,6 +13,7 @@ export interface Settings {
   steeringAssist: { keyboard: boolean; gamepad: boolean; touch: boolean };
   camera: CameraMode;
   showGhost: boolean;
+  endlessRail: EndlessRail;
   volume: { master: number; engine: number; effects: number; music: number };   // 0..1
   paint: Record<'hatch' | 'coupe' | 'rally', number>;           // 选中涂装在 paints 数组里的下标
 }
@@ -19,7 +21,7 @@ export const DEFAULT_SETTINGS: Settings = {
   version: 1, quality: 'auto',
   assists: { abs: true, tcs: true, esc: true, autoGear: true, driftAssist: false },
   steeringAssist: { keyboard: true, gamepad: false, touch: true },
-  camera: 'chase', showGhost: true,
+  camera: 'chase', showGhost: true, endlessRail: 'train',
   volume: { master: 0.8, engine: 0.8, effects: 0.8, music: 0.8 },
   paint: { hatch: 0, coupe: 0, rally: 0 },
 };
@@ -31,6 +33,7 @@ export type SettingsPatch = {
 const key = STORAGE_PREFIX + 'settings.v1';
 const qualities: readonly QualityLevel[] = ['auto', 'low', 'medium', 'high'];
 const cameras: readonly CameraMode[] = ['chase', 'chaseFar', 'hood', 'bumper', 'free'];
+const rails: readonly EndlessRail[] = ['train','highSpeed'];
 const listeners = new Set<(next: Settings) => void>();
 let current = structuredClone(DEFAULT_SETTINGS);
 
@@ -64,6 +67,7 @@ function merge(base: Settings, fields: Record<string, unknown>): Settings {
     assists: mergeGroup(base.assists, fields.assists),
     steeringAssist: mergeGroup(base.steeringAssist, fields.steeringAssist),
     camera: choice(fields.camera, cameras, base.camera),
+    endlessRail: choice(fields.endlessRail, rails, base.endlessRail),
     showGhost: typeof fields.showGhost === 'boolean' ? fields.showGhost : base.showGhost,
     volume: mergeGroup(base.volume, fields.volume, next => clamp(next, 0, 1)),
     paint: mergeGroup(base.paint, fields.paint, (next, fallback) => Number.isSafeInteger(next) && next >= 0 ? next : fallback),

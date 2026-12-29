@@ -35,7 +35,7 @@ export class CameraRig {
   private elapsed = 0;
   private impactAmplitude = 0;
   private orbitYaw = 0;
-  private orbitPitch = .19;
+  private orbitPitch = .28;
 
   constructor(private readonly camera: PerspectiveCamera, private readonly track: Track,
     private readonly heightAt: (x: number, z: number) => number, private readonly framing?: ChaseFraming) {}
@@ -49,14 +49,16 @@ export class CameraRig {
     this.snap = true;
     this.impactAmplitude = 0;
     this.orbitYaw = 0;
-    this.orbitPitch = .19;
+    this.orbitPitch = .28;
   }
 
   /** The optional free camera stays attached to the car, with no effect on physics. */
   orbit(dx: number, dy: number) {
     if (this.mode !== 'free' || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
     this.orbitYaw = (this.orbitYaw - dx * .008) % (Math.PI * 2);
-    this.orbitPitch = clamp(this.orbitPitch + dy * .006, .08, 1.40);
+    // An upward swipe raises the viewpoint. The wider range starts slightly
+    // below the target for a road-level view and stops just short of overhead.
+    this.orbitPitch = clamp(this.orbitPitch - dy * .006, -.07, 1.48);
   }
 
   private follow(dt: number) {

@@ -66,6 +66,11 @@ export class DriveScene {
   readonly track: Track;
   get car(): CarView { return this.level.carView; }
   get camera(): CameraRig { return this.level.cameraRig; }
+  get endlessRailState() {
+    if(!this.track.data.endless || this.track.accretion)return null;
+    const train=this.level.scene.getObjectByName('endless-train');
+    return train ? { rail: train.userData.rail as import('./settings').EndlessRail, speedKmh: Number(train.userData.speedKmh), z: train.position.z } : null;
+  }
 
   constructor(readonly display: RaceRenderer, private level: RaceScene, input: InputManager, private readonly demo?: DemoDrive) {
     this.track = level.track;

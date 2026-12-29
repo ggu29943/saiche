@@ -94,6 +94,7 @@ export const S = {
               driftAssist: '漂移辅助', driftHint: (speed: number) => `达到 ${speed} km/h，转向时点手刹起漂。\n补油维持，反打收漂。角度越大掉速越快。`,
               steerAssist: '转向辅助', keyboard: '键盘', gamepad: '手柄', touch: '触屏',
               display: '显示', camera: '默认视角', cam: { chase: '追尾', chaseFar: '远追尾', hood: '引擎盖', bumper: '保险杠', free: '自由视角' },
+              endlessRail: '无限直道列车', rail: { train: '火车 · 173 km/h', highSpeed: '高铁 · 300 km/h' },
               ghost: '幽灵车', volume: '音量', master: '总音量', engine: '引擎', effects: '音效', music: '音乐',
               note: '画质中的地形精度与景物数量在下次加载赛道时生效', back: '返回' },
   help: {

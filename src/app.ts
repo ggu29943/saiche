@@ -141,6 +141,7 @@ export class App {
         screen: this.menu?.id ?? (this.drive && !this.demo ? 'drive' : this.viewer ? 'track' : 'loading'),
         trackId: this.menu?.id === 'trackSelect' || this.menu?.id === 'loading' ? this.selection.trackId : this.drive?.track.data.endless || this.viewer?.track.data.endless ? 'endless' : this.drive?.track.data.id ?? this.viewer?.track.data.id ?? null,
         endlessWorld: this.drive?.track.data.endless ? (this.drive.track.accretion ? 'accretion' : 'road') : null,
+        endlessRail: this.drive?.endlessRailState ?? null,
         cameraMode: this.drive?.camera.mode ?? null,
         cameraPosition: this.display ? this.display.camera.position.toArray() : [0,0,0],
         carId: this.menu?.id === 'carSelect' || this.menu?.id === 'trackSelect' || this.menu?.id === 'loading'

@@ -7,10 +7,14 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   });
   const locomotive=page.waitForResponse(r=>r.url().endsWith('/assets/scenery/endless-locomotive.glb'));
   const coach=page.waitForResponse(r=>r.url().endsWith('/assets/scenery/endless-coach.glb'));
+  const highCab=page.waitForResponse(r=>r.url().endsWith('/assets/scenery/endless-highspeed-cab.glb'));
+  const highCoach=page.waitForResponse(r=>r.url().endsWith('/assets/scenery/endless-highspeed-coach.glb'));
   const treeTextures=['tree_sprays','tree_a','tree_b','tree_c'].map(name=>page.waitForResponse(r=>r.url().endsWith('/assets/scenery/'+name+'.png')));
   await page.goto('/?view=drive&track=endless&car=hatch&q=low');
   expect((await locomotive).ok()).toBe(true);
   expect((await coach).ok()).toBe(true);
+  expect((await highCab).ok()).toBe(true);
+  expect((await highCoach).ok()).toBe(true);
   for(const response of await Promise.all(treeTextures))expect(response.ok()).toBe(true);
   await expect(page.locator('#game canvas')).toHaveAttribute('data-ready','true',{timeout:60000});
   await page.waitForFunction(()=>window.__apex?.state().trackId==='endless'&&window.__apex.state().fps>0);
@@ -28,6 +32,24 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   await expect(page.locator('.hud:not(.touch-hud-placeholder) .hud-lap')).toContainText('自由驾驶');
   await expect(page.locator('.hud:not(.touch-hud-placeholder) .hud-map')).toHaveCount(0);
   await page.keyboard.press('Escape');
+  const rail=page.getByRole('combobox',{name:'无限直道列车'});
+  await expect(rail).toHaveValue('train');
+  const trainBefore=(await page.evaluate(()=>window.__apex.state().endlessRail))!;
+  expect(trainBefore.speedKmh).toBe(172.8);
+  await rail.selectOption('highSpeed');
+  await page.waitForFunction(()=>window.__apex.state().endlessRail?.rail==='highSpeed');
+  const high=(await page.evaluate(()=>window.__apex.state().endlessRail))!;
+  expect(high.speedKmh).toBe(300);
+  expect(high.z).toBeCloseTo(trainBefore.z,3);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(()=>window.__apex.state().screen==='racing');
+  await page.waitForFunction(z=>(window.__apex.state().endlessRail?.z??0)>z+8,high.z);
+  await page.screenshot({path:testInfo.outputPath('endless-highspeed.png')});
+  await page.keyboard.press('Escape');
+  const highPaused=(await page.evaluate(()=>window.__apex.state().endlessRail))!;
+  await rail.selectOption('train');
+  await page.waitForFunction(()=>window.__apex.state().endlessRail?.rail==='train');
+  expect((await page.evaluate(()=>window.__apex.state().endlessRail))!.z).toBeCloseTo(highPaused.z,3);
   await expect(page.getByRole('slider',{name:'地图时间'})).toBeVisible();
   await page.getByRole('slider',{name:'地图时间'}).fill('0');
   await expect(page.locator('.endless-time')).toContainText('00:00');
@@ -88,13 +110,23 @@ test('loads Blender train and drives an endless highway with adjustable time',as
     const preview=await page.screenshot({type:'jpeg',quality:30,scale:'css'});
     console.log('ACCRETION_FREE_PREVIEW_JPEG:'+preview.toString('base64'));
   }
-  // Real browser touch emulation, including a second finger on the accelerator.
+  // Mobile landscape touch: yaw and elevation both respond on the free
+  // canvas. A second finger can keep the accelerator held independently.
+  await page.setViewportSize({width:896,height:414});
   const cdp=await page.context().newCDPSession(page);
   await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:640,y:180,id:1}]});
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:430,y:200,id:1}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:448,y:165,id:1}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:300,y:165,id:1}]});
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await expect.poll(async()=>Math.abs((await relativeX())-mouseX)).toBeGreaterThan(2);
+  const relativeY=()=>page.evaluate(()=>{const s=window.__apex.state();return s.cameraPosition[1]-s.pos[1];});
+  const originalY=await relativeY();
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:448,y:223,id:1}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:448,y:93,id:1}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await expect.poll(relativeY).toBeGreaterThan(originalY+1.5);
+  const raisedY=await relativeY();
+  await page.screenshot({path:testInfo.outputPath('endless-free-up.png')});
   const pedal=page.locator('.touch-overlay [data-control="throttle"]');
   await expect(pedal).toBeVisible();
   const box=await pedal.boundingBox();
@@ -103,14 +135,17 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[accelerator]});
   await expect(pedal).toHaveClass(/\bheld\b/);
   const touchX=await relativeX();
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[accelerator,{x:640,y:180,id:3}]});
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[accelerator,{x:820,y:180,id:3}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[accelerator,{x:448,y:93,id:3}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[accelerator,{x:578,y:223,id:3}]});
   await expect(pedal).toHaveClass(/\bheld\b/);
   await expect.poll(async()=>Math.abs((await relativeX())-touchX)).toBeGreaterThan(2);
+  await expect.poll(relativeY).toBeLessThan(raisedY-1.5);
+  await page.screenshot({path:testInfo.outputPath('endless-free-down.png')});
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await expect(pedal).not.toHaveClass(/\bheld\b/);
   await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});
   await cdp.detach();
+  await page.setViewportSize({width:1280,height:720});
   await page.keyboard.press('c');
   await page.waitForFunction(()=>window.__apex.state().cameraMode==='chase');
   await page.keyboard.press('Escape');

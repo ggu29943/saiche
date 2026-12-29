@@ -43,6 +43,7 @@
 .endless-time { display:flex; align-items:center; gap:14px; margin-top:14px; color:var(--text); font:600 16px/1.4 var(--font); }
 .endless-time input { flex:1; min-width:0; accent-color:var(--accent); touch-action:pan-x; }
 .endless-time span { min-width:54px; text-align:right; }
+.endless-rail select { flex:1; min-width:0; color:var(--text); background:var(--panel-solid); border:1px solid var(--line); font:inherit; padding:8px; }
 
 /* A single short distortion and monochrome cut, never a strobe. */
 #ui > .accretion-transition {

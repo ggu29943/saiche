@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AssetManager } from '@/assets/assetManager';
 import { hash2 } from '@/math/noise';
+import { get, type EndlessRail } from '@/game/settings';
 import type { TrackMaterials } from './materials';
 import type { Quality } from './quality';
 import type { CanopyLight } from './foliage';
@@ -8,6 +9,7 @@ import { makeTreeModel, TreeCluster } from '@/track/trees';
 
 export const ROAD_CHUNK = 400;
 const RAIL_X = -26, WATER_Y = -2.2;
+export const ENDLESS_RAIL_SPEED_KMH: Readonly<Record<EndlessRail,number>> = {train:172.8,highSpeed:300};
 const smooth = (a:number,b:number,x:number) => { const t=Math.min(1,Math.max(0,(x-a)/(b-a))); return t*t*(3-2*t); };
 export function endlessTerrain(x:number,z:number) {
   const ridge = 38 + 19*Math.sin(z*.0031) + 9*Math.sin(z*.009);
@@ -80,10 +82,11 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
   // The closed circuits already use these textured 3D tree species, solid
   // proxies and crossed-card LOD. Reuse them directly instead of the missing
   // scenery GLBs and cone fallback.
-  const [sprays, cards, engine, coach]=await Promise.all([
+  const [sprays, cards, engine, coach, highCab, highCoach]=await Promise.all([
     assets.loadTexture('scenery/tree_sprays.png',true),
     Promise.all(TREE_NAMES.map(id=>assets.loadTexture('scenery/'+id+'.png',true))),
     assets.loadGLB('scenery/endless-locomotive.glb'),assets.loadGLB('scenery/endless-coach.glb'),
+    assets.loadGLB('scenery/endless-highspeed-cab.glb'),assets.loadGLB('scenery/endless-highspeed-coach.glb'),
   ]);
   const models=TREE_NAMES.map((id,i)=>makeTreeModel(id,sprays,cards[i],light));
   for(const model of models){
@@ -98,8 +101,15 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     const stripe=new THREE.Mesh(box,line);stripe.scale.set(3.02,.32,locomotive?14:19);stripe.position.y=2.4;group.add(stripe);
     return group;
   };
-  train.add(engine??fallbackCar(true));
-  for(let i=0;i<5;i++){ const car=coach?.clone(true)??fallbackCar(false);car.position.z=-19.5-i*21;train.add(car); }
+  const ordinary=new THREE.Group(), highSpeed=new THREE.Group();
+  ordinary.name='endless-ordinary-train';highSpeed.name='endless-highspeed-train';
+  ordinary.add(engine??fallbackCar(true));
+  for(let i=0;i<5;i++){ const car=coach?.clone(true)??fallbackCar(false);car.position.z=-19.5-i*21;ordinary.add(car); }
+  highSpeed.add(highCab??fallbackCar(true));
+  for(let i=1;i<=4;i++){const car=highCoach?.clone(true)??fallbackCar(false);car.position.z=-25.6*i;highSpeed.add(car);}
+  const tail=highCab?.clone(true)??fallbackCar(true);
+  tail.position.z=-25.6*5;tail.rotation.y=Math.PI;highSpeed.add(tail);
+  train.add(ordinary,highSpeed);
   train.traverse(o=>{if(o instanceof THREE.Mesh){o.castShadow=true;o.receiveShadow=true;}});
 
   const pose=new THREE.Object3D();
@@ -187,9 +197,15 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
       if(node instanceof THREE.Mesh&&!sharedGeo.has(node.geometry))node.geometry.dispose();
     });group.removeFromParent();
   }
-  let time=0,lastCenter=NaN,lastRadius=0;
+  let travel=95,lastCenter=NaN,lastRadius=0;
   function update(z:number,dt:number){
-    time+=Math.max(0,dt);
+    const rail=get().endlessRail;
+    const speedKmh=ENDLESS_RAIL_SPEED_KMH[rail];
+    ordinary.visible=rail==='train';highSpeed.visible=rail==='highSpeed';
+    train.userData.rail=rail;train.userData.speedKmh=speedKmh;
+    // Accumulate distance, not elapsed time multiplied by the selected speed.
+    // Switching the service while paused therefore never jumps its position.
+    travel+=Math.max(0,dt)*speedKmh/3.6;
     const radius=quality==='low'?4:5,center=Math.floor(z/ROAD_CHUNK);
     if(center!==lastCenter||radius!==lastRadius){
       const wanted=new Set(endlessChunkIndices(z,radius));
@@ -198,7 +214,7 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
       lastCenter=center;lastRadius=radius;
     }
     // Reuse the nearest train from an evenly spaced service. Index changes beyond the fog range.
-    const period=5000, travel=time*48+95;
+    const period=5000;
     const service=Math.round((z-travel)/period);
     train.position.set(RAIL_X,.36,travel+service*period);
   }

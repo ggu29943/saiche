@@ -59,6 +59,10 @@ export class SettingsScreen implements Screen {
     const cameraRow = h('div', { class: 'camera-row' }, [
       h('span', {}, [copy.camera]), control(cameras.element, cameras.refresh, cameras.adjust),
     ]);
+    const rails = segments<settings.EndlessRail>(copy.endlessRail, copy.rail, () => settings.get().endlessRail, endlessRail => settings.update({ endlessRail }));
+    const railRow = h('div', { class: 'camera-row' }, [
+      h('span', {}, [copy.endlessRail]), control(rails.element, rails.refresh, rails.adjust),
+    ]);
     const ghost = toggle(copy.ghost, () => settings.get().showGhost, showGhost => settings.update({ showGhost }));
     const touchEntry = button(touchEditorStrings.edit, this.editTouch, 'touch-edit-entry');
     focusables.push(touchEntry);
@@ -135,7 +139,7 @@ export class SettingsScreen implements Screen {
           qualityRow,
           group(copy.assists, '', [h('div', { class: 'setting-grid assists-grid' }, [...driving, hint])]),
           group(copy.steerAssist, '', [h('div', { class: 'setting-grid steering-grid' }, steering)]),
-          group(copy.display, 'display-settings', [cameraRow, ghost]),
+          group(copy.display, 'display-settings', [cameraRow, railRow, ghost]),
           touchGroup,
           group(copy.volume, '', volumeRows),
           ...(versionGroup ? [versionGroup] : []),

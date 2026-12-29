@@ -68,3 +68,11 @@ test('drift assist is opt-in for existing saves and persists independently of ES
   settings.update({ assists: { driftAssist: true } });
   expect(settings.load().assists).toMatchObject({ driftAssist: true, esc: false, tcs: true });
 });
+
+test('endless rail selection defaults to ordinary train and persists independently', () => {
+  expect(settings.load().endlessRail).toBe('train');
+  settings.update({endlessRail:'highSpeed'});
+  expect(settings.load().endlessRail).toBe('highSpeed');
+  setJSON(key,{version:1,endlessRail:'invalid'});
+  expect(settings.load().endlessRail).toBe('train');
+});

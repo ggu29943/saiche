@@ -169,6 +169,11 @@ export class App {
       startRace: (track, car) => this.startRace(track, car),
       setInputOverride: input => { if (this.drive && !this.demo) this.drive.override = input; },
       skipCountdown: () => { if (this.menu?.id === 'countdown') this.drive?.race?.go(); },
+      ...(import.meta.env.VITE_SCENERY_INSPECTION === '1' && params.get('view') === 'drive' ? {
+        inspectCamera: (view: import('./debug/debugApi').InspectionView | null) => {
+          if (this.drive && !this.demo && !this.drive.online) this.drive.inspectionView = view;
+        },
+      } : {}),
     };
     window.__apex = debug;
     window.addEventListener('resize', this.syncPresentation);

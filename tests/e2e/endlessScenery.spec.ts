@@ -27,6 +27,13 @@ async function free(page:Page){
     await page.waitForFunction(m=>window.__apex.state().cameraMode===m,mode);
   }
 }
+async function inspect(page:Page,position:[number,number,number],target:[number,number,number]){
+  await page.evaluate(view=>{
+    if(!window.__apex.inspectCamera)throw new Error('CI-only camera inspection unavailable');
+    window.__apex.inspectCamera(view);
+  },{position,target});
+  await page.waitForFunction(p=>window.__apex.state().cameraPosition.every((x,i)=>Math.abs(x-p[i])<.001),position);
+}
 async function setTime(page:Page,value:string){
   await page.keyboard.press('Escape');
   const slider=page.getByRole('slider',{name:'地图时间'});
@@ -52,6 +59,9 @@ test('mobile low-quality river, planted woodland, real shadows and chunk streami
   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:339,y:157,id:1}]});
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await page.waitForFunction(()=>{const s=window.__apex.state();return s.cameraPosition[0]-s.pos[0]<-3&&s.cameraPosition[1]-s.pos[1]>3;});
+  await capture(page,info,'river-car-shadow');
+  // Same active game scene, scoped CI camera overlooking the actual river.
+  await inspect(page,[42,16,-25],[64,-2.2,55]);
   await capture(page,info,'river-noon-bank');
   const waveFrame=await page.evaluate(()=>window.__apex.state().renderFrame);
   await page.waitForFunction(frame=>window.__apex.state().renderFrame>=frame+12,waveFrame);
@@ -61,6 +71,7 @@ test('mobile low-quality river, planted woodland, real shadows and chunk streami
   await setTime(page,'17');
   await capture(page,info,'river-evening-bank');
   await setTime(page,'12');
+  await page.evaluate(()=>window.__apex.inspectCamera!(null));
   await page.keyboard.press('c');
   await page.waitForFunction(()=>window.__apex.state().cameraMode==='chase');
   const pedal=page.locator('.touch-overlay [data-control="throttle"]');
@@ -81,9 +92,6 @@ test('ordinary valley and coastal guards retain scene lighting and cast real sil
   await start(page,'valley');
   await capture(page,info,'valley-day-chase');
   await start(page,'coast');
-  await free(page);
-  await page.mouse.move(535,230);await page.mouse.down();
-  await page.mouse.move(339,200,{steps:7});await page.mouse.up();
-  await page.waitForFunction(()=>{const s=window.__apex.state();return Math.abs(s.cameraPosition[0]-s.pos[0])>2||Math.abs(s.cameraPosition[2]-s.pos[2])>2;});
+  await inspect(page,[54,26,1],[61,20,11]);
   await capture(page,info,'coast-evening-guardrail');
 });

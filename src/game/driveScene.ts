@@ -38,6 +38,7 @@ export class DriveScene {
   private smoothing = new InputSmoothing();
   private readonly shifts: (-1 | 1)[] = [];
   override: DriveOverride | null = null;
+  inspectionView?: import('../debug/debugApi').InspectionView | null;
   progressS: number;
   lapInvalid = false;
   frozen = false;
@@ -350,6 +351,10 @@ export class DriveScene {
     }
     if (!this.frozen || !this.race) {
       this.camera.update(this.demo ? dt : poseDt, this.car, this.vehicle, this.world.lastImpact, this.reduced.matches);
+      if (import.meta.env.VITE_SCENERY_INSPECTION === '1' && this.inspectionView) {
+        this.display.camera.position.set(...this.inspectionView.position);
+        this.display.camera.lookAt(...this.inspectionView.target);
+      }
       this.level.environment.update(this.car.carRoot.position, this.display.camera.position);
       this.level.water?.update(dt);
     }

@@ -1,3 +1,5 @@
+/** Fixed render viewpoint for CI-only scenery inspection, not a player camera. */
+export type InspectionView = { position: [number,number,number]; target: [number,number,number] };
 export interface DebugApi {
   state(): {
     screen: string;                 // 当前界面 id，见 07 §7.1
@@ -20,5 +22,6 @@ export interface DebugApi {
   setPaint(index: number): void;
   setInputOverride(inp: { steer: number; throttle: number; brake: number; handbrake: number } | null): void; // 非 null 时替代真实输入
   skipCountdown(): void;
+  inspectCamera?(view: InspectionView | null): void;
 }
 declare global { interface Window { __apex: DebugApi; } }

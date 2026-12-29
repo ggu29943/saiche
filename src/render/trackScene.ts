@@ -44,7 +44,8 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
     };
   }
   // 在 WebGL 上传实例矩阵之前选择投影树，跳过没有提交 3D 画面的帧。
-  scene.onBeforeRender = () => {
+  scene.onBeforeRender = (graphics, _scene, camera) => {
+    if (endless?.root.visible) endless.prepare(graphics, camera);
     contact?.();
     for (const batch of shadowBatches) if (batch.visible) batch.select(environment.sun.target.position, environment.sun.shadow.camera.right);
   };
@@ -86,7 +87,7 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
     await checkpoint('mesh');
     if (track.data.endless) {
       await checkpoint('terrain');
-      endless=await buildEndlessRoad(scene,assets,mats,quality,environment.canopy);
+      endless=await buildEndlessRoad(scene,assets,mats,quality,environment.canopy,environment.sun);
       await checkpoint('scenery');
       let inSpace=false;
       const updateEndless=(z:number,dt:number,speed=0,reduced=false,car?:CarView,railMotion?:Readonly<EndlessRailMotion>)=>{

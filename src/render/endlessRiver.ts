@@ -1,68 +1,92 @@
 import * as THREE from 'three';
+import type { CanopyLight } from './foliage';
 
-// Shared, world-scale normal layers keep the river moving without rendering
-// a reflected copy of the scene. The material receives the real sun, fog,
-// scene environment and shadow map just like the nearby road.
-export function endlessRiverMaterial(normals:THREE.Texture|null, time:{value:number}) {
-  if(normals){
-    normals.wrapS=normals.wrapT=THREE.RepeatWrapping;
-    normals.anisotropy=2;normals.needsUpdate=true;
+// The Lambert pass supplies visibility from the same shadow map as the banks.
+// Reflection, transmission through the shallows and glints are combined in linear light.
+export function endlessRiverMaterial(normals: THREE.Texture | null, time: {value:number},
+  reflection: THREE.Texture, light: CanopyLight, stone: THREE.Texture | null) {
+  if (normals) {
+    normals.wrapS = normals.wrapT = THREE.RepeatWrapping;
+    normals.anisotropy = 2;
+    normals.needsUpdate = true;
   }
-  const water=new THREE.MeshPhysicalMaterial({
-    color:0xffffff,normalMap:normals,normalScale:new THREE.Vector2(.66,.66),
-    roughness:.27,metalness:.05,reflectivity:.30,envMapIntensity:.78,
-  });
-  water.customProgramCacheKey=()=> 'endless-river-v1';
-  water.onBeforeCompile=shader=>{
-    shader.uniforms.riverTime=time;
-    shader.uniforms.riverDeep={value:new THREE.Color('#215664')};
-    shader.uniforms.riverShallow={value:new THREE.Color('#608774')};
-    shader.uniforms.riverLace={value:new THREE.Color('#94b9b1')};
-    shader.vertexShader=shader.vertexShader
-      .replace('#include <common>',`#include <common>
+  const water = new THREE.MeshLambertMaterial({map:normals});
+  if (stone) water.defines = {BED_ROCK:1};
+  water.customProgramCacheKey = () => 'endless-current';
+  water.onBeforeCompile = shader => {
+    shader.uniforms.riverTime = time;
+    shader.uniforms.bedRock = {value:stone};
+    shader.uniforms.riverMirror = {value:reflection};
+    shader.uniforms.riverSky = {value:light.sky};
+    shader.uniforms.riverSun = {value:light.sun};
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
         attribute float bedDepth;
-        varying float vBedDepth;
-        varying vec2 vRiverCoord;`)
-      .replace('#include <project_vertex>',`#include <project_vertex>
-        vBedDepth=bedDepth;vRiverCoord=position.xz;`);
-    shader.fragmentShader=shader.fragmentShader
-      .replace('#include <common>',`#include <common>
-        varying float vBedDepth;
-        varying vec2 vRiverCoord;
+        varying vec3 vRiver, vScreen;
+        varying vec2 bedUV;`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vRiver = vec3(position.xz, bedDepth);
+        bedUV = (modelMatrix * vec4(position,1.)).xz / 9.;
+        vScreen = gl_Position.xyw;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_pars_fragment>', `#include <map_pars_fragment>
         uniform float riverTime;
-        uniform vec3 riverDeep,riverShallow,riverLace;`)
-      .replace('#include <color_fragment>',`#include <color_fragment>
-        // Every longitudinal frequency spans an integer number of periods per
-        // 400m chunk: no discontinuity appears where streamed water tiles meet.
-        vec2 p=vRiverCoord;
-        vec2 f=vec2(.114*p.x+.0125*p.y,.07*p.y)-riverTime*vec2(.009,.035);
-        vec2 g=vec2(.065*p.x-.015*p.y,.0375*p.y)-riverTime*vec2(-.013,.021);
-        #ifdef USE_NORMALMAP
-          vec2 riverA=texture2D(normalMap,f).xy*2.0-1.0;
-          vec2 riverB=texture2D(normalMap,g).xy*2.0-1.0;
-        #else
-          vec2 riverA=sin(6.2831853*f),riverB=cos(6.2831853*g);
+        uniform vec3 riverSky, riverSun;
+        uniform sampler2D riverMirror, bedRock;
+        varying vec3 vRiver, vScreen;
+        varying vec2 bedUV;
+        vec2 wave(vec2 p) {
+          #ifdef USE_MAP
+            return texture2D(map,p).rg * 2. - vec2(.986,1.05);
+          #else
+            return .15 * sin(p * 6.2831853);
+          #endif
+        }`)
+      .replace('#include <map_fragment>', '')
+      .replace('#include <opaque_fragment>', `
+        // Integer repeats along 400 m tiles and across the 2000 s clock wrap.
+        // A slow current bends the two faster, oblique capillary layers.
+        vec2 p = vRiver.xy;
+        vec2 current = wave(vec2(.009*p.x+.0025*p.y, .010*p.y-.005*p.x) - riverTime*vec2(.001,.004));
+        vec2 swell = wave(vec2(.033*p.x-.0075*p.y, .035*p.y+.009*p.x)
+                         - riverTime*vec2(-.003,.014) + current*.073);
+        vec2 ripple = wave(vec2(.068*p.x+.015*p.y, .0875*p.y-.023*p.x)
+                          - riverTime*vec2(.006,.036) + current*.13);
+        float depth = max(0.,vRiver.z);
+        float wind = clamp(.78 + current.x + swell.y*.33,.28,1.3);
+        vec2 tilt = (current*.052 + swell*.142 + ripple*.118) * wind;
+        vec3 n = normalize(vec3(tilt.x,1.,tilt.y));
+        vec3 eye = inverseTransformDirection(normalize(vViewPosition), viewMatrix);
+        float facing = clamp(dot(eye,n),0.,1.);
+        vec2 screen = .5 + vec2(.5,-.5)*vScreen.xy/vScreen.z;
+        vec2 bend = (viewMatrix * vec4(n.x,0.,n.z,0.)).xy;
+        // Constrain the refracted lookup to the wet side of the projected
+        // shoreline, including the half texel used by bilinear filtering.
+        vec2 offsetUV = vec2(.16*bend.x,.48*dot(tilt,eye.xz) - .12*bend.y) * smoothstep(.0,.4,depth);
+        vec2 gradient = vec2(dFdx(vRiver.z), dFdy(vRiver.z)) / vec2(dFdx(screen.x), dFdy(screen.y));
+        vec2 texel = 1. / vec2(textureSize(riverMirror,0));
+        float margin = .83 * length(gradient*texel);
+        float spill = max(0.,margin - depth - dot(gradient,offsetUV));
+        screen += offsetUV + gradient * (spill / max(1.,dot(gradient,gradient)));
+        vec3 reflection = texture2D(riverMirror,clamp(screen,.002,.998)).rgb;
+        float fresnel = (.045 + .86 * pow(1.-facing,3.7)) * smoothstep(0.,.46,depth);
+        // The visible bottom follows the actual land triangles. Sand gives way
+        // to suspended green-blue light as the optical path becomes longer.
+        float path = depth / max(.62,facing);
+        vec3 floorColor = vec3(.117,.127,.081) * (1. + .63*current.y + .38*swell.x);
+        #ifdef BED_ROCK
+          // The riverbed continues the wet bank's texture at the very same
+          // world coordinates. Refraction and attenuation grow with depth.
+          vec3 gravel = texture2D(bedRock, bedUV + tilt * min(.26, .6*depth)).rgb;
+          floorColor = mix(gravel*vec3(.35,.32,.26),floorColor,smoothstep(.0,1.45,path));
         #endif
-        vec2 riverNormal=riverA*.70+riverB*.46;
-        float streak=smoothstep(-.35,.42,.63*riverA.x+.48*riverB.y);
-        float swell=smoothstep(-.48,.55,.72*riverA.y+.28*riverB.x);
-        float depth=max(0.0,vBedDepth);
-        vec3 riverColor=mix(riverShallow,riverDeep,smoothstep(.05,2.0,depth));
-        // Uneven bands of surface scattering retain their texture even where
-        // the sky reflection would otherwise make the entire river flat blue.
-        riverColor*=.60+.53*streak+.17*swell;
-        float foam=(1.0-smoothstep(.03,.42,depth))*smoothstep(.56,.87,streak*swell);
-        diffuseColor.rgb=mix(riverColor,riverLace,foam*.42);
-      `)
-      .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-        roughnessFactor*=.76+.35*swell;`)
-      .replace('#include <normal_fragment_maps>',`
-        #ifdef USE_NORMALMAP_TANGENTSPACE
-          normal=normalize(tbn*normalize(vec3(riverNormal*normalScale,1.0)));
-        #else
-          #include <normal_fragment_maps>
-        #endif
-      `);
+        vec3 water = mix(vec3(.024,.084,.090), floorColor, exp(-1.38*path));
+        vec3 sun = reflectedLight.directDiffuse;
+        vec3 scatter = water * (riverSky*.92 + sun) * (1. + .37*current.y + .20*swell.y);
+        float glint = max(dot(reflect(-eye,n),riverSun),0.);
+        vec3 shine = sun * (5. * pow(glint,380.) + .19 * pow(glint,24.));
+        outgoingLight = mix(scatter,reflection,fresnel) + shine;
+        #include <opaque_fragment>`);
   };
   return water;
 }

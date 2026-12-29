@@ -1,0 +1,97 @@
+import { expect, test, vi } from 'vitest';
+import * as THREE from 'three';
+import { endlessRiverMaterial } from '@/render/endlessRiver';
+import { forestCover, type EndlessTree } from '@/render/endlessForest';
+import { reflectCamera, riverReflection } from '@/render/riverReflection';
+import { QUALITY } from '@/render/quality';
+import { ROAD_CHUNK, endlessTrees } from '@/render/endlessRoad';
+
+test('reflected rays meet the same point on the river even with a rolled free camera', () => {
+  const view = new THREE.PerspectiveCamera(67, 2.16, .1, 2200);
+  view.position.set(42,16,-25);
+  view.lookAt(64,-2.2,55);
+  view.rotateZ(.27);
+  view.updateMatrixWorld();
+  const mirror = new THREE.PerspectiveCamera();
+  const original = view.matrixWorld.clone();
+  reflectCamera(view,mirror,-2.2);
+  expect(view.matrixWorld.equals(original)).toBe(true);
+  expect(mirror.position.y).toBeCloseTo(-20.4);
+  for (const p of [[28,-2.2,12],[75,-2.2,111],[102,-2.2,253]]) {
+    const actual = new THREE.Vector3(...p).project(view);
+    const reflected = new THREE.Vector3(...p).project(mirror);
+    expect(reflected.x).toBeCloseTo(actual.x,7);
+    expect(reflected.y).toBeCloseTo(-actual.y,7);
+  }
+});
+
+test('the reflection stays within the quality budget, skips an invisible river and restores the active target', () => {
+  const scene = new THREE.Scene(), view = new THREE.PerspectiveCamera(55, 2.16, .1, 1400);
+  scene.fog = new THREE.Fog(0xffffff, 32, 920);
+  const sky = new THREE.Color(), sun = new THREE.Vector3(1,1,0);
+  const river = riverReflection(scene,{sky,sun},new THREE.DirectionalLight(),'low',-2.2);
+  const previous = new THREE.WebGLRenderTarget();
+  const render = vi.fn(), setRenderTarget = vi.fn();
+  const renderer = {getRenderTarget:()=>previous,setRenderTarget,render} as unknown as THREE.WebGLRenderer;
+  view.position.set(0,3,0);
+  view.lookAt(-100,0,0);
+  view.updateMatrixWorld();
+  river.render(renderer,view);
+  expect(render).not.toHaveBeenCalled();
+  view.lookAt(50,-2,0);
+  view.updateMatrixWorld();
+  for (const quality of ['low','medium','high','low'] as const) {
+    river.setQuality(quality);
+    river.render(renderer,view);
+    expect(river.texture.image.width).toBeLessThanOrEqual(QUALITY[quality].waterTex);
+    expect(setRenderTarget).toHaveBeenLastCalledWith(previous);
+  }
+  expect(render).toHaveBeenCalledTimes(4);
+  river.dispose();
+  previous.dispose();
+});
+
+test('canopy cover crosses a negative chunk boundary and clears recycled slots', () => {
+  const cover = forestCover(ROAD_CHUNK);
+  const {width, height, data} = cover.texture.image;
+  const tree: EndlessTree = {x:151,y:0,z:.01,scale:1.4,variant:1,cell:'forest1',rotation:0};
+  const column = Math.floor((tree.x+216)*cover.step.x*width);
+  cover.add(-1,[]);
+  const remove = cover.add(0,[tree]);
+  expect(data[column]).toBeGreaterThan(120);
+  expect(Math.abs(data[(height-1)*width+column] - data[column])).toBeLessThanOrEqual(2);
+  remove();
+  cover.add(12,[]);
+  expect(data[column]).toBe(0);
+  cover.texture.dispose();
+});
+
+test('the two rows leave shared train sightlines without moving the trees into either corridor', () => {
+  for (let index=-3; index<=3; ++index) {
+    const trees = endlessTrees(index).filter(t => t.cell.startsWith('road') && t.x < 0);
+    const near = trees.filter(t => t.x > -26);
+    expect(near.length).toBeLessThan(trees.length);
+    expect(near.length).toBeGreaterThan(trees.length * .6);
+    expect(trees.every(t => t.x <= -39 || (t.x >= -21 && t.x <= -15))).toBe(true);
+    for (let start=0; start<ROAD_CHUNK; start+=100) {
+      const z = [start, ...near.map(t=>t.z).filter(z=>z>start && z<start+100), start+100].sort((a,b)=>a-b);
+      expect(z.some((x,i) => i>0 && x-z[i-1] >= 20)).toBe(true);
+    }
+  }
+});
+
+test('the river borrows the bank rock map and works when the optional maps are absent', () => {
+  const light = {sun: new THREE.Vector3(0,1,0), sky: new THREE.Color()};
+  const mirror = new THREE.Texture(), stone = new THREE.Texture();
+  for (const bed of [stone, null]) {
+    const water = endlessRiverMaterial(null, {value:0}, mirror, light, bed);
+    const shader = {vertexShader:'', fragmentShader:'', uniforms:{}} as THREE.WebGLProgramParametersWithUniforms;
+    water.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    expect(Boolean(water.defines?.BED_ROCK)).toBe(!!bed);
+    expect(shader.uniforms.bedRock.value).toBe(bed);
+    expect(shader.uniforms.riverMirror.value).toBe(mirror);
+    water.dispose();
+  }
+  stone.dispose();
+  mirror.dispose();
+});

@@ -37,6 +37,7 @@ export class CarView {
   readonly carRoot = new Group();
   readonly modelOffset = new Group();
   readonly paint: MeshPhysicalMaterial;
+  readonly glass: MeshPhysicalMaterial;
   readonly hoodMount: Vector3;
   readonly source: 'glb' | 'placeholder';
   private readonly model: Group;
@@ -75,14 +76,14 @@ export class CarView {
       name: 'paint', color: cfg.visual.paints[0], metalness: 0.05, roughness: 0.35,
       clearcoat: 1, clearcoatRoughness: 0.06,
     });
-    const glass = new MeshPhysicalMaterial({
+    this.glass = new MeshPhysicalMaterial({
       name: 'glass', color: '#0A0C10', metalness: 0, roughness: 0.05,
       transparent: !opponent, opacity: opponent ? 1 : 0.45, envMapIntensity: 1.5,
     });
     const copies = new Map<Material, Material>();
     const prepareMaterial = (material: Material): Material => {
       if (material.name === 'paint') return this.paint;
-      if (material.name === 'glass') return glass;
+      if (material.name === 'glass') return this.glass;
       const cached = copies.get(material);
       if (cached) return cached;
       // 联机车只共享几何和贴图，车轮、内饰、灯罩也都需要独立的不透明度。
@@ -192,6 +193,11 @@ export class CarView {
     this.paint.envMap = scene.environment;
     this.paint.envMapRotation.copy(scene.environmentRotation);
     this.paint.envMapIntensity = .30 * scene.environmentIntensity;
+  }
+
+  /** Interpolated wheel centre, relative to the CG in world axes. */
+  wheelOffset(index: number, out: Vector3) {
+    return out.copy(this.nodes[index].wheel.position).add(this.modelOffset.position).applyQuaternion(this.carRoot.quaternion);
   }
 
   get selectedPaint() { return this.paintIndex; }

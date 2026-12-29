@@ -123,18 +123,22 @@ export async function setupEnvironment(scene: THREE.Scene, renderer: THREE.WebGL
     // Update the shadow anchor even while the time slider is changed from a paused screen.
     update(lastPosition);
   }
-  function setSpace(active:boolean) {
+  function setSpace(probe: THREE.Texture | null) {
+    const active = probe !== null;
     if(!track.data.endless||space===active)return;
     space=active;
+    scene.environment = probe ?? reflection.texture;
     if(active){
       if(sky)sky.visible=false;
       if(clouds)clouds.dome.visible=false;
       if(marker)marker.visible=false;
       scene.background=new THREE.Color('#03040a');
       scene.fog=null;
-      scene.environmentIntensity=.38;
-      sun.color.set('#ffb987');sun.intensity=2.25;sun.castShadow=false;
-      dir.set(-.42,.62,.50).normalize();
+      // The tangent chart always points +X at the hot rim. Only the car's
+      // normals rotate with its heading, never the light with the camera.
+      scene.environmentIntensity=6.5;
+      sun.color.set('#ffe2b7');sun.intensity=1.65;sun.castShadow=false;
+      dir.set(1,.36,0).normalize();
       right.crossVectors(dir,new THREE.Vector3(0,1,0)).normalize();up.crossVectors(right,dir).normalize();
       update(lastPosition);
     } else {

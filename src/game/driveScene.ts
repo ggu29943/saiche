@@ -132,7 +132,7 @@ export class DriveScene {
   setAccretion(active:boolean) {
     if (!this.track.data.endless || !this.level.updateEndless || this.online || this.demo || this.track.accretion===active) return false;
     this.track.accretion=active;
-    this.level.updateEndless(this.vehicle.pos[2],0,this.vehicle.speedKmh(),this.reduced.matches,this.vehicle.pos[0]);
+    this.level.updateEndless(this.vehicle.pos[2],0,this.vehicle.speedKmh(),this.reduced.matches,this.car);
     this.car.setPaintEnvironment(this.level.scene);
     this.level.tyreEffects?.reset();
     return true;
@@ -359,7 +359,7 @@ export class DriveScene {
     }
     const driving = !this.frozen && !this.suspended && (!this.race || this.race.phase === 'racing');
     if (this.level.updateEndless) {
-      this.level.updateEndless(pose.pos[2], this.frozen || this.suspended ? 0 : dt, this.vehicle.speedKmh(),this.reduced.matches,pose.pos[0]);
+      this.level.updateEndless(pose.pos[2], this.frozen || this.suspended ? 0 : dt, this.vehicle.speedKmh(),this.reduced.matches,this.car);
       this.level.environment.setTime(this.track.timeOfDay);
     }
     this.level.tyreEffects?.draw(this.display.camera);

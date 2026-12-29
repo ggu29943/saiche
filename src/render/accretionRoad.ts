@@ -1,6 +1,11 @@
 import * as THREE from 'three';
+import type { CarView } from './carView';
 import { hash2 } from '@/math/noise';
-import { ACCRETION_ORBIT_RADIUS, ACCRETION_METRES_PER_RADIUS, ACCRETION_MASS_SCALE, accretionOrbitAngle, localAccretionPosition } from './accretionOrbit';
+import {
+  ACCRETION_MASS_SCALE,
+  ACCRETION_INNER_RADIUS, ACCRETION_INNER_RIM, accretionOrbitAngle, localAccretionPosition,
+} from './accretionOrbit';
+import { captureDisk, lightClearSurfaces, PHOTON_IMPACT, starlight, TILE_SIZE } from './accretionLighting';
 export { ACCRETION_ORBIT_RADIUS } from './accretionOrbit';
 
 // A single spatial model for both the material underneath the vehicle and the
@@ -16,206 +21,194 @@ const skyVertex = `
 const skyFragment = `
   varying vec3 vRay;
   uniform float flow;
-  uniform float orbitAngle;
+  uniform vec2 grainBasis;
   uniform vec3 observer;
-  uniform float carX;
-  // Centaurus A-inspired massive central object, deliberately compressed
-  // to game scale. Camera, orbital radius and local metres stay fixed.
-  const float RS=${ACCRETION_MASS_SCALE};
-  const float CRITICAL=2.598076*RS;
-  const float INNER=3.02*RS;
+  uniform vec3 tyres[4];
+  ${starlight}
+  const float INNER=${ACCRETION_INNER_RADIUS};
+  const float RIM=${ACCRETION_INNER_RIM};
   const float OUTER=15.2;
-  const float ORBIT=${ACCRETION_ORBIT_RADIUS.toFixed(1)};
-  const float METRES=${ACCRETION_METRES_PER_RADIUS.toFixed(1)};
-  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
-  float gauss(float x,float w){return exp(-x*x/(w*w));}
-  vec3 rotateOrbit(vec3 p,float angle){
-    float c=cos(angle),s=sin(angle);
-    return vec3(c*p.x-s*p.z,p.y,s*p.x+c*p.z);
-  }
-  float starField(vec2 p,float seed,float size){
-    vec2 cell=floor(p);
-    vec2 offset=vec2(hash(cell+seed),hash(cell+seed+61.3))*.74+.13;
-    float power=pow(hash(cell+seed+12.0),3.0);
-    float d=length(fract(p)-offset);
-    float aa=clamp(max(fwidth(p.x),fwidth(p.y))*.42,.012,.24);
-    return (1.0-smoothstep(size+power*.04,size+power*.04+aa,d))*power;
-  }
-  vec3 cosmos(vec3 d){
-    vec2 uv=vec2(atan(d.z,d.x)/6.2831853+.5,asin(clamp(d.y,-1.,1.))/3.14159265+.5);
-    float cloud=pow(max(0.0,0.5+0.5*sin(d.x*6.5+d.y*13.0+sin(d.z*5.0)*3.1)),5.0);
-    vec3 color=vec3(.003,.005,.014)+cloud*vec3(.021,.030,.056);
-    color+=vec3(.57,.76,1.02)*starField(uv*vec2(340.,210.),11.,.023)*1.55;
-    color+=vec3(1.0,.77,.56)*starField(uv*vec2(153.,108.),31.,.037)*1.30;
-    return color;
-  }
-  // Smooth periodic angular noise: the lattice wraps at a complete orbit,
-  // avoiding seams at atan's branch cut. Hashes are arithmetic rather than
-  // trigonometric, and all octaves have fixed bounded cost.
-  float plasmaHash(vec2 p){
-    vec3 q=fract(vec3(p.xyx)*.1031);
-    q+=dot(q,q.yzx+33.33);
-    return fract((q.x+q.y)*q.z);
-  }
-  float polarNoise(float rad,float angle,float cells){
-    vec2 p=vec2(rad,fract(angle*.15915494309)*cells);
-    vec2 i=floor(p), f=fract(p), u=f*f*(3.0-2.0*f);
-    float y0=i.y, y1=mod(i.y+1.0,cells);
-    return mix(mix(plasmaHash(vec2(i.x,y0)),plasmaHash(vec2(i.x+1.0,y0)),u.x),
-      mix(plasmaHash(vec2(i.x,y1)),plasmaHash(vec2(i.x+1.0,y1)),u.x),u.y);
-  }
-  float filamentRidge(float n,float sharpness){
-    return pow(clamp(1.0-abs(n*2.0-1.0),0.0,1.0),sharpness);
-  }
-  // A conservative analytic footprint prevents fine gas fibres shimmering at
-  // the distant, grazing view. Nearby strands retain their full structure.
-  float detailWeight(float frequency,float footprint){
-    return 1.0-smoothstep(.75,2.10,frequency*footprint);
-  }
-  // Finite annulus, with a differentially rotating, turbulent plasma photosphere.
-  // Its density and filaments are generated in the same orbital coordinates
-  // at the player, far side and lensed images: nothing is painted in screen space.
-  vec4 diskSample(vec3 p,vec3 incoming,float distanceFromEye,bool nearSurface){
-    float r=length(p.xz);
-    if(r<INNER||r>OUTER+.8)return vec4(0.);
-    float phi=atan(p.z,p.x);
-    float omega=flow*.76*pow(4.0/max(r,3.0),1.5);
-    float a=phi-omega;
-    // A dense, fine-grained photosphere rather than broad luminous curls.
-    // Differential orbit shear stretches small gas clumps tangentially;
-    // the radial warp is deliberately shallow so the disk never looks like lava.
-    float footprint=max(.00035,distanceFromEye*.00095/max(.095,abs(incoming.y)));
-    float eddy=polarNoise(r*3.1,a,84.0);
-    float swirlW=detailWeight(9.0,footprint);
-    float swirl=mix(.5,polarNoise(r*9.0,a+.008*(eddy-.5),271.0),swirlW);
-    float cloudW=detailWeight(19.0,footprint);
-    float cloud=mix(.5,polarNoise(r*19.0+.42*swirl,a+.0027*(eddy-.5),581.0),cloudW);
-    float warped=r+.049*(eddy-.5)+.023*(swirl-.5)+.009*(cloud-.5);
-    float spiral=a+.24*log(r/INNER)+.005*(swirl-.5);
-    float mediumW=detailWeight(32.0,footprint);
-    float medium=.5;
-    if(mediumW>.001)medium=polarNoise(warped*32.0,spiral,619.0);
-    float columnNoise=mix(.5,medium,mediumW);
-    float strandW=detailWeight(88.0,footprint);
-    float strand=.5;
-    if(strandW>.001)strand=polarNoise(warped*88.0+.43*medium,spiral+.0009*(swirl-.5),1213.0);
-    float fibreW=detailWeight(196.0,footprint);
-    float fibre=.5;
-    if(fibreW>.001)fibre=polarNoise(warped*196.0+.59*strand,spiral+.00039*(medium-.5),2731.0);
-    float hairW=detailWeight(376.0,footprint);
-    float hair=.5;
-    if(hairW>.001)hair=polarNoise(warped*376.0+.62*fibre,spiral+.00017*(strand-.5),5039.0);
 
-    // Tiny smooth clumps and narrow filaments are filtered toward their
-    // mean radiance at a distance, not left as flickering point sparkle.
-    float ridge=mix(.18,filamentRidge(strand,4.1),strandW);
-    float thread=mix(.13,filamentRidge(hair,6.0),hairW);
-    float grain=mix(.43,smoothstep(.20,.86,fibre),fibreW);
-    float fleck=mix(.16,smoothstep(.59,.86,.68*fibre+.32*hair),fibreW);
-    float tuft=smoothstep(.22,.76,.42*columnNoise+.33*cloud+.25*swirl);
-    float column=.46+1.34*tuft+.45*eddy;
-    float body=1.0-exp(-column);
+  vec2 soften(vec2 p){
+    vec2 f=fract(p);
+    return floor(p)+f*f*(3.-2.*f);
+  }
 
-    // Concentrate the very hot white/ivory emission at the inner photosphere.
-    // The driving radius is in the much cooler, coal-brown outer disk.
-    // Radial radiance falloff is separate from the opaque material density.
-    float radialHeat=exp(-1.50*max(0.,r-INNER-.35));
-    float innerRim=gauss(r-(INNER+.69),.49);
-    float hot=clamp(.88*radialHeat+.28*innerRim,0.,1.);
-    float density=smoothstep(INNER,INNER+.22*RS,r)*(1.0-smoothstep(OUTER-1.6,OUTER+.4,r));
-    vec3 tangent=vec3(-p.z,0.,p.x)/max(r,.001);
-    float boost=pow(1.0/(1.0-.28*dot(tangent,-incoming)),2.0);
-    vec3 coal=mix(vec3(.0017,.0016,.0021),vec3(.10,.035,.012),hot);
-    vec3 gas=mix(vec3(.012,.007,.005),vec3(2.9,1.78,.84),hot);
-    vec3 gold=mix(vec3(.066,.029,.010),vec3(4.8,3.25,1.92),hot);
-    vec3 ivory=mix(vec3(.34,.146,.049),vec3(8.0,6.4,4.5),hot);
-    float veil=.68+.32*smoothstep(.15,.85,eddy);
-    float luminous=(.24+.76*tuft)*veil;
-    float microLight=.035+.28*smoothstep(.40,.85,grain)+.40*ridge;
-    float highlights=(.20*thread+.35*fleck+.12*ridge)*luminous;
-    // Diffuse warm self-scattering builds a low, soft photospheric glow,
-    // strongest toward the inner hot gas and at grazing viewing angles.
-    float grazing=pow(1.0-clamp(abs(incoming.y),0.,1.),2.0);
-    vec3 selfScatter=vec3(.22,.105,.042)*exp(-1.10*(r-INNER))*grazing*(.38+.62*body);
-    vec3 emission=(coal+gas*body*(.085+.23*tuft)+gold*microLight*luminous
-      +ivory*highlights+selfScatter)*boost;
-    if(nearSurface){
-      // Soft local wheel/contact footprint on the same disk intersection.
-      vec3 local=rotateOrbit(p,-orbitAngle);
-      vec2 delta=(local.xz-vec2(-ORBIT+carX/METRES,0.))*METRES;
-      float shadow=exp(-pow(delta.x/1.12,2.0)-pow(delta.y/2.25,2.0));
-      emission*=1.0-.84*shadow;
+  // Schwarzschild null ray in its orbital plane. u=Rs/r, u''=1.5u²-u. Integrate
+  // only up to an equatorial crossing, not along every metre of a ray.
+  // Taylor steps include u through fifth order and its slope through fourth.
+  float crossing(float u,float slope,float angle){
+    float h=angle/10.;
+    for(int i=0;i<10;i++){
+      float k=3.*u-1.;
+      float a=u*(1.5*u-1.), b=k*slope;
+      float c=k*a+3.*slope*slope, e=k*b+9.*a*slope;
+      u+=h*(slope+h*(a*.5+h*(b/6.+h*(c/24.+h*e/120.))));
+      slope+=h*(a+h*(b*.5+h*(c/6.+h*e/24.)));
+      if(u<=0.||u>=1.)return 0.;
     }
-    // The visible disk body is optically thick, including its dark gaps;
-    // only the finite inner/outer rims smoothly fade into open space.
-    return vec4(emission*density,density);
+    return RS/u;
   }
-  vec3 addDisk(vec3 col,vec4 layer){
-    return col*(1.0-layer.a)+layer.rgb;
-  }
-  void main(){
-    vec3 O=rotateOrbit(observer,orbitAngle);
-    vec3 D=rotateOrbit(normalize(vRay),orbitAngle);
-    // Two-segment gravitational lens approximation. Impact parameter b comes
-    // from the actual view ray and BH center, in fixed orbital-space units. A weak
-    // field 2/b bend grows rapidly near the critical photon capture impact
-    // parameter; rays that fall below it return no background.
-    float tLens=-dot(O,D);
-    vec3 B=O+tLens*D;
-    float b=length(B);
-    bool forward=tLens>0.;
-    bool captured=forward&&b<CRITICAL;
-    vec3 bent=D;
-    if(forward&&!captured){
-      float nearCritical=max(.0001,b/CRITICAL-1.0);
-      float weak=2.0*RS/max(b,.001)+.60*RS*RS/pow(max(b,CRITICAL),2.0);
-      float strong=max(0.,-.82*log(nearCritical)-.17);
-      // This is a finite-eye two-segment approximation, not scattering from
-      // infinity. Smoothly weight the impulse for grazing/tangential rays:
-      // their closest approach lies at the eye and the bent segment must
-      // approach the original direction continuously at tLens=0.
-      float finiteWeight=smoothstep(0.,.62,tLens/length(O));
-      float bend=min(3.06,(weak+strong)*finiteWeight);
-      bent=normalize(D*cos(bend)-B/max(b,.001)*sin(bend));
+
+  // Premultiplied radiance. The dark lanes are just as opaque as the
+  // bright ones; coverage changes only on the two edges of the annulus.
+  vec4 disk(vec2 p,float angularMomentum,float footprint,bool local,float fold){
+    float r=length(p);
+    if(r<INNER||r>OUTER+.4)return vec4(0.);
+    float coverage=smoothstep(INNER,INNER+RIM,r)*(1.-smoothstep(OUTER-1.6,OUTER+.4,r));
+    float dr=r-INNER;
+    float orbit=atan(p.y,p.x)/TAU;
+    // A razor-thin plane nearly collapses the far side to a single azimuth.
+    // Spread its emitting layer along the ray's angular momentum. Sample
+    // the same orbiting plasma continuously from the shoulders to the crest.
+    float lane=dr;
+    if(fold>0.){
+      orbit+=fold*.0045*angularMomentum;
+      vec4 swirl=noiseAt(soften(vec2(.43*dr,(orbit-.001*flow)*256.)),footprint);
+      lane-=fold*(.32+.74*swirl.x+.42*swirl.z);
+      dr+=fold*(.23*swirl.y+.31*swirl.z);
     }
-    vec3 color=captured?vec3(.0004,.0006,.0012):cosmos(bent);
-    if(forward){
-      // Back half of the SAME disk, seen along the bent rather than initial
-      // direction. This creates the upper/lower lensed images around the hole.
-      if(!captured&&abs(bent.y)>.00008){
-        float t=-B.y/bent.y;
-        if(t>0.&&t<OUTER*4.0){
-          vec3 p=B+bent*t;
-          color=addDisk(color,diskSample(p,bent,tLens+t,tLens+t<2.5));
+    // Use a bounded shear. Each layer is periodic in azimuth, so even
+    // after a long drive it cannot wind up into a series of tight rings.
+    vec4 w=noiseAt(soften(vec2(dr*1.2,(orbit-flow*.00075)*256.)),footprint*4.);
+    vec4 cloud=noiseAt(soften(vec2(dr*4.,(orbit-flow*.001)*256.)+1.3*w.xy),footprint*5.);
+    vec2 uv=vec2(dr*18.,(orbit-flow*.0013)*512.)+1.8*w.zw+1.15*cloud.yx;
+    vec4 mist=noiseAt(soften(uv),footprint*18.);
+    vec4 dust=noiseAt(uv*vec2(4.7,4.)+mist.wz*1.4,footprint*85.);
+    float eddy=.49*w.y+.36*cloud.z+.22*mist.y+.17*dust.x;
+    float column=smoothstep(-.27,.44,eddy);
+    float beaming=clamp(angularMomentum*sqrt(1.-RS/r)/r,-1.,1.);
+    float doppler=1./(1.-.29*beaming);
+    // Warm thermal emission gives way to cold, scattered light and a
+    // handful of much brighter, orbiting grains at the driving radius.
+    vec4 veil=noiseAt(vec2(dr*8.,(orbit-flow*.00085)*256.)+w.wy+.65*cloud.yz,footprint*8.);
+    float cloudLight=max(0.,.42+.35*veil.y+.27*cloud.x+.19*mist.z);
+    float density=.41*cloudLight+.59*column;
+    vec3 body=mix(vec3(.0026,.0046,.0105),vec3(.024,.044,.091),density*density);
+    float halo=gauss(dr-2.4,1.23);
+    body+=vec3(.031,.036,.058)*halo*(.34+density);
+    vec4 wisps=noiseAt(vec2(dr*75.,(orbit-flow*.001)*3072.)+2.3*mist.xz+3.1*cloud.yx,footprint*75.);
+    float froth=smoothstep(.05,.48,.59*wisps.z+.41*mist.z+.35*cloud.w+.25*veil.y);
+    body+=vec3(.024,.038,.070)*(.23+density)*froth;
+    float strands=smoothstep(.02,.54,.7*dust.z+.36*mist.w+.26*veil.x);
+    body+=vec3(.021,.036,.064)*strands*(.20+column);
+    float hot=gauss(dr-.57,.43);
+    float warm=exp(-1.58*dr);
+    float inner=.63+cloudLight*.72+column*.73;
+    vec3 temperature=mix(vec3(1.,.49,.17),vec3(.96,.78,.57),.5+.5*beaming);
+    vec3 plasma=vec3(.85,.45,.19)*warm*inner;
+    plasma+=temperature*hot*(.78+1.52*column);
+    plasma+=vec3(.50,.31,.13)*gauss(dr-1.32,.67)*(.34+column);
+    plasma+=temperature*gauss(dr-1.18,.83)*(.20+cloudLight)*(.17+.39*veil.z);
+    if(fold>0.){
+      // Resolve elongated hot and cold filaments rather than a second
+      // uniformly bright ring. Keep the optical depth of the disk intact.
+      float radial=lane+.30*w.x+.14*cloud.z;
+      vec4 filaments=noiseAt(soften(vec2(6.*radial,(orbit-.0013*flow)*512.)+cloud.xy),footprint*6.);
+      float stream=smoothstep(-.36,.44,.76*filaments.x+.5*cloud.y+.44*w.y+.22*mist.x);
+      float glow=gauss(radial-.74,1.16);
+      float crest=gauss(radial-.64,.34+.35*column);
+      vec3 gas=temperature*(.06+1.86*stream*stream)*glow;
+      gas+=vec3(1.,.79,.53)*crest*stream*(.26+1.54*column);
+      gas+=vec3(.33,.35,.50)*gauss(radial-2.25,1.43)*stream*density;
+      plasma=mix(plasma,gas,fold);
+    }
+    vec3 grains=vec3(0.);
+    if(footprint<.03){
+      vec2 particles=rotateOrbit(p,grainBasis)*42.;
+      grains=stars(particles,footprint*42.)*(.098+density*density*1.12);
+      grains+=stars(particles*2.09+25.,footprint*88.)*(.10+.64*density);
+      grains*=1.-smoothstep(.009,.03,footprint);
+    }
+    vec3 color=(body+plasma+grains)*doppler*doppler;
+    if(local){
+      vec2 delta=(rotateOrbit(p,vec2(orbitBasis.x,-orbitBasis.y))-vec2(-ORBIT+carX/METRES,0.))*METRES;
+      // Occlude only the glowing dust immediately beneath each tyre.
+      if(dot(delta,delta)<9.){
+        float occlusion=0.;
+        for(int i=0;i<4;i++){
+          vec2 diff=delta-tyres[i].xy;
+          float d2=dot(diff,diff);
+          // A tight core and a soft penumbra. Their outer edge disappears
+          // before the 3 m bounds, even with the longest wheelbase.
+          float core=max(0.,1.-d2*10.);
+          float soft=max(0.,1.-d2*1.14);
+          occlusion=max(occlusion,tyres[i].z*(.32*core*core+.26*soft*soft));
         }
-      }
-      // Narrow higher-order images: unresolved near-critical winding of
-      // photons through the annulus. Energy and Doppler asymmetry are bounded.
-      float ring=gauss(b-CRITICAL-.035*RS,.055*RS);
-      float halo=gauss(b-CRITICAL-.16*RS,.23*RS);
-      float asym=.65+.65*smoothstep(-.85,.85,dot(normalize(B+vec3(.0001)),normalize(cross(vec3(0.,1.,0.),O))));
-      // Narrow white-gold photon ring and a broad, low-opacity warm halo.
-      // Both depend on the actual ray impact parameter; the central capture
-      // shadow remains dark and the right-hand sky remains open.
-      float warmHaze=gauss(b-CRITICAL-.31*RS,.64*RS)*
-        smoothstep(CRITICAL-.10*RS,CRITICAL+.17*RS,b);
-      color+=vec3(3.35,2.40,1.47)*(ring*.82+halo*.15)*asym;
-      color+=vec3(.155,.076,.032)*warmHaze*asym;
-    }
-    // Foreground annulus intersection, including in front of the critical
-    // silhouette. It is driven by the same point and orbital flow as the
-    // far image, and may reveal dark space outside the disk's finite edge.
-    if(abs(D.y)>.00008){
-      float t=-O.y/D.y;
-      if(t>0.&&(!forward||t<tLens)&&t<OUTER*5.0){
-        vec3 p=O+D*t;
-        color=addDisk(color,diskSample(p,D,t,true));
+        color*=1.-occlusion;
       }
     }
-    // A soft upper/lower halo is confined to the actual lens impact parameter.
-    // Use compressive exposure rather than saturating the entire disk.
-    color=vec3(1.0)-exp(-color*1.04);
-    gl_FragColor=vec4(color,1.0);
+    return vec4(coverage*color,coverage);
+  }
+
+  void main(){
+    vec3 O=observer,D=normalize(vRay);
+    O.xz=rotateOrbit(O.xz,orbitBasis);
+    D.xz=rotateOrbit(D.xz,orbitBasis);
+    float pixel=length(fwidth(D))*.63;
+    float eye=length(O), u=RS/eye, lapse=sqrt(1.-u);
+    vec3 axis=O/eye;
+    float ca=clamp(-dot(axis,D),-1.,1.);
+    vec3 lateral=D+ca*axis;
+    float sa=max(length(lateral),.00001);
+    vec3 across=lateral/sa;
+    float critical=CRITICAL*lapse/eye;
+    float b=sa/critical;
+    float spin=(O.z*D.x-O.x*D.z)/lapse;
+    bool captured=ca>0.&&b<1.;
+    vec3 color=vec3(0.);
+    // The disk and the ray plane meet along a diameter. Test the nearest
+    // crossing first, so no stars or secondary image shine through solid gas.
+    float direct=D.y<0.?-O.y/D.y:1e5;
+    vec2 flatPoint=O.xz+direct*D.xz;
+    // Resolve the car footprint on its exact local tangent plane. Blend out
+    // at distance so that only the geodesic determines the far disk image.
+    float local=1.-smoothstep(1.5,4.,direct);
+    float footprint=clamp(pixel*direct/max(.05,-D.y),.00025,.12);
+    vec4 front=vec4(0.);
+    if(local>=1.){
+      front=disk(flatPoint,spin,footprint,true,0.);
+    }else if(ca>0.||D.y<0.){
+      float angle=atan(axis.y,-across.y);
+      vec2 line=across.xz*axis.y-axis.xz*across.y;
+      line/=max(length(line),.000001);
+      float slope=u*lapse*ca/sa;
+      float r=crossing(u,slope,angle);
+      vec2 p=mix(line*r,flatPoint,local);
+      // Upward rays never meet the flat plane. Its distance (1e5 above)
+      // would blur every ray on the arch to the same maximum footprint.
+      // At grazing incidence many azimuths share a pixel. Ease the fine
+      // streaks in only as the image peels away from the horizontal disk.
+      float fold=smoothstep(1.6,2.94,angle)*smoothstep(.015,.185,across.y)*(1.-local);
+      float curvedFootprint=min(.12,pixel*(4.+r*r));
+      front=disk(p,spin,mix(footprint,curvedFootprint,fold),local>0.,fold);
+      // The next crossing is on the opposite half of the same diameter.
+      // Only escaping near-critical rays can reach the disk after a half turn.
+      if(front.a<1.&&ca>0.&&b>=1.&&b<1.48){
+        float backRadius=crossing(u,slope,angle+TAU*.5);
+        front+=(1.-front.a)*disk(-line*backRadius,spin,.16,false,0.);
+      }
+    }
+    if(front.a<1.){
+      if(!captured){
+        vec3 bent=deflect(D,axis,across,u,ca,sa,critical);
+        color=lensedSky(bent,axis,across,ca,b,pixel);
+      }
+      if(ca>0.){
+        float d=b-1.;
+        float shift=clamp(spin/CRITICAL,-1.,1.);
+        float light=1.+.68*shift;
+        float edge=gauss(d-.001,.004);
+        float corona=.32*gauss(d-.002,.019)+.054*gauss(d-.04,.105);
+        color+=light*(edge*vec3(3.8,3.3,2.65)+corona*vec3(1.,.67,.37));
+      }
+    }
+    color=front.rgb+(1.-front.a)*color;
+    // Shallow optical haze over the disk, strongest toward the inner rim.
+    float grazing=gauss(D.y+.044,.043);
+    float facing=smoothstep(.34,.88,ca);
+    color+=grazing*mix(vec3(.013,.027,.052),vec3(.062,.042,.031),facing);
+    gl_FragColor=vec4(color,1.);
   }
 `;
 
@@ -228,25 +221,78 @@ export function spaceStarChunkIndices(z: number) {
   return Array.from({length:2*SPACE_STAR_RADIUS+1},(_,i)=>center-SPACE_STAR_RADIUS+i);
 }
 
-export function buildAccretionRoad(scene: THREE.Scene) {
+export function buildAccretionRoad(scene: THREE.Scene, renderer: THREE.WebGLRenderer, entryZ: number, entryX = 0) {
   const root=new THREE.Group(); root.name='accretion-road'; scene.add(root);
-  const flow={value:0}, orbitAngle={value:0}, observer={value:new THREE.Vector3()}, carX={value:0};
+  // Blue-violet light from below, with dimmer sky fill above.
+  const diskLight = new THREE.HemisphereLight(0x9aaefb, 0xb1a1ff, 1.15);
+  root.add(diskLight);
+  const flow={value:0}, observer={value:new THREE.Vector3()}, carX={value:0};
+  const orbitBasis={value:new THREE.Vector2(1,0)}, grainBasis={value:new THREE.Vector2(1,0)};
+  const tyres = { value: Array.from({ length: 4 }, () => new THREE.Vector3()) };
+  const offset = new THREE.Vector3();
+  // 规格未指定：只在隐藏地图生成一张噪声纹理，星空、星尘与盘面共用。
+  const stride=TILE_SIZE*4;
+  const bytes=new Uint8Array(stride*TILE_SIZE);
+  for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(hash2(i%stride,Math.floor(i/stride),151)*256);
+  const noiseMap=new THREE.DataTexture(bytes,TILE_SIZE,TILE_SIZE);
+  noiseMap.wrapS=noiseMap.wrapT=THREE.RepeatWrapping;
+  noiseMap.magFilter=noiseMap.minFilter=THREE.LinearFilter;
+  noiseMap.generateMipmaps=false;
+  noiseMap.needsUpdate=true;
+  const reflectedSky = { noiseMap: { value: noiseMap }, orbitBasis, carX };
   const skyMaterial=new THREE.ShaderMaterial({
-    side:THREE.BackSide, depthTest:false,depthWrite:false, vertexShader:skyVertex,fragmentShader:skyFragment,uniforms:{flow,orbitAngle,observer,carX},
+    side:THREE.BackSide, depthTest:false, depthWrite:false,
+    vertexShader:skyVertex, fragmentShader:skyFragment,
+    uniforms:{...reflectedSky,flow,grainBasis,observer,tyres},
   });
   const sky=new THREE.Mesh(new THREE.SphereGeometry(900,32,20),skyMaterial);
-  sky.name='black-hole-sky'; sky.renderOrder=-1000; sky.frustumCulled=false; root.add(sky);
+  sky.name='black-hole-sky'; sky.renderOrder=-1000; sky.frustumCulled=false;
+  const entryAngle=accretionOrbitAngle(entryZ);
+  orbitBasis.value.set(Math.cos(entryAngle),Math.sin(entryAngle));
+  observer.value.fromArray(localAccretionPosition(entryX,1,0));
+  const probe=captureDisk(renderer,sky);
+  root.add(sky);
   // Near the player: real world-space landmarks that move past the camera as it travels.
   // A fixed pool is rebuilt only when crossing a chunk, not on every frame.
   const speed={value:0};
-  const starsMat=new THREE.MeshBasicMaterial({color:0xffffff, fog:false});
-  starsMat.onBeforeCompile=shader=>{
-    shader.uniforms.starSpeed=speed;
-    shader.vertexShader='uniform float starSpeed;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\ntransformed.z*=1.0+starSpeed*2.0;');
-  };
-  starsMat.customProgramCacheKey=()=> 'accretion-stars-v1';
-  const starsGeometry=new THREE.IcosahedronGeometry(1,0);
+  // Camera-facing motes preserve parallax even when orbiting the car.
+  const starsGeometry=new THREE.PlaneGeometry(2,2);
+  const starsMat=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+    uniforms:{starSpeed:speed,observer},
+    vertexShader:`
+      uniform float starSpeed;
+      uniform vec3 observer;
+      varying vec2 coord;
+      varying vec3 tint;
+      void main(){
+        vec4 eye=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
+        coord=position.xy;
+        float radius=length(instanceMatrix[0].xyz);
+        vec2 dir=(modelViewMatrix[2].xy+modelViewMatrix[2].z*eye.xy/max(1.,-eye.z));
+        dir=normalize(dir+vec2(.00001));
+        vec2 offset=dir*position.x*(1.+starSpeed*1.6)+vec2(-dir.y,dir.x)*position.y;
+        eye.xy+=offset*radius;
+        tint=instanceColor*smoothstep(10.,28.,-eye.z)*(1.-smoothstep(130.,360.,-eye.z));
+        // Foreground sparkle would break up the otherwise clear silhouette.
+        vec3 ray=normalize(instanceMatrix[3].xyz-cameraPosition);
+        float eyeDistance=length(observer);
+        float u=${ACCRETION_MASS_SCALE}/eyeDistance;
+        float shadow=${PHOTON_IMPACT}*sqrt(1.-u)/eyeDistance;
+        float cosEdge=sqrt(1.-shadow*shadow);
+        tint*=1.-smoothstep(cosEdge-.035,cosEdge,dot(ray,normalize(-observer)));
+        gl_Position=projectionMatrix*eye;
+      }
+    `,
+    fragmentShader:`
+      varying vec2 coord;
+      varying vec3 tint;
+      void main(){
+        float r2=dot(coord,coord);
+        gl_FragColor=vec4(tint,exp(-22.*r2)*.65+.065*exp(-4.*r2));
+      }
+    `,
+  });
   const stars=new THREE.InstancedMesh(starsGeometry,starsMat,STAR_COUNT);
   stars.name='accretion-speed-stars'; stars.frustumCulled=false; root.add(stars);
   const pose=new THREE.Object3D(), color=new THREE.Color();
@@ -261,8 +307,8 @@ export function buildAccretionRoad(scene: THREE.Scene) {
       const x=side*(near?13+hash2(chunk,j,611)*14:33+hash2(chunk,j,611)*135);
       const y=near ? .55+hash2(chunk,j,519)*3.8:3+hash2(chunk,j,519)*36;
       const at=chunk*SPACE_STAR_CHUNK+(j+.25+hash2(chunk,j,319)*.5)/STARS_PER_CHUNK*SPACE_STAR_CHUNK;
-      const scale=(near ? .13 : .18)+hash2(chunk,j,822)*(near ? .28 : .46);
-      pose.position.set(x,y,at);pose.scale.set(scale,scale,scale*(1.1+hash2(chunk,j,529)*.65));pose.updateMatrix();
+      const scale=(near ? .055 : .14)+hash2(chunk,j,822)*(near ? .13 : .26);
+      pose.position.set(x,y,at);pose.scale.setScalar(scale);pose.updateMatrix();
       stars.setMatrixAt(i,pose.matrix);
       const warmth=hash2(chunk,j,544);
       color.setRGB(1.0+.7*warmth,1.45-.60*warmth,2.3-1.45*warmth);
@@ -270,22 +316,44 @@ export function buildAccretionRoad(scene: THREE.Scene) {
     }
     stars.instanceMatrix.needsUpdate=true;if(stars.instanceColor)stars.instanceColor.needsUpdate=true;
   }
-  function update(z:number,dt:number,speedKmh:number,camera:THREE.Camera,reduced:boolean,x=0){
-    flow.value=(flow.value+Math.max(0,dt))%40000;
+  let restoreSurfaces: (() => void) | undefined;
+  function setVisible(visible: boolean) {
+    root.visible = visible;
+    if (!visible) {
+      restoreSurfaces?.();
+      restoreSurfaces = undefined;
+    }
+  }
+  function update(z:number,dt:number,speedKmh:number,camera:THREE.Camera,reduced:boolean,car?:CarView){
+    // Whole turns for all drift rates, with no phase jump on wrap.
+    flow.value=(flow.value+Math.max(0,dt))%20000;
     speed.value=reduced?0:Math.min(1,Math.abs(speedKmh)/240);
     sky.position.copy(camera.position);
     // The same exact tangent chart rotates the eye and its outgoing rays.
     // There is no forward offset of the gravitational center; it stays to
     // the left of the car, even as the travelled distance wraps the orbit.
-    orbitAngle.value=accretionOrbitAngle(z);
+    // Compute the orthonormal bases once, before rounding to GPU precision.
+    const angle=accretionOrbitAngle(z), grainAngle=-flow.value*.001*2*Math.PI;
+    orbitBasis.value.set(Math.cos(angle),Math.sin(angle));
+    grainBasis.value.set(Math.cos(grainAngle),Math.sin(grainAngle));
     observer.value.fromArray(localAccretionPosition(camera.position.x,camera.position.y,camera.position.z-z));
-    carX.value=x;
+    carX.value=car?.carRoot.position.x ?? 0;
+    if (car) {
+      restoreSurfaces ??= lightClearSurfaces(car, reflectedSky);
+      for (let i = 0; i < tyres.value.length; i++) {
+        car.wheelOffset(i, offset);
+        const gap = car.carRoot.position.y + offset.y - car.cfg.wheel.radius;
+        tyres.value[i].set(offset.x, offset.z, 1 - THREE.MathUtils.smoothstep(gap, .01, .18));
+      }
+    }
     updateStars(z);
   }
   function dispose(){
+    setVisible(false);
     root.removeFromParent();
     stars.dispose(); starsGeometry.dispose(); starsMat.dispose();
-    sky.geometry.dispose(); skyMaterial.dispose();
+    probe.dispose();
+    sky.geometry.dispose(); skyMaterial.dispose(); noiseMap.dispose();
   }
-  return {root,update,dispose};
+  return {setVisible,update,dispose,reflection:probe.texture};
 }

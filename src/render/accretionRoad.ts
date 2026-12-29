@@ -65,7 +65,7 @@ const skyFragment = `
     if(fold>0.){
       orbit+=fold*.0045*angularMomentum;
       vec4 swirl=noiseAt(soften(vec2(.43*dr,(orbit-.001*flow)*256.)),footprint);
-      lane-=fold*(.32+.74*swirl.x+.42*swirl.z);
+      lane-=fold*(.32+.58*swirl.x+.33*swirl.z);
       dr+=fold*(.23*swirl.y+.31*swirl.z);
     }
     // Use a bounded shear. Each layer is periodic in azimuth, so even
@@ -101,15 +101,15 @@ const skyFragment = `
     plasma+=vec3(.50,.31,.13)*gauss(dr-1.32,.67)*(.34+column);
     plasma+=temperature*gauss(dr-1.18,.83)*(.20+cloudLight)*(.17+.39*veil.z);
     if(fold>0.){
-      // Resolve elongated hot and cold filaments rather than a second
-      // uniformly bright ring. Keep the optical depth of the disk intact.
-      float radial=lane+.30*w.x+.14*cloud.z;
-      vec4 filaments=noiseAt(soften(vec2(6.*radial,(orbit-.0013*flow)*512.)+cloud.xy),footprint*6.);
-      float stream=smoothstep(-.36,.44,.76*filaments.x+.5*cloud.y+.44*w.y+.22*mist.x);
+      // Retain elongated hot and cold filaments, but soften their peaks
+      // into a continuous luminous flow. Optical depth remains unchanged.
+      float radial=lane+.24*w.x+.11*cloud.z;
+      vec4 filaments=noiseAt(soften(vec2(5.*radial,(orbit-.0013*flow)*512.)+cloud.xy),footprint*5.);
+      float stream=smoothstep(-.44,.50,.76*filaments.x+.5*cloud.y+.44*w.y+.16*mist.x);
       float glow=gauss(radial-.74,1.16);
-      float crest=gauss(radial-.64,.34+.35*column);
-      vec3 gas=temperature*(.06+1.86*stream*stream)*glow;
-      gas+=vec3(1.,.79,.53)*crest*stream*(.26+1.54*column);
+      float crest=gauss(radial-.64,.38+.35*column);
+      vec3 gas=temperature*(.12+1.58*mix(stream,stream*stream,.72))*glow;
+      gas+=vec3(1.,.79,.53)*crest*stream*(.36+1.27*column);
       gas+=vec3(.33,.35,.50)*gauss(radial-2.25,1.43)*stream*density;
       plasma=mix(plasma,gas,fold);
     }

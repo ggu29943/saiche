@@ -9,7 +9,7 @@ import { makeTreeModel, TreeCluster } from '@/track/trees';
 
 export const ROAD_CHUNK = 400;
 const RAIL_X = -26, WATER_Y = -2.2;
-export const ENDLESS_RAIL_SPEED_KMH: Readonly<Record<EndlessRail,number>> = {train:172.8,highSpeed:300};
+export const ENDLESS_RAIL_SPEED_KMH: Readonly<Record<EndlessRail,number>> = {train:300,highSpeed:400};
 const smooth = (a:number,b:number,x:number) => { const t=Math.min(1,Math.max(0,(x-a)/(b-a))); return t*t*(3-2*t); };
 export function endlessTerrain(x:number,z:number) {
   const ridge = 38 + 19*Math.sin(z*.0031) + 9*Math.sin(z*.009);

@@ -35,11 +35,11 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   const rail=page.getByRole('combobox',{name:'无限直道列车'});
   await expect(rail).toHaveValue('train');
   const trainBefore=(await page.evaluate(()=>window.__apex.state().endlessRail))!;
-  expect(trainBefore.speedKmh).toBe(172.8);
+  expect(trainBefore.speedKmh).toBe(300);
   await rail.selectOption('highSpeed');
   await page.waitForFunction(()=>window.__apex.state().endlessRail?.rail==='highSpeed');
   const high=(await page.evaluate(()=>window.__apex.state().endlessRail))!;
-  expect(high.speedKmh).toBe(300);
+  expect(high.speedKmh).toBe(400);
   expect(high.z).toBeCloseTo(trainBefore.z,3);
   await page.keyboard.press('Escape');
   await page.waitForFunction(()=>window.__apex.state().screen==='racing');

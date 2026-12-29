@@ -17,6 +17,7 @@ import { menuLandscape } from './menuLandscape';
 import { setupEnvironment } from './environment';
 import { buildWater } from './water';
 import { buildEndlessRoad } from './endlessRoad';
+import type { EndlessRailMotion } from '@/game/endlessRailMotion';
 import type { CarView } from './carView';
 import { buildAccretionRoad } from './accretionRoad';
 
@@ -70,7 +71,7 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
       endless=await buildEndlessRoad(scene,assets,mats,quality,environment.canopy);
       await checkpoint('scenery');
       let inSpace=false;
-      const updateEndless=(z:number,dt:number,speed=0,reduced=false,car?:CarView)=>{
+      const updateEndless=(z:number,dt:number,speed=0,reduced=false,car?:CarView,railMotion?:Readonly<EndlessRailMotion>)=>{
         if(track.accretion!==inSpace){
           inSpace=track.accretion;
           endless!.root.visible=!inSpace;
@@ -79,7 +80,7 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
           accretion?.setVisible(inSpace);
         }
         if(inSpace)accretion!.update(z,dt,speed,display.camera,reduced,car);
-        else endless!.update(z,dt);
+        else endless!.update(z,dt,railMotion);
       };
       // Graphics-context restoration reuses the same track and preserves its hidden world.
       if(track.accretion)updateEndless(0,0);

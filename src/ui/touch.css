@@ -288,11 +288,11 @@
   #ui[data-touch] .settings-panel .dialog-back { height: 40px; min-width: 110px; }
   /* 音量滑条可触高度 28 px，画出来的轨道仍是 6 px。 */
   #ui[data-touch] .settings-panel .volume-row { min-height: 32px; }
-  #ui[data-touch] .settings-panel .volume-range {
+  #ui[data-touch] :is(.settings-panel, .endless-time) .volume-range {
     height: 28px; background-size: 100% 6px; background-position: center; background-repeat: no-repeat;
   }
-  #ui[data-touch] .settings-panel .volume-range::-webkit-slider-thumb { width: 16px; height: 24px; }
-  #ui[data-touch] .settings-panel .volume-range::-moz-range-thumb { width: 16px; height: 24px; }
+  #ui[data-touch] :is(.settings-panel, .endless-time) .volume-range::-webkit-slider-thumb { width: 16px; height: 24px; }
+  #ui[data-touch] :is(.settings-panel, .endless-time) .volume-range::-moz-range-thumb { width: 16px; height: 24px; }
   /* 规格未指定：手机横屏的暂停页同样不随舞台缩小，按钮按手指大小排版。 */
   #ui[data-touch] .pause-screen {
     inset: 0; width: auto; height: auto; transform: none;
@@ -403,6 +403,25 @@
 }
 
 /* 舞台中心与视口中心重合。抵消舞台留白和缩放，仅将 iPad 网页的两个角标锚定到安全区。 */
+/* Additional rows on the endless-road pause page must stay above the system gesture area.
+   Keep the usual menu on other maps and full-size layouts. */
+@media (orientation: landscape) and (max-height: 430px) {
+  #ui[data-touch] .pause-menu:has(.endless-time) {
+    box-sizing: border-box; padding-inline: 6px;
+    max-height: calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  }
+  #ui[data-touch] .pause-menu:has(.endless-time) h1 { font-size: clamp(24px, 7.5vh, 28px); }
+  #ui[data-touch] .pause-menu:has(.endless-time) .pause-actions {
+    gap: clamp(5px, 1.8vh, 10px); margin: clamp(6px, 1.8vh, 14px) 0;
+  }
+  #ui[data-touch] .pause-menu:has(.endless-time) .pause-choice { height: clamp(36px, 11vh, 50px); }
+  #ui[data-touch] .pause-menu > .endless-time + .pause-summary { margin-top: 8px; }
+  #ui[data-touch] .pause-menu:has(.endless-time) .endless-rail { margin-top: 8px; }
+  #ui[data-touch] .pause-menu:has(.endless-time) .endless-rail select { padding-block: 4px; }
+}
+
 @media (orientation: landscape) and (min-height: 651px) {
   .main-menu.ipad-web :is(.menu-brand, .account-chip) {
     top: calc(50% + (env(safe-area-inset-top) + 26px - 50vh) / var(--menu-scale));

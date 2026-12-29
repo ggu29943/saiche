@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { AssetManager } from '@/assets/assetManager';
 import { hash2, valueNoise } from '@/math/noise';
-import { get, type EndlessRail } from '@/game/settings';
+import { get } from '@/game/settings';
+import { EndlessRailMotion, endlessRailPosition } from '@/game/endlessRailMotion';
 import type { TrackMaterials } from './materials';
 import type { Quality } from './quality';
 import { lightFoliage, type CanopyLight } from './foliage';
@@ -11,7 +12,7 @@ import { endlessRiverGeometry, endlessRiverMaterial } from './endlessRiver';
 export const ROAD_CHUNK = 400;
 const RAIL_X = -26, WATER_Y = -2.2;
 const LAND_LEFT=-920,LAND_RIGHT=920,LAND_COLS=144,LAND_ROWS=32;
-export const ENDLESS_RAIL_SPEED_KMH: Readonly<Record<EndlessRail,number>> = {train:300,highSpeed:400};
+export { ENDLESS_RAIL_SPEED_KMH } from '@/game/endlessRailMotion';
 const smooth = (a:number,b:number,x:number) => { const t=Math.min(1,Math.max(0,(x-a)/(b-a))); return t*t*(3-2*t); };
 export function endlessTerrain(x:number,z:number) {
   const ridge = 38 + 19*Math.sin(z*.0031) + 9*Math.sin(z*.009);
@@ -284,15 +285,12 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
       if(node instanceof THREE.Mesh&&!sharedGeo.has(node.geometry))node.geometry.dispose();
     });group.removeFromParent();
   }
-  let travel=95,lastCenter=NaN,lastRadius=0;
-  function update(z:number,dt:number){
+  const initialRailMotion=new EndlessRailMotion();
+  let lastCenter=NaN,lastRadius=0;
+  function update(z:number,dt:number,motion:Readonly<EndlessRailMotion> = initialRailMotion){
     const rail=get().endlessRail;
-    const speedKmh=ENDLESS_RAIL_SPEED_KMH[rail];
     ordinary.visible=rail==='train';highSpeed.visible=rail==='highSpeed';
-    train.userData.rail=rail;train.userData.speedKmh=speedKmh;
-    // Accumulate distance, not elapsed time multiplied by the selected speed.
-    // Switching the service while paused therefore never jumps its position.
-    travel+=Math.max(0,dt)*speedKmh/3.6;
+    train.userData.rail=rail;train.userData.speedKmh=motion.speedKmh;
     riverTime.value=(riverTime.value+Math.max(0,dt))%2000;
     const radius=quality==='low'?4:5,center=Math.floor(z/ROAD_CHUNK);
     if(center!==lastCenter||radius!==lastRadius){
@@ -301,10 +299,7 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
       for(const index of wanted)if(!chunks.has(index))chunks.set(index,createChunk(index));
       lastCenter=center;lastRadius=radius;
     }
-    // Reuse the nearest train from an evenly spaced service. Index changes beyond the fog range.
-    const period=5000;
-    const service=Math.round((z-travel)/period);
-    train.position.set(RAIL_X,.36,travel+service*period);
+    train.position.set(RAIL_X,.36,endlessRailPosition(motion.travel,z));
   }
   function setQuality(next:Quality){quality=next;for(const g of chunks.values())g.traverse(o=>{if(o instanceof TreeCluster){o.levels[1].distance=treeDistance(next);o.setShadowDetail(next);}else if(o.name==='endless-tree-shadow')o.visible=next!=='high';});lastCenter=NaN;}
   function dispose(){

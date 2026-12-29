@@ -1,0 +1,63 @@
+name: Internal APK 1.5.1
+on:
+  push:
+    branches: ['internal-apk-1.5.1-27c9021']
+
+permissions:
+  contents: read
+
+jobs:
+  build-internal-apk:
+    if: github.ref == 'refs/heads/internal-apk-1.5.1-27c9021'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Set internal build version in runner only
+        run: |
+          node --input-type=commonjs <<'NODE'
+          const fs = require('node:fs');
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
+          if (pkg.version !== '1.5.0' || lock.version !== pkg.version || lock.packages[''].version !== pkg.version) throw new Error('Unexpected source version');
+          pkg.version = lock.version = lock.packages[''].version = '1.5.1';
+          fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+          fs.writeFileSync('package-lock.json', JSON.stringify(lock, null, 2) + '\n');
+          NODE
+      - run: npm ci
+      - run: npm run android:sync
+      - run: ./gradlew assembleStandardDebug
+        working-directory: android
+      - name: Verify installable standard debug APK
+        run: |
+          apk=android/app/build/outputs/apk/standard/debug/app-standard-debug.apk
+          size=$(stat -c %s "$apk")
+          echo "Standard APK: $size bytes"
+          (( size > 0 && size <= 25 * 1024 * 1024 ))
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$tools" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/apk-certs"
+          cat "$RUNNER_TEMP/apk-certs"
+          fingerprints=$(awk '/certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/apk-certs" | sort -u)
+          [[ "$fingerprints" == '21c4890d1534465472d52d559ba7432d98bcc5285b24012f963798d921c75034' ]]
+          "${tools%/*}/aapt" dump badging "$apk" > "$RUNNER_TEMP/apk-info"
+          grep -F "package: name='io.github.ggu29943.apexline' versionCode='10501' versionName='1.5.1'" "$RUNNER_TEMP/apk-info"
+          mkdir -p "$RUNNER_TEMP/internal-apk"
+          cp "$apk" "$RUNNER_TEMP/internal-apk/apex-line-1.5.1-internal.apk"
+          cd "$RUNNER_TEMP/internal-apk"
+          sha256sum apex-line-1.5.1-internal.apk | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apex-line-1.5.1-internal-apk
+          path: ${{ runner.temp }}/internal-apk/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

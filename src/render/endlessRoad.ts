@@ -309,15 +309,18 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
   groundPlane.translate((LAND_RIGHT+LAND_LEFT)/2,0,ROAD_CHUNK/2);
   sharedGeo.add(groundPlane);
 
-  function createChunk(index:number) {
+  // 规格未指定：每帧只准备一部分远景。完成前不加入场景、不写倒影和林下遮蔽，
+  // 掉头或切换画质时可直接丢弃未上传的几何，不会改变当前画面。
+  function* assembleChunk(index:number) {
     const group = fixed.clone();
     group.name='road-chunk-'+index;
     group.position.z=index*ROAD_CHUNK;
-    root.add(group);
+    yield;
     const grid = terrainGrid(index);
     const geo = groundPlane.clone();
     grid.fill(geo);
     const land=new THREE.Mesh(geo,mats.terrain);land.receiveShadow=true;land.name='hills';group.add(land);
+    yield;
     const surface=new THREE.Mesh(endlessRiverGeometry(index,ROAD_CHUNK,WATER_Y,LAND_LEFT,LAND_RIGHT,LAND_COLS,LAND_ROWS,grid.height),river);
     surface.name='river';surface.receiveShadow=true;group.add(surface);
     // Batch by species and short roadside cells. The camera selects detailed
@@ -325,11 +328,12 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     // the closed circuits, including from overhead/free-camera views.
     const batches=new Map<string,EndlessTree[]>(),forestBatches=new Map<string,EndlessTree[]>();
     const {ground} = grid;
+    yield;
     const trees = endlessTrees(index,ground);
+    yield;
     const mirrored = trees.filter(t=>t.x>=-168 && t.x<=280 && cards[t.variant]);
-    const freeMirror = reflection.add(group.position.z,geo,forest.tile(mirrored,true));
-    const freeCover = cover.add(index, trees);
-    releaseChunk.set(group, () => { freeMirror(); freeCover(); });
+    const reflectionTrees = forest.tile(mirrored,true);
+    yield;
     for(const tree of trees){
       const road=tree.cell.startsWith('road');
       if(!road&&!cards[tree.variant])continue;
@@ -337,7 +341,13 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
       const batch=target.get(key);
       if(batch)batch.push(tree);else target.set(key,[tree]);
     }
-    for (const batch of forestBatches.values()) group.add(forest.tile(batch));
+    // 规格未指定：每步最多准备 8 批单面树，或 4 批带独立阴影的近树。
+    let count = 0;
+    for (const batch of forestBatches.values()) {
+      group.add(forest.tile(batch));
+      if (++count % 8 === 0) yield;
+    }
+    count = 0;
     for(const batch of batches.values()){
       const model=models[batch[0].variant];
       const center=new THREE.Vector3();
@@ -374,7 +384,25 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
       shadow.onBeforeShadow=()=>{shadow.count=batch.length;};
       shadow.onAfterShadow=()=>{shadow.count=0;};
       group.add(shadow);
+      if (++count % 4 === 0) yield;
     }
+    return {group,geo,trees,reflectionTrees};
+  }
+
+  function startChunk(index:number) {
+    const steps = assembleChunk(index);
+    return {index,steps,progress:steps.next()};
+  }
+  let pending: ReturnType<typeof startChunk> | undefined;
+  function attachChunk(index:number) {
+    const job = pending?.index === index ? pending : startChunk(index);
+    // Loading, teleports and short approaches can cross the boundary without a complete draft.
+    while (!job.progress.done) job.progress = job.steps.next();
+    const {group,geo,trees,reflectionTrees} = job.progress.value;
+    const freeMirror = reflection.add(group.position.z,geo,reflectionTrees);
+    const freeCover = cover.add(index,trees);
+    releaseChunk.set(group, () => { freeMirror(); freeCover(); });
+    root.add(group);
     return group;
   }
   function removeChunk(group:THREE.Group) {
@@ -386,7 +414,7 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     });group.removeFromParent();
   }
   const initialRailMotion=new EndlessRailMotion();
-  let lastCenter=NaN,lastRadius=0;
+  let lastCenter=NaN,lastRadius=0,lastZ=0;
   function update(z:number,dt:number,motion:Readonly<EndlessRailMotion> = initialRailMotion){
     const rail=get().endlessRail;
     ordinary.visible=rail==='train';highSpeed.visible=rail==='highSpeed';
@@ -396,12 +424,24 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     if(center!==lastCenter||radius!==lastRadius){
       const wanted=new Set(endlessChunkIndices(z,radius));
       for(const [index,chunk] of chunks) if(!wanted.has(index)){removeChunk(chunk);chunks.delete(index);}
-      for(const index of wanted)if(!chunks.has(index))chunks.set(index,createChunk(index));
+      for(const index of wanted)if(!chunks.has(index))chunks.set(index,attachChunk(index));
+      pending=undefined;
       lastCenter=center;lastRadius=radius;
+    } else if (lastZ !== z) {
+      // 规格未指定：距下一段 160 m 时开始预备，始终只保留一个方向。
+      const direction = z > lastZ ? 1 : -1;
+      const distance = direction > 0 ? (center+1)*ROAD_CHUNK-z : z-center*ROAD_CHUNK;
+      if (distance <= 160) {
+        const index = center + direction*(radius+1);
+        if (pending?.index !== index) pending = startChunk(index);
+        else if (!pending.progress.done) pending.progress = pending.steps.next();
+      }
     }
+    lastZ=z;
     train.position.set(RAIL_X,.36,endlessRailPosition(motion.travel,z));
   }
   function setQuality(next: Quality) {
+    pending = undefined;
     quality = next;
     reflection.setQuality(next);
     for (const g of chunks.values()) g.traverse(o => {
@@ -413,6 +453,7 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     lastCenter = NaN;
   }
   function dispose(){
+    pending = undefined;
     for(const chunk of chunks.values())removeChunk(chunk);chunks.clear();
     forest.dispose();reflection.dispose();cover.texture.dispose();
     sharedGeo.forEach(g=>g.dispose());

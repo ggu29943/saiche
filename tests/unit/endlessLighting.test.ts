@@ -4,7 +4,8 @@ import { endlessRiverMaterial, RIVER_WARP } from '@/render/endlessRiver';
 import { forestCover, type EndlessTree } from '@/render/endlessForest';
 import { reflectCamera, riverReflection, scissorRiver } from '@/render/riverReflection';
 import { QUALITY } from '@/render/quality';
-import { ROAD_CHUNK, endlessTrees } from '@/render/endlessRoad';
+import { buildEndlessRoad, ROAD_CHUNK, endlessTrees } from '@/render/endlessRoad';
+import { AssetManager } from '@/assets/assetManager';
 
 test('reflected rays meet the same point on the river even with a rolled free camera', () => {
   const view = new THREE.PerspectiveCamera(67, 2.16, .1, 2200);
@@ -116,6 +117,56 @@ test('the two rows leave shared train sightlines without moving the trees into e
       const z = [start, ...near.map(t=>t.z).filter(z=>z>start && z<start+100), start+100].sort((a,b)=>a-b);
       expect(z.some((x,i) => i>0 && x-z[i-1] >= 20)).toBe(true);
     }
+  }
+});
+
+test('forward and reverse scenery preparation stays off-scene until the correct boundary', async () => {
+  const assets = new AssetManager('/');
+  vi.spyOn(assets, 'loadGLB').mockResolvedValue(null);
+  vi.spyOn(assets, 'loadTexture').mockResolvedValue(new THREE.Texture());
+  const materials = {
+    asphalt:new THREE.MeshStandardMaterial(), gravel:new THREE.MeshStandardMaterial(),
+    grass:new THREE.MeshStandardMaterial(), kerb:new THREE.MeshStandardMaterial(),
+    concrete:new THREE.MeshStandardMaterial(), terrain:new THREE.MeshStandardMaterial(),
+  };
+  vi.stubGlobal('document', {createElement: () => ({getContext: () => ({drawImage:vi.fn()})})});
+  let road: Awaited<ReturnType<typeof buildEndlessRoad>> | undefined;
+  try {
+    road = await buildEndlessRoad(new THREE.Scene(),assets,materials,'low',
+      {sky:new THREE.Color(),sun:new THREE.Vector3(0,1,0)}, new THREE.DirectionalLight());
+    const chunks = () => road!.root.children.filter(n => n.name.startsWith('road-chunk-'));
+    const clones = vi.spyOn(THREE.PlaneGeometry.prototype,'clone');
+    const original = chunks();
+    for (let z=240;z<ROAD_CHUNK;z++) road.update(z,1/60);
+    expect(clones).toHaveBeenCalledOnce();
+    expect(chunks().every((group,i) => group === original[i])).toBe(true);
+    expect(chunks()).toHaveLength(9);
+    road.update(ROAD_CHUNK,1/60);
+    expect(clones).toHaveBeenCalledOnce();
+    expect(chunks()).toHaveLength(9);
+    expect(road.root.getObjectByName('road-chunk-5')?.getObjectByName('river')).toBeDefined();
+    expect(original[0].parent).toBeNull();
+
+    // A direction change must not insert the partly built next forward segment.
+    for (let z=650;z<655;z++) road.update(z,1/60);
+    for (let z=550;z>=400;z--) road.update(z,1/60);
+    road.update(399,1/60);
+    expect(road.root.getObjectByName('road-chunk--4')?.getObjectByName('endless-forest-tile')).toBeDefined();
+    expect(road.root.getObjectByName('road-chunk-6')).toBeUndefined();
+    expect(chunks()).toHaveLength(9);
+
+    // A quality switch and a far jump can invalidate any unfinished work.
+    road.update(398,1/60);
+    road.setQuality('high');
+    road.update(-10*ROAD_CHUNK,1/60);
+    expect(chunks()).toHaveLength(11);
+    expect(chunks().every(g => Math.abs(g.position.z/ROAD_CHUNK + 10) <= 5)).toBe(true);
+    expect(chunks().every(g => !g.getObjectByName('endless-tree-shadow')?.visible)).toBe(true);
+  } finally {
+    road?.dispose();
+    Object.values(materials).forEach(material => material.dispose());
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   }
 });
 

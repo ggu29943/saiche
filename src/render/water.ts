@@ -11,12 +11,12 @@ export async function buildWater(scene: Scene, track: TrackData, assets: AssetMa
   const manifest = await assets.loadManifest();
   const normals = await assets.loadTexture(manifest.env[track.id]?.waterNormals);
   const geometry = new PlaneGeometry(10000, 10000);
-  const waterColor = '#1A4A6E';
+  const waterColor = sea.color;
   let size: number = QUALITY[quality].waterTex;
   if (normals) normals.wrapS = normals.wrapT = RepeatWrapping;
   const surface = normals ? new Water(geometry, {
     textureWidth: size, textureHeight: size, waterNormals: normals, sunDirection: new Vector3(...sunDirection).normalize(),
-    sunColor, waterColor, distortionScale: 3.2, fog: true,
+    sunColor, waterColor, fog: true,
   }) : new Mesh(geometry, new MeshPhysicalMaterial({
     color: waterColor, roughness: .28, metalness: 0, reflectivity: .18, envMapIntensity: .22,
   }));
@@ -31,27 +31,63 @@ export async function buildWater(scene: Scene, track: TrackData, assets: AssetMa
       gl_FragColor.a *= (1.0 - horizon) * smoothstep(0.001, 0.025, ${depression});
     #endif`;
   if (surface instanceof Water) {
-    // Keep the animated mirror and sun glints, with deep-water scattering visible
-    // even at the grazing angles seen from the road along the cliff.
+    // 规格未指定：沿岸涌浪与横风细浪共用原先四次法线采样。保留 Water 的
+    // 镜像相机与裁剪平面，反射、潮下散射和太阳闪光在场景线性空间合成。
     const material = surface.material;
-    material.uniforms.size.value = .55;
     material.uniforms.horizonEnd = horizonEnd;
-    material.fragmentShader = material.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float horizonEnd;')
-      .replace('noise.xzy * vec3( 1.5, 1.0, 1.5 )', 'noise.xzy * vec3(3.2, 1.0, 3.2)')
-      .replace('sunLight( surfaceNormal, eyeDirection, 100.0', 'sunLight( surfaceNormal, eyeDirection, 60.0')
-      .replace('float rf0 = 0.3;', 'float rf0 = 0.02;')
-      .replace(/vec3 scatter = [^;]+;\s*vec3 albedo = [^;]+;/,
-        `float farW = smoothstep(10.0, 160.0, distance);
-         vec3 baseColor = mix(mix(waterColor, vec3(0.08, 0.30, 0.36), 0.2), waterColor, farW);
-         float facing = clamp(dot(surfaceNormal, eyeDirection), 0.0, 1.0);
-         vec3 scatter = baseColor * (.55 + .75 * surfaceNormal.y) * (.75 + .5 * facing);
-         vec3 reflection = reflectionSample / (1.0 + reflectionSample);
-         reflection *= mix(1.0, .65, smoothstep(100.0, 240.0, distance));
-         vec3 albedo = scatter * getShadowMask() + reflection * (.035 + .22 * reflectance)
-           + 0.7 * specularLight;`)
-      .replace('vec4( outgoingLight, alpha )', 'vec4(outgoingLight, alpha * mix(.58, 1.0, farW))')
-      .replace('#include <fog_fragment>', horizonBlend('eyeDirection.y'));
+    material.fragmentShader = `
+      #include <common>
+      #include <packing>
+      #include <bsdfs>
+      #include <fog_pars_fragment>
+      #include <logdepthbuf_pars_fragment>
+      #include <lights_pars_begin>
+      #include <shadowmap_pars_fragment>
+      #include <shadowmask_pars_fragment>
+      uniform sampler2D mirrorSampler, normalSampler;
+      uniform vec3 eye, sunDirection, sunColor, waterColor;
+      uniform float time, horizonEnd;
+      varying vec4 mirrorCoord, worldPosition;
+
+      vec2 slope(vec2 uv) {
+        return texture2D(normalSampler,uv).rg * 2. - vec2(.986,1.05);
+      }
+
+      void main() {
+        #include <logdepthbuf_fragment>
+        vec3 toEye = eye - worldPosition.xyz;
+        float dist = length(toEye);
+        vec3 outDir = toEye / dist;
+        vec2 p = worldPosition.xz;
+        vec2 wind = slope(p * vec2(.0026,.0044) - time*vec2(.002,.009));
+        vec2 swell = slope(p * vec2(.006,.015) - time*vec2(.002,.023) + wind*.043);
+        vec2 chop = slope(mat2(.019,.013,-.008,.029)*p + time*vec2(.011,.021) + swell*.061);
+        vec2 capillary = slope(mat2(.041,-.018,.034,.075)*p - time*vec2(.017,.042) + wind*.12);
+        float farW = smoothstep(12.,160.,dist);
+        float fetch = clamp(.86 + 1.13*wind.x + .32*swell.y, .42, 1.25);
+        // Fine ripples disappear below a pixel well before the broad swell.
+        float fine = 1. - smoothstep(.11,1.2,max(length(dFdx(p)),length(dFdy(p))));
+        vec2 tilt = .13*wind + .34*swell + fetch*((.23+.08*fine)*chop + .22*fine*capillary);
+        vec3 N = normalize(vec3(tilt.x, 1., tilt.y));
+        vec2 uv = mirrorCoord.xy / mirrorCoord.w;
+        vec2 bend = (viewMatrix * vec4(tilt.x,0.,tilt.y,0.)).xy;
+        uv += vec2(-.14*bend.x,.23*dot(tilt,outDir.xz));
+        vec3 sky = texture2D(mirrorSampler,clamp(uv, .002, .998)).rgb;
+        sky *= 1. / (1. + .38 * max(0.,max3(sky)-1.));
+        float facing = clamp(dot(N,outDir),0.,1.);
+        // An unresolved distant wave field scatters some light into the ocean.
+        float fresnel = .043 + (.83 - .26*farW) * pow(1.-facing,4.);
+        vec3 scatter = mix(vec3(.022,.116,.122),waterColor,.45+.55*farW);
+        scatter *= (.66 + .32*facing + .31*wind.y + .19*swell.x);
+        float sun = clamp(dot(reflect(-outDir,N),sunDirection),0.,1.);
+        vec3 sparkle = sunColor*(1.72*pow(sun,310.)+.12*pow(sun,30.));
+        float visibility = getShadowMask();
+        vec3 water = mix(scatter*(.66+.34*visibility), sky, fresnel) + sparkle*visibility;
+        gl_FragColor = vec4(water, mix(.62,1.,farW));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        ${horizonBlend('outDir.y')}
+      }`;
   } else {
     surface.material.onBeforeCompile = shader => {
       shader.uniforms.horizonEnd = horizonEnd;

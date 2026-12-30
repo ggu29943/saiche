@@ -111,6 +111,7 @@ export async function buildTrackScene(track: Track, display: RaceRenderer, asset
     await checkpoint('terrain');
     const { mesh, heightAt } = buildTerrain(track, quality, mats, landscape?.heights);
     scene.add(mesh);
+    water?.setTerrain(mesh.geometry);
     await checkpoint('scenery');
     const [props, scenery] = await Promise.all([
       buildProps(track, heightAt, assets), placeScenery(track, heightAt, quality, assets, environment.canopy, landscape?.scenery),

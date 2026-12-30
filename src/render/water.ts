@@ -4,6 +4,7 @@ import { Water } from 'three/examples/jsm/objects/Water.js';
 import type { AssetManager } from '@/assets/assetManager';
 import type { TrackData } from '@/track/types';
 import { QUALITY, type Quality } from './quality';
+import { seaOcclusion } from './seaOcclusion';
 
 export async function buildWater(scene: Scene, track: TrackData, assets: AssetManager, quality: Quality) {
   const { sea, sunDirection, sunColor } = track.environment;
@@ -148,6 +149,10 @@ export async function buildWater(scene: Scene, track: TrackData, assets: AssetMa
   deepWater.updateMatrix();
   scene.add(deepWater, surface);
 
+  let hidden: ReturnType<typeof seaOcclusion> | undefined;
+  function setTerrain(terrain: PlaneGeometry) {
+    if (surface instanceof Water) hidden = seaOcclusion(terrain, surface.position.y);
+  }
   let reflection: WebGLRenderTarget | null = null;
   const previous = scene.onBeforeRender;
   // Water r169 keeps its framebuffer private. The mirror pass exposes that target
@@ -157,7 +162,10 @@ export async function buildWater(scene: Scene, track: TrackData, assets: AssetMa
     const target = args[0].getRenderTarget();
     if (target && surface instanceof Water && target.texture === surface.material.uniforms.mirrorSampler.value) {
       reflection = target;
-      scene.onBeforeRender = previous;
+      if (!hidden) scene.onBeforeRender = previous;
+    } else if (reflection && hidden) {
+      // Warm the full mirror once. Never unhide Water during its own nested render.
+      surface.visible = deepWater.visible = !hidden(args[2]);
     }
   };
   if (surface instanceof Water) scene.onBeforeRender = capture;
@@ -178,5 +186,5 @@ export async function buildWater(scene: Scene, track: TrackData, assets: AssetMa
     if (scene.onBeforeRender === capture) scene.onBeforeRender = previous;
     reflection?.dispose();
   }
-  return { surface, update, setQuality, dispose };
+  return { surface, update, setTerrain, setQuality, dispose };
 }

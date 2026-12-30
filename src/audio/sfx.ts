@@ -1,9 +1,10 @@
 import type { AssetManager } from '@/assets/assetManager';
 import { slideAngle, tyreSlide } from '@/game/tyreSlide';
 import { clamp } from '@/math/scalar';
-import type { WheelState } from '@/physics/types';
+import type { CarConfig, WheelState } from '@/physics/types';
 import type { Vehicle } from '@/physics/vehicle';
 import { whiteNoise } from './synthEngine';
+import { loopTarget } from './loopTarget';
 
 type Slip = Pick<WheelState, 'kappa' | 'beta' | 'contact' | 'surface'>;
 
@@ -27,6 +28,28 @@ export function skidMix(vehicle: Vehicle, speed: number) {
   return {
     level: Math.max(.7 * skid, .94 * Math.sqrt(slide)) * Math.min(1, speed / 8),
     rate: .9 + .2 * skid + slide * (.05 + .12 * Math.min(1, speed / 30)),
+  };
+}
+
+// 规格未指定：从现有路面录音分出低频滚动声，路缘稍粗，侧滑时让出空间。
+// 仅压到路缘、碎石或草地的车轮贡献左右偏移，普通柏油保持居中。
+export function roadMix(wheels: readonly Pick<WheelState, 'contact' | 'surface'>[],
+  mounts: CarConfig['wheels'], speed: number, skid: number) {
+  let loose = 0, hard = 0, kerb = 0, balance = 0;
+  for (let i = 0; i < wheels.length; i++) {
+    const { contact, surface } = wheels[i];
+    if (!contact) continue;
+    if (surface === 'gravel' || surface === 'grass') loose++;
+    else hard++;
+    if (surface === 'kerb') kerb++;
+    if (surface !== 'asphalt') balance += mounts[i].side === 'left' ? -1 : 1;
+  }
+  const pace = clamp((speed - 2) / 53, 0, 1);
+  return {
+    loose,
+    roll: .36 * pace * ((hard + .5 * kerb) / 4) * (1 - .8 * skid),
+    frequency: 145 + 175 * pace + 240 * kerb / Math.max(1, hard),
+    pan: .32 * balance / Math.max(1, loose + kerb),
   };
 }
 
@@ -67,6 +90,9 @@ const filters: Record<LoopName, BiquadFilterOptions> = {
 export class RaceEffects {
   private readonly loops: Record<LoopName, Loop>;
   private readonly impactNoise: AudioBuffer;
+  private readonly tread: BiquadFilterNode;
+  private readonly treadGain: GainNode;
+  private readonly roadPan?: StereoPannerNode;
   private recordings: EffectRecordings;
   private lastImpactTime = -Infinity;
   private previousGear?: number;
@@ -82,7 +108,17 @@ export class RaceEffects {
         new GainNode(context, { gain: 0 }), now, recorded ? undefined : filters[name]);
     };
     this.loops = { tyre_skid: start('tyre_skid'), surface_gravel: start('surface_gravel') };
-    for (const { gain } of Object.values(this.loops)) gain.connect(bus);
+    // Keep both channels at unity in the centre, including for mono recordings.
+    if (typeof StereoPannerNode !== 'undefined') {
+      this.roadPan = new StereoPannerNode(context, { channelCount: 2, channelCountMode: 'explicit' });
+      this.roadPan.connect(bus);
+    }
+    this.loops.tyre_skid.gain.connect(bus);
+    this.loops.surface_gravel.gain.connect(this.roadPan ?? bus);
+    this.tread = new BiquadFilterNode(context, { type: 'lowpass', frequency: 145, Q: -4 });
+    this.treadGain = new GainNode(context, { gain: 0 });
+    this.tread.connect(this.treadGain).connect(this.roadPan ?? bus);
+    if (recordings.surface_gravel) this.loops.surface_gravel.source.connect(this.tread);
   }
 
   private startLoop(buffer: AudioBuffer, gain: GainNode, now: number, options?: BiquadFilterOptions): Loop {
@@ -105,6 +141,7 @@ export class RaceEffects {
       source.disconnect();
       filter?.disconnect();
       this.loops[name] = this.startLoop(clip, gain, now);
+      if (name === 'surface_gravel') this.loops[name].source.connect(this.tread);
     }
   }
 
@@ -112,7 +149,12 @@ export class RaceEffects {
     const { wheels } = vehicle, now = this.context.currentTime;
     const speed = Math.hypot(...vehicle.vel);
     const skid = skidMix(vehicle, speed);
-    const loose = wheels.filter(wheel => wheel.contact && (wheel.surface === 'gravel' || wheel.surface === 'grass')).length;
+    const { loose, roll, frequency, pan } = roadMix(wheels, vehicle.cfg.wheels, speed, skid.level);
+    if (this.roadPan) loopTarget(this.roadPan.pan, pan, now);
+    if (this.recordings.surface_gravel) {
+      loopTarget(this.tread.frequency, frequency, now);
+      loopTarget(this.treadGain.gain, roll, now);
+    }
     this.setLoop('tyre_skid', skid.level, skid.rate, now);
     this.setLoop('surface_gravel', loose / 4 * Math.min(1, speed / 20) * .6, .8 + .4 * Math.min(1, speed / 30), now);
 
@@ -126,8 +168,8 @@ export class RaceEffects {
 
   private setLoop(name: LoopName, level: number, rate: number, now: number) {
     const { source, gain } = this.loops[name];
-    gain.gain.setTargetAtTime(level, now, .03);
-    source.playbackRate.setTargetAtTime(rate, now, .03);
+    loopTarget(gain.gain, level, now);
+    loopTarget(source.playbackRate, rate, now);
   }
 
   private play(name: BurstName, level: number, now: number) {
@@ -156,6 +198,9 @@ export class RaceEffects {
   }
 
   stop() {
+    this.roadPan?.disconnect();
+    this.tread.disconnect();
+    this.treadGain.disconnect();
     for (const { source, gain } of Object.values(this.loops)) {
       source.stop();
       gain.disconnect();

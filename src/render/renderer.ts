@@ -111,6 +111,7 @@ export class RaceRenderer {
   prepareScene(scene: THREE.Scene, menu: boolean | 'race' = false) {
     if (this.renderer.getContext().isContextLost()) throw new Error('WebGL context is lost');
     this.setScene(scene, menu);
+    this.composer!.warmLaunch();
     const previous = this.renderer.getRenderTarget();
     // Compile the same linear HDR shaders used by RenderPass on the first frame.
     this.renderer.setRenderTarget(this.composer!.inputBuffer);

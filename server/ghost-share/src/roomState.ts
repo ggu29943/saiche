@@ -1,7 +1,7 @@
 // 房间规则只依赖持久化数据和调用者提供的服务器时间，不持有连接、存储或定时器。
 import {
   COUNTDOWN_MS, DROP_GRACE_MS, FINISH_WINDOW_MS, LOAD_TIMEOUT_MS, MAX_PLAYERS, PAUSE_MAX_MS, RESUME_COUNTDOWN_MS,
-  raceElapsed, type ClientMessage, type ErrorCode, type PlayerInfo, type RoomInfo,
+  isFrozen, raceElapsed, type ClientMessage, type ErrorCode, type PlayerInfo, type ResultRow, type RoomInfo,
 } from '../../../src/net/protocol';
 
 const EMPTY_ROOM_MS = 10 * 60_000;
@@ -10,6 +10,9 @@ type RoomCommand = Exclude<ClientMessage, { type: 'hello' | 'ping' | 'state' | '
 
 export interface StoredRoom {
   room: RoomInfo;
+  /** Private server state: never serialize either field as part of the public room snapshot. */
+  resumeTokens?: Record<string, string>;
+  raceRows?: ResultRow[];
   deadlines: {
     load?: number; go?: number; finish?: number; empty?: number; drop: Record<string, number>;
     /** 房主暂停太久时自动继续；恢复倒数结束时收尾。 */
@@ -18,7 +21,17 @@ export interface StoredRoom {
 }
 
 export class RoomState {
-  constructor(readonly data: StoredRoom) {}
+  constructor(readonly data: StoredRoom) {
+    // A pre-upgrade room has no resume credentials. Never grant its old slots by ID alone.
+    data.resumeTokens ??= {};
+    if (data.room.phase !== 'lobby' && !data.raceRows) {
+      data.raceRows = data.room.players.filter(p => p.status !== 'lobby').map(RoomState.resultRow);
+    }
+  }
+
+  private static resultRow({ id, name, car, slot, place, raceMs }: PlayerInfo): ResultRow {
+    return { id, name, car, slot, place, raceMs };
+  }
 
   static create(code: string, now: number) {
     return new RoomState({
@@ -38,10 +51,12 @@ export class RoomState {
     return times.length ? Math.min(...times) : undefined;
   }
 
-  join(name: string, playerId: string | undefined, newId: () => string): PlayerInfo | 'in_progress' | 'full' {
+  join(name: string, playerId: string | undefined, newId: () => string, resumeToken?: string): PlayerInfo | 'in_progress' | 'full' | 'bad_message' {
     const { room, deadlines } = this.data;
     let player = playerId ? room.players.find(item => item.id === playerId) : undefined;
     if (player) {
+      // The public roster identifies a slot, not its owner.
+      if (!resumeToken || this.data.resumeTokens?.[player.id] !== resumeToken) return 'bad_message';
       player.connected = true;
       player.name = name;
       delete deadlines.drop[player.id];
@@ -52,6 +67,7 @@ export class RoomState {
         id: newId(), name, car: 'hatch', paint: 0, ready: false, connected: true,
         status: 'lobby', slot: room.players.length, place: null, raceMs: null,
       };
+      this.data.resumeTokens![player.id] = crypto.randomUUID();
       room.players.push(player);
     }
     if (!room.players.some(item => item.id === room.host && item.connected)) room.host = player.id;
@@ -87,6 +103,7 @@ export class RoomState {
         room.goAt = null;
         Object.assign(room, { pausedAt: null, resumeAt: null, pausedMs: 0 });
         racers.forEach((item, slot) => Object.assign(item, { status: 'loading', slot, place: null, raceMs: null }));
+        this.data.raceRows = racers.map(RoomState.resultRow);
         deadlines.load = now + LOAD_TIMEOUT_MS;
         break;
       }
@@ -97,9 +114,19 @@ export class RoomState {
         break;
       case 'finish': {
         if ((room.phase !== 'racing' && room.phase !== 'countdown') || player.status !== 'racing' || room.goAt === null || now < room.goAt) return;
+        if ((message.race !== undefined && message.race !== room.race) || isFrozen(room, now)) return;
+        this.settlePause(now);
+        // A delayed alarm cannot extend an already expired finish window.
+        if (deadlines.finish !== undefined && now >= deadlines.finish) {
+          this.finishRace(now);
+          return 'changed';
+        }
+        const rows = this.data.raceRows;
+        const row = rows?.find(item => item.id === player.id);
+        if (!rows || !row || row.place !== null) return;
         player.status = 'finished';
-        player.raceMs = Math.max(0, Math.round(raceElapsed(room, now)));
-        player.place = room.players.filter(item => item.status === 'finished').length;
+        player.raceMs = row.raceMs = Math.max(0, Math.round(raceElapsed(room, now)));
+        player.place = row.place = 1 + rows.reduce((max, item) => Math.max(max, item.place ?? 0), 0);
         deadlines.finish ??= now + FINISH_WINDOW_MS;
         this.checkProgress(now);
         break;
@@ -156,10 +183,9 @@ export class RoomState {
   private finishRace(now: number) {
     const { room, deadlines } = this.data;
     for (const item of room.players) if (item.status === 'racing') this.dnf(item);
-    const rows = room.players
-      .filter(item => item.status === 'finished' || item.status === 'dnf')
-      .sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity))
-      .map(({ id, name, car, slot, place, raceMs }) => ({ id, name, car, slot, place, raceMs }));
+    // Keep all starters, even after they leave the room. Unfinished slots are DNF.
+    const rows = [...(this.data.raceRows ?? [])].sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity));
+    delete this.data.raceRows;
     room.results = { race: room.race, track: room.track, laps: room.laps, rows };
     room.phase = 'lobby';
     room.goAt = null;
@@ -195,6 +221,7 @@ export class RoomState {
     const { room, deadlines } = this.data;
     if (room.host === player.id) this.startResume(now);
     room.players = room.players.filter(item => item.id !== player.id);
+    if (this.data.resumeTokens) delete this.data.resumeTokens[player.id];
     delete deadlines.drop[player.id];
     if (room.host === player.id) room.host = room.players.find(item => item.connected)?.id ?? room.players[0]?.id ?? '';
     this.checkProgress(now);

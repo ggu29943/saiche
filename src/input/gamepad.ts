@@ -22,7 +22,10 @@ export class GamepadInput {
 
   get active() {
     const pad = this.current;
-    return Boolean(pad && (pad.axes.some(axis => Math.abs(axis) > .25) || this.previous.some(Boolean)));
+    if (!pad) return false;
+    // 设备切换采用与实际驾驶意图相同的死区，轻推方向或扳机也能接管。
+    const { steer, throttle, brake } = this.intent();
+    return Boolean(steer || throttle || brake || pad.axes.some(axis => Math.abs(axis) > .25) || this.previous.some(Boolean));
   }
 
   poll() {

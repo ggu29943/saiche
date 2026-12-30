@@ -33,7 +33,7 @@ describe('cloud save', () => {
     target.setItem('apex.best.v1.valley.hatch', 'old');
     target.setItem('apex.update.dismissed', '1.3.2');
     target.setItem('other.app', 'keep');
-    applySave(save, target);
+    expect(applySave(save, target)).toBe('restored');
     expect(target.getItem('apex.best.v1.coast.coupe')).toBe('A');
     expect(target.getItem('apex.avatar.v1')).toBe('data:image/jpeg;base64,xx');
     expect(target.getItem('apex.best.v1.valley.hatch')).toBeNull();
@@ -41,10 +41,59 @@ describe('cloud save', () => {
     expect(target.getItem('other.app')).toBe('keep');
   });
 
-  it('rejects broken or foreign files and drops foreign keys', () => {
+  it('rejects malformed or foreign saves before deleting anything', () => {
+    const valid = { format: 'apexline-save', version: 1, game: '1.4.1', savedAt: '2026-12-20T00:00:00Z' };
     expect(parseSave('not json')).toBeNull();
-    expect(parseSave(JSON.stringify({ format: 'x', version: 1, items: {} }))).toBeNull();
-    const save = parseSave(JSON.stringify({ format: 'apexline-save', version: 1, game: '1.4.1', savedAt: '', items: { 'apex.a': '1', evil: '2', 'apex.b': 3 } }));
-    expect(save?.items).toEqual({ 'apex.a': '1' });
+    for (const items of [null, [], 'data', { 'apex.a': 3 }, { evil: '2' }, { 'apex.update.dismissed': '1.4.0' }]) {
+      expect(parseSave(JSON.stringify({ ...valid, items }))).toBeNull();
+    }
+    expect(parseSave(JSON.stringify({ ...valid, format: 'x', items: {} }))).toBeNull();
+    expect(parseSave(JSON.stringify({ ...valid, savedAt: '', items: {} }))).toBeNull();
+    expect(parseSave(JSON.stringify({ ...valid, game: 'garbage', items: {} }))).toBeNull();
+
+    const storage = new MemoryStorage();
+    storage.setItem('apex.best.v1.valley.hatch', 'original');
+    const malformed = { ...packSave(storage), items: [] } as unknown as ReturnType<typeof packSave>;
+    expect(applySave(malformed, storage)).toBe('invalid');
+    expect(storage.getItem('apex.best.v1.valley.hatch')).toBe('original');
+  });
+
+  it('rolls back all changed keys after a partial quota failure', () => {
+    class QuotaStorage extends MemoryStorage {
+      override setItem(key: string, value: string) {
+        if (value === 'too large') throw new Error('QuotaExceededError');
+        super.setItem(key, value);
+      }
+    }
+    const storage = new QuotaStorage();
+    storage.setItem('apex.best.v1.valley.hatch', 'old best');
+    storage.setItem('apex.nickname.v1', 'old name');
+    storage.setItem('apex.update.dismissed', '1.4.0');
+    storage.setItem('other.app', 'keep');
+    const original = packSave(storage).items;
+    const save = { ...packSave(storage), items: {
+      'apex.nickname.v1': 'new name',
+      'apex.best.v1.coast.coupe': 'new best',
+      'apex.avatar.v1': 'too large',
+    } };
+    expect(applySave(save, storage)).toBe('failed');
+    expect(packSave(storage).items).toEqual(original);
+    expect(storage.getItem('apex.best.v1.coast.coupe')).toBeNull();
+    expect(storage.getItem('apex.update.dismissed')).toBe('1.4.0');
+    expect(storage.getItem('other.app')).toBe('keep');
+  });
+
+  it('reports an unavailable storage during rollback distinctly', () => {
+    class BrokenStorage extends MemoryStorage {
+      blocked = false;
+      override setItem(key: string, value: string) {
+        if (this.blocked || value === 'trigger') { this.blocked = true; throw new Error('Blocked'); }
+        super.setItem(key, value);
+      }
+    }
+    const storage = new BrokenStorage();
+    storage.setItem('apex.best.v1.valley.hatch', 'original');
+    const save = { ...packSave(storage), items: { 'apex.avatar.v1': 'trigger' } };
+    expect(applySave(save, storage)).toBe('rollback_failed');
   });
 });

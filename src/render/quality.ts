@@ -11,6 +11,16 @@ export type Quality = keyof typeof QUALITY;
 
 export const initialQuality = (coarse: boolean): Quality => coarse ? 'low' : 'medium';
 
+/** 自动画质已经测出的档位不能被无关设置重置，只响应画质选项变化。 */
+export function watchQualityOption(initial: Quality | 'auto', apply: (option: Quality | 'auto') => void) {
+  let option = initial;
+  return (next: Quality | 'auto') => {
+    if (next === option) return;
+    option = next;
+    apply(next);
+  };
+}
+
 export class AutoQuality {
   private frames = 0;
   private elapsed = 0;

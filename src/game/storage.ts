@@ -28,8 +28,8 @@ export function getString(key: string): string | null {
 }
 
 export function setString(key: string, value: string) {
-  try { localStorage.setItem(key, value); }
-  catch { warnWrite(); }
+  try { localStorage.setItem(key, value); return true; }
+  catch { warnWrite(); return false; }
 }
 
 export function getJSON<T>(key: string): T | null {
@@ -40,6 +40,8 @@ export function getJSON<T>(key: string): T | null {
 }
 
 export function setJSON(key: string, value: unknown) {
-  try { setString(key, JSON.stringify(value)); }
-  catch { warnWrite(); }
+  try {
+    const encoded = JSON.stringify(value);
+    return typeof encoded === 'string' && setString(key, encoded);
+  } catch { warnWrite(); return false; }
 }

@@ -25,25 +25,69 @@ export function packSave(storage: Storage = localStorage, now = new Date()): Sav
   return { format: FORMAT, version: 1, game: version, savedAt: now.toISOString(), items };
 }
 
-/** 读出云端存档；格式不对返回 null。 */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** 读出云端存档；遇到损坏的结构或项目时整份拒绝，不能静默丢掉一部分存档。 */
 export function parseSave(text: string): SaveFile | null {
   try {
-    const data = JSON.parse(text) as Partial<SaveFile>;
-    if (data.format !== FORMAT || data.version !== 1 || !data.items || typeof data.items !== 'object') return null;
+    const data: unknown = JSON.parse(text);
+    if (!isRecord(data) || data.format !== FORMAT || data.version !== 1 ||
+        typeof data.game !== 'string' || !/^\d+\.\d+\.\d+$/.test(data.game) ||
+        typeof data.savedAt !== 'string' || !Number.isFinite(Date.parse(data.savedAt)) ||
+        !isRecord(data.items)) return null;
     const items: Record<string, string> = {};
     for (const [key, value] of Object.entries(data.items)) {
-      if (key.startsWith(STORAGE_PREFIX) && !DEVICE_ONLY.includes(key) && typeof value === 'string') items[key] = value;
+      if (!key.startsWith(STORAGE_PREFIX) || DEVICE_ONLY.includes(key) || typeof value !== 'string') return null;
+      items[key] = value;
     }
-    return { format: FORMAT, version: 1, game: String(data.game ?? ''), savedAt: String(data.savedAt ?? ''), items };
+    return { format: FORMAT, version: 1, game: data.game, savedAt: data.savedAt, items };
   } catch {
     return null;
   }
 }
 
-/** 用云端存档整个替换本机存档（本机多出来的存档项会删掉，和云端完全一致）。 */
-export function applySave(save: SaveFile, storage: Storage = localStorage) {
-  for (const key of keys(storage)) if (!(key in save.items)) storage.removeItem(key);
-  for (const [key, value] of Object.entries(save.items)) storage.setItem(key, value);
+export type RestoreResult = 'restored' | 'failed' | 'rollback_failed' | 'invalid';
+
+/** 同步恢复。localStorage 不支持事务；先取本机快照，写入失败时还原原始键和值。 */
+export function applySave(save: SaveFile, storage: Storage = localStorage): RestoreResult {
+  let validated: SaveFile | null;
+  try { validated = parseSave(JSON.stringify(save)); } catch { return 'invalid'; }
+  if (!validated) return 'invalid';
+  let previous: Record<string, string>;
+  try {
+    previous = packSave(storage).items;
+  } catch {
+    return 'failed';
+  }
+  // 只记录真正成功的写入/删除；失败的单个 Storage 操作本身不会改数据。
+  const changed = new Set<string>();
+  try {
+    for (const key of Object.keys(previous)) {
+      if (previous[key] !== validated.items[key]) {
+        storage.removeItem(key);
+        changed.add(key);
+      }
+    }
+    for (const [key, value] of Object.entries(validated.items)) {
+      if (previous[key] !== value) {
+        storage.setItem(key, value);
+        changed.add(key);
+      }
+    }
+    return 'restored';
+  } catch {
+    // 先释放新数据占用的空间，再写回原数据，避免因配额不足阻止回滚。
+    try {
+      for (const key of changed) storage.removeItem(key);
+      for (const key of changed) if (key in previous) storage.setItem(key, previous[key]);
+      return 'failed';
+    } catch {
+      // 若底层存储已不可用，无法保证回滚成功。绝不能显示为成功或自动刷新。
+      return 'rollback_failed';
+    }
+  }
 }
 
 /** 给人看的一句话摘要，存在云端存档的说明里。 */

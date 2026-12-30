@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { GamepadInput } from '@/input/gamepad';
+import { InputManager } from '@/input/inputManager';
 import { MenuNav, type MenuAction } from '@/ui/dom';
 
 function fakePad(index = 0, mapping: GamepadMappingType = 'standard') {
@@ -76,4 +77,28 @@ test('navigates on D-pad and A/B edges and rearms the stick in its centre band',
   nav.poll(pad);
   nav.dispose();
   expect(actions).toEqual(['confirm', 'down', 'right', 'left', 'confirm', 'back']);
+});
+
+test.each(['steer', 'throttle', 'brake'] as const)('a light %s movement claims the gamepad at its actual driving deadzone', control => {
+  const pad = fakePad();
+  let connected = true;
+  const target = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false }) }) as unknown as Window;
+  const input = new InputManager(target, new GamepadInput(() => [connected ? pad : null]));
+  const axis = control === 'steer';
+  const set = (value: number) => {
+    if (axis) pad.axes[0] = -value;
+    else pad.buttons[control === 'throttle' ? 7 : 6].value = value;
+  };
+  set(axis ? .08 : .04);
+  input.poll();
+  expect(input.activeDevice).toBe('keyboard');
+  set(axis ? .09 : .05);
+  input.poll();
+  expect(input.activeDevice).toBe('gamepad');
+  expect(input.intent()[control]).toBeGreaterThan(0);
+  expect(pad.buttons.every(button => !button.pressed)).toBe(true);
+  connected = false;
+  input.poll();
+  expect(input.activeDevice).toBe('keyboard');
+  input.dispose();
 });

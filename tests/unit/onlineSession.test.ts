@@ -17,7 +17,7 @@ class Socket {
   close(code = 1000) { this.readyState = 3; this.onclose?.({ code }); }
   welcome(room: RoomInfo) {
     this.onopen?.();
-    this.receive({ type: 'welcome', room, you: 'host' });
+    this.receive({ type: 'welcome', room, you: 'host', resumeToken: '00000000-0000-4000-8000-000000000001' });
   }
 }
 
@@ -127,11 +127,64 @@ test('loading across a disconnect sends loaded on the next welcome for that same
   const replacement = Socket.all[1];
   replacement.welcome(room);
   replacement.receive({ type: 'room', room });
-  expect(replacement.sent[0]).toMatchObject({ type: 'hello', playerId: 'host' });
+  expect(replacement.sent[0]).toMatchObject({ type: 'hello', playerId: 'host', resumeToken: '00000000-0000-4000-8000-000000000001' });
   expect(replacement.sent.filter(m => m.type === 'loaded')).toHaveLength(1);
   replacement.close(1006);
   vi.advanceTimersByTime(1000);
   Socket.all[2].welcome({ ...room, race: 2 });
   expect(Socket.all[2].sent.some(m => m.type === 'loaded')).toBe(false);
+  session.leave();
+});
+
+test('finish while disconnected is sent once on same-race welcome and cleared on acknowledgment', async () => {
+  const { session, socket, room } = await join();
+  Object.assign(room, { phase: 'racing', race: 4, goAt: Date.now() - 1000 });
+  room.players[0].status = 'racing';
+  socket.receive({ type: 'room', room });
+  socket.close(1006);
+  session.finish();
+  vi.advanceTimersByTime(1000);
+  const replacement = Socket.all[1];
+  replacement.welcome(room);
+  replacement.receive({ type: 'room', room });
+  expect(replacement.sent.filter(m => m.type === 'finish')).toEqual([{ type: 'finish', race: 4 }]);
+  room.players[0].status = 'finished';
+  replacement.receive({ type: 'room', room });
+  vi.advanceTimersByTime(2100);
+  expect(replacement.sent.filter(m => m.type === 'finish')).toHaveLength(1);
+  session.leave();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test('a pending finish waits through a freeze and never replays into a later race', async () => {
+  const { session, socket, room } = await join();
+  Object.assign(room, { phase: 'racing', race: 7, goAt: Date.now() - 10000, pausedAt: Date.now() });
+  room.players[0].status = 'racing';
+  socket.receive({ type: 'room', room });
+  session.finish();
+  expect(socket.sent.some(m => m.type === 'finish')).toBe(false);
+  room.pausedAt = null;
+  socket.receive({ type: 'room', room });
+  expect(socket.sent.filter(m => m.type === 'finish')).toEqual([{ type: 'finish', race: 7 }]);
+  socket.close(1006);
+  vi.advanceTimersByTime(1000);
+  const replacement = Socket.all[1];
+  replacement.welcome({ ...room, race: 8 });
+  vi.advanceTimersByTime(2500);
+  expect(replacement.sent.some(m => m.type === 'finish')).toBe(false);
+  session.leave();
+});
+
+test('legacy worker without a private credential does not cause a public-id reconnect', async () => {
+  const { session, socket, room } = await join();
+  socket.receive({ type: 'welcome', room, you: 'host' }); // old worker omits resumeToken
+  socket.close(1006);
+  vi.advanceTimersByTime(1000);
+  const replacement = Socket.all[1];
+  replacement.onopen?.();
+  const hello = replacement.sent.find(m => m.type === 'hello');
+  expect(hello).toBeDefined();
+  expect(hello).not.toHaveProperty('playerId');
+  expect(hello).not.toHaveProperty('resumeToken');
   session.leave();
 });

@@ -105,7 +105,11 @@ test('two players race in one room: synced start, remote car, quit and results',
     expect(Math.abs(held.speedKmh)).toBeLessThan(1);
     await guest.page.screenshot({ path: 'test-results/online-paused.png' });
     await expect(guest.page.getByText('比赛仍在进行，只有房主能暂停')).toBeVisible();
-    await guest.page.getByRole('button', { name: '返回比赛' }).click();
+    await guest.page.keyboard.press('ArrowDown');
+    await expect(guest.page.getByRole('button', { name: '退出比赛' })).toBeFocused();
+    await guest.page.keyboard.press('ArrowUp');
+    await expect(guest.page.getByRole('button', { name: '返回比赛' })).toBeFocused();
+    await guest.page.keyboard.press('Enter');
     await screen(guest.page, 'racing');
 
     // 房主暂停 = 所有人一起定住，速度原样保留；只有房主能点继续，倒数 3 秒后一起恢复。

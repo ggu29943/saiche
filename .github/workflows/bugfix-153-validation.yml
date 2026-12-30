@@ -1,0 +1,72 @@
+name: bugfix-153-validation
+
+on:
+  push:
+    branches: ['1.5.3']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bugfix-153-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: bash -n scripts/publish-android.sh
+      - run: npm run build
+      - run: npm run test:unit
+
+  browser-and-local-room:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/ghost-share/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix server/ghost-share
+      - run: npx tsc --noEmit -p server/ghost-share
+      - name: Start local room server
+        run: |
+          (cd server/ghost-share && npx wrangler dev --local --port 8787 > /tmp/apex-room-worker.log 2>&1) &
+          for i in $(seq 1 60); do
+            if curl -s -o /dev/null http://127.0.0.1:8787/; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/apex-room-worker.log
+          exit 1
+      - name: Test local room and ghost service
+        run: |
+          node server/ghost-share/test/rooms.mjs
+          node server/ghost-share/test/smoke.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Browser gameplay and local multiplayer regression
+        env:
+          APEX_ONLINE: http://127.0.0.1:8787
+          VITE_SCENERY_INSPECTION: '1'
+        run: npx playwright test tests/e2e/endless.spec.ts tests/e2e/online.spec.ts tests/e2e/ghosts.spec.ts --project=desktop --trace off
+      - name: Touch input and mobile menus
+        run: npx playwright test tests/e2e/touch.spec.ts --project=mobile --grep "claims touchstart|landscape menus|touch layout" --trace off
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bugfix-153-browser-results
+          path: |
+            test-results/
+            /tmp/apex-room-worker.log
+          if-no-files-found: ignore

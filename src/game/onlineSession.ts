@@ -20,6 +20,9 @@ export class OnlineSession {
   private mesh?: PeerMesh;
   private pendingConfig?: RoomConfig;
   private loadedRace?: number;
+  // Finish occurs once locally. Keep it until the server commits it for this particular player and race.
+  private pendingFinish?: { race: number; player: string; sent: boolean };
+  private finishRetry?: number;
 
   private constructor(readonly client: OnlineClient, room: RoomInfo) { this.room = room; }
 
@@ -68,7 +71,11 @@ export class OnlineSession {
     this.status = status;
     this.lastError = error;
     this.pendingConfig = undefined;
-    if (status !== 'open') this.closeMesh();
+    if (status !== 'open') {
+      this.closeMesh();
+      this.stopFinishRetry();
+      if (this.pendingFinish) this.pendingFinish.sent = false;
+    }
     // welcome 紧接着会送来完整快照。不要先把上一次连接的画面再显示一遍。
     if (status === 'open' && !error) return;
     this.emit();
@@ -88,6 +95,14 @@ export class OnlineSession {
     this.syncMesh();
     // 断网时本地可能已完成预热，重连后只补发同一场、服务器还在等的 loaded。
     if (welcome && this.loadedRace === room.race) this.loaded();
+    const finish = this.pendingFinish;
+    if (finish) {
+      if (!this.canFinish() || finish.race !== room.race || finish.player !== this.you) this.clearFinish();
+      else {
+        if (welcome || this.frozen()) { finish.sent = false; this.stopFinishRetry(); }
+        this.flushFinish();
+      }
+    }
     this.emit();
   }
 
@@ -138,10 +153,32 @@ export class OnlineSession {
 
   /** 每位其他玩家的位置现在走哪条路（调试和测试用）。 */
   paths(): Record<string, Path> { return this.mesh?.paths() ?? {}; }
-  finish() { this.client.send({ type: 'finish' }); }
-  quit() { this.client.send({ type: 'quit' }); }
+  private canFinish() {
+    return (this.room.phase === 'countdown' || this.room.phase === 'racing') && this.me?.status === 'racing';
+  }
+  private stopFinishRetry() { window.clearTimeout(this.finishRetry); this.finishRetry = undefined; }
+  private clearFinish() { this.stopFinishRetry(); this.pendingFinish = undefined; }
+  private flushFinish() {
+    const f = this.pendingFinish;
+    if (!f || f.sent || this.status !== 'open' || this.frozen()) return;
+    f.sent = true;
+    this.client.send({ type: 'finish', race: f.race });
+    // Re-attempt a packet lost before acknowledgment (e.g. message budget), never a different race.
+    this.finishRetry = window.setTimeout(() => {
+      if (this.pendingFinish !== f) return;
+      f.sent = false;
+      this.flushFinish();
+    }, 2000);
+  }
+  finish() {
+    if (!this.canFinish()) return;
+    this.pendingFinish ??= { race: this.room.race, player: this.you, sent: false };
+    this.flushFinish();
+  }
+  quit() { this.clearFinish(); this.client.send({ type: 'quit' }); }
   private closeMesh() { this.mesh?.dispose(); this.mesh = undefined; }
   leave() {
+    this.clearFinish();
     this.closeMesh();
     this.client.close();
     this.remote.clear();

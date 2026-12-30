@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Track } from '@/track/track';
+import { EndlessRailMotion } from '@/game/endlessRailMotion';
+import { get } from '@/game/settings';
 import type { TrackScene } from './trackScene';
 import { RaceRenderer } from './renderer';
 
 export class TrackViewer {
   readonly controls: OrbitControls;
+  private readonly railMotion = new EndlessRailMotion();
   constructor(readonly display: RaceRenderer, readonly track: Track, private readonly level: TrackScene) {
     const { camera, renderer } = this.display;
     this.controls = new OrbitControls(camera, renderer.domElement);
@@ -21,7 +24,10 @@ export class TrackViewer {
   }
   draw(dt: number) {
     this.level.environment.update(this.controls.target, this.display.camera.position);
-    this.level.updateEndless?.(this.controls.target.z,dt);
+    if (this.level.updateEndless) {
+      this.railMotion.advance(dt, get().endlessRail);
+      this.level.updateEndless(this.controls.target.z, dt, 0, false, undefined, this.railMotion);
+    }
     this.level.water?.update(dt);
     this.display.draw(dt);
   }

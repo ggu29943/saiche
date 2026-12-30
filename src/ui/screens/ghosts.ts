@@ -10,6 +10,8 @@ import { menuStrings, S } from '../strings';
 import type { Screen } from './screen';
 
 const copy = S.ghosts;
+const storageFailed = '本机存储空间不足或不可用，操作未保存';
+const errorText = (error: GhostError) => error === 'storage' ? storageFailed : copy.errors[error];
 const isError = (value: unknown): value is GhostError => typeof value === 'string';
 const date = (iso: string) => new Date(iso).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
 
@@ -125,7 +127,7 @@ export class GhostsScreen implements Screen {
 
     const friendRows = friends().map(ghost => {
       const remove = add(button(copy.remove, () => {
-        removeFriend(ghost.code);
+        if (!removeFriend(ghost.code)) { this.say(storageFailed, true); return; }
         this.say(copy.removed);
         this.render();
       }, 'ghost-action ghost-remove'), 'remove-' + ghost.code);
@@ -172,7 +174,7 @@ export class GhostsScreen implements Screen {
     const result = await shareGhost(track, car);
     this.busy = false;
     if (!this.root) return;
-    if (isError(result)) { this.say(copy.errors[result], true); return; }
+    if (isError(result)) { this.say(errorText(result), true); return; }
     this.say(copy.code(result.code));
     this.render();
   }
@@ -185,7 +187,7 @@ export class GhostsScreen implements Screen {
     const result = await importGhost(this.codeInput.value);
     this.busy = false;
     if (!this.root) return;
-    if (isError(result)) { this.say(copy.errors[result], true); return; }
+    if (isError(result)) { this.say(errorText(result), true); return; }
     this.say(copy.imported(result.name));
     this.render();
     this.codeInput.value = '';

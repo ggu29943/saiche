@@ -7,11 +7,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 class Player {
   constructor(name) { this.name = name; this.rooms = []; this.states = []; this.errors = []; this.closed = null; }
-  async connect(code, playerId) {
+  async connect(code, playerId, resumeToken) {
     this.ws = new WebSocket(`${BASE.replace(/^http/, 'ws')}/rooms/${code}/ws`, { headers: { Origin: ORIGIN } });
     this.ws.onmessage = e => {
       const m = JSON.parse(e.data);
-      if (m.type === 'welcome') { this.id = m.you; this.room = m.room; }
+      if (m.type === 'welcome') { this.id = m.you; this.resumeToken = m.resumeToken; this.room = m.room; }
       if (m.type === 'room') { this.room = m.room; this.rooms.push(m.room); }
       if (m.type === 'state') this.states.push(m);
       if (m.type === 'error') this.errors.push(m.code);
@@ -20,7 +20,7 @@ class Player {
     };
     this.ws.onclose = e => { this.closed = e.code; };
     await new Promise((res, rej) => { this.ws.onopen = res; this.ws.onerror = rej; });
-    this.send({ type: 'hello', name: this.name, version: '1.3.0', ...(playerId ? { playerId } : {}) });
+    this.send({ type: 'hello', name: this.name, version: '1.3.0', ...(playerId ? { playerId, resumeToken } : {}) });
     await this.until(() => this.id || this.errors.length || this.closed);
   }
   send(m) { this.ws.send(JSON.stringify(m)); }
@@ -34,6 +34,9 @@ check('create room', res.status === 201 && /^[2-9A-HJ-NP-Z]{5}$/.test(code), cod
 const a = new Player('房主A'), b = new Player('玩家B'), c = new Player('玩家C');
 await a.connect(code); await b.connect(code); await c.connect(code.toLowerCase());
 check('three players joined', a.room.players.length === 3 || (await a.until(() => a.room.players.length === 3)));
+check('each welcome has a distinct private resume credential, never in public snapshots',
+  [a, b, c].every(p => typeof p.resumeToken === 'string' && !JSON.stringify(a.room).includes(p.resumeToken)) &&
+  new Set([a.resumeToken, b.resumeToken, c.resumeToken]).size === 3);
 check('first player is host', a.room.host === a.id);
 check('unknown room rejected', await (async () => { const x = new Player('x'); try { await x.connect('22222'); } catch {} return x.errors.includes('not_found'); })());
 
@@ -97,7 +100,7 @@ await sleep(1500);
 a.send({ type: 'resume' });
 check('resume schedules a 3 s countdown', await b.until(() => b.room.resumeAt !== null) && Math.abs(b.room.resumeAt - Date.now() - 3000) < 1000);
 check('pause settles after countdown', await b.until(() => b.room.pausedAt === null, 6000) && b.room.pausedMs >= 4000, String(b.room.pausedMs));
-b.send({ type: 'finish' });
+b.send({ type: 'finish', race: b.room.race });
 await a.until(() => a.room.players.find(p => p.id === b.id)?.status === 'finished');
 check('finish gives place 1 and server time', a.room.players.find(p => p.id === b.id)?.place === 1);
 const bRaceMs = a.room.players.find(p => p.id === b.id)?.raceMs;
@@ -123,7 +126,7 @@ check('reconnect keeps id (lobby leave removes, so new id expected)', typeof b2.
 b2.send({ type: 'hello', name: '玩家B', version: '1.3.0' });
 check('duplicate hello is rejected', await b2.until(() => b2.errors.includes('bad_message')));
 const replacement = new Player('玩家B');
-await replacement.connect(code, b2.id);
+await replacement.connect(code, b2.id, b2.resumeToken);
 check('new socket replaces the previous one', replacement.id === b2.id && await b2.until(() => b2.closed === 4000));
 replacement.send({ type: 'config', track: 'valley', laps: 5, collisions: false });
 check('replacement keeps its slot and host rights', await replacement.until(() =>

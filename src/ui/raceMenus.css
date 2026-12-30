@@ -46,6 +46,7 @@
 .endless-time input { flex:1; min-width:0; touch-action:pan-x; }
 .endless-time span { min-width:54px; text-align:right; }
 .endless-rail select { flex:1; min-width:0; color:var(--text); background:var(--panel-solid); border:1px solid var(--line); font:inherit; padding:8px; }
+.endless-rail select:is(.is-focused, :focus-visible):not([data-nav="touch"] *) { outline:1px solid var(--accent); outline-offset:4px; }
 
 /* A single short distortion and monochrome cut, never a strobe. */
 #ui > .accretion-transition {

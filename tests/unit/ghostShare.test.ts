@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { TRACKS } from '@/data';
 import { Track } from '@/track/track';
 import { GhostTrack } from '@/game/ghost';
@@ -73,4 +73,25 @@ test('APXG headers respect offsets and reject a list masquerading as a track ide
   const malformed = Uint8Array.from([65, 80, 88, 71, 1, bytes.length, 0, ...bytes, 42]);
   expect(readGhostHeader(malformed)).toBeNull();
   expect(readSharedMeta(malformed)).toBeNull();
+});
+
+
+test('ghost import reports an unavailable local store and leaves existing data intact', async () => {
+  const { importGhost } = await import('@/game/ghostLibrary');
+  const frames = syntheticLap(new Track(TRACKS.valley));
+  const bytes = await encodeSharedGhost({ track: 'valley', car: 'hatch', lapMs: 85000, name: 'Racer', game: '1.5.2', frames });
+  const memory = new Map([['apex.friendGhosts.v1', '[]']]);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.stubGlobal('fetch', async () => new Response(new Uint8Array(bytes)));
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => memory.get(key) ?? null,
+    setItem: () => { throw new Error('QuotaExceededError'); },
+  });
+  try {
+    expect(await importGhost('ABCDEF')).toBe('storage');
+    expect(memory.get('apex.friendGhosts.v1')).toBe('[]');
+  } finally {
+    vi.unstubAllGlobals();
+    warn.mockRestore();
+  }
 });

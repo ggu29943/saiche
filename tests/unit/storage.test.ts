@@ -54,8 +54,8 @@ test('returns null for unavailable reads and warns once if writes fail', () => {
   expect(getString(key)).toBeNull();
   expect(getJSON(key)).toBeNull();
   expect(settings.load()).toEqual(settings.DEFAULT_SETTINGS);
-  expect(() => setString(key, 'saved')).not.toThrow();
-  expect(() => setJSON(key, { version: 1 })).not.toThrow();
+  expect(setString(key, 'saved')).toBe(false);
+  expect(setJSON(key, { version: 1 })).toBe(false);
   expect(warn).toHaveBeenCalledTimes(1);
   expect(settings.update({ showGhost: false }).showGhost).toBe(false);
 });
@@ -75,4 +75,12 @@ test('endless rail selection defaults to ordinary train and persists independent
   expect(settings.load().endlessRail).toBe('highSpeed');
   setJSON(key,{version:1,endlessRail:'invalid'});
   expect(settings.load().endlessRail).toBe('train');
+});
+
+test('reports successful writes and rejects unserializable values without overwriting', () => {
+  expect(setString(key, 'original')).toBe(true);
+  expect(setJSON(key, undefined)).toBe(false);
+  expect(getString(key)).toBe('original');
+  expect(setJSON(key, { quality: 'low' })).toBe(true);
+  expect(getJSON(key)).toEqual({ quality: 'low' });
 });

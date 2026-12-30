@@ -170,3 +170,25 @@ test('local account: corner chip, name and avatar, multiplayer skips the name st
   await expect(page.locator('.lobby-name')).toHaveText('当前名字：大小姐');
   await expect(page.getByRole('textbox', { name: '起个名字' })).toHaveCount(0);
 });
+
+
+test('reports storage failure instead of claiming a friend ghost was saved', async ({ page }) => {
+  await mockServer(page, await friendShare());
+  await page.addInitScript(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'apex.friendGhosts.v1') throw new DOMException('full', 'QuotaExceededError');
+      return original.call(this, key, value);
+    };
+  });
+  await page.goto('/?q=low');
+  await passIntro(page);
+  await openGhosts(page);
+  const code = page.getByRole('textbox', { name: '导入好友幽灵车' });
+  await code.fill('ABCDEF');
+  await code.press('Enter');
+  await expect(page.locator('.ghosts-status')).toHaveText('本机存储空间不足或不可用，操作未保存');
+  await expect(page.locator('.ghost-friend')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('apex.friendGhosts.v1'))).toBeNull();
+  await expect(code).toHaveValue('ABCDEF');
+});

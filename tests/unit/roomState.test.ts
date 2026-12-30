@@ -60,7 +60,7 @@ test('reconnecting cancels the grace deadline, a second drop releases waiting dr
   state.disconnect(guest.id, 20);
   expect(state.nextAlarm()).toBe(20 + DROP_GRACE_MS);
   const restored = new RoomState(structuredClone(state.data));
-  expect(restored.join(guest.name, guest.id, () => 'unused')).toMatchObject({ id: guest.id, connected: true });
+  expect(restored.join(guest.name, guest.id, () => 'unused', state.data.resumeTokens![guest.id])).toMatchObject({ id: guest.id, connected: true });
   expect(restored.nextAlarm()).toBe(LOAD_TIMEOUT_MS);
   restored.disconnect(guest.id, 1000);
   restored.advance(20 + DROP_GRACE_MS);
@@ -106,4 +106,55 @@ test('host loss resumes everyone else and empty rooms expire only after the last
   expect(state.nextAlarm()).toBe(expires);
   expect(state.advance(expires - 1)).toBe('active');
   expect(state.advance(expires)).toBe('expired');
+});
+
+test('a reconnect credential is private, persistent, required and never granted by legacy room data', () => {
+  const { state, guest } = loading();
+  state.disconnect(guest.id, 1);
+  const token = state.data.resumeTokens![guest.id];
+  expect(token).toBeTruthy();
+  expect(JSON.stringify(state.room)).not.toContain(token);
+  const restored = new RoomState(structuredClone(state.data));
+  const before = structuredClone(restored.data);
+  expect(restored.join('Guest', guest.id, () => 'unused')).toBe('bad_message');
+  expect(restored.join('Guest', guest.id, () => 'unused', state.data.resumeTokens!.host)).toBe('bad_message');
+  expect(restored.data).toEqual(before);
+  expect(restored.join('Guest', guest.id, () => 'unused', token)).toMatchObject({ id: guest.id });
+  const legacy = structuredClone(before);
+  delete legacy.resumeTokens;
+  delete legacy.raceRows;
+  expect(new RoomState(legacy).join('Guest', guest.id, () => 'unused', token)).toBe('bad_message');
+});
+
+test('departed winners retain their place through hibernation and the next lobby is not polluted', () => {
+  const { state, host, guest, go } = racing();
+  const race = state.room.race;
+  expect(state.handle(host, { type: 'finish', race: race + 1 }, go + 1)).toBeUndefined();
+  state.handle(host, { type: 'finish', race }, go + 10);
+  expect(state.handle(host, { type: 'finish', race }, go + 11)).toBeUndefined();
+  state.handle(host, { type: 'leave' }, go + 20);
+  const restored = new RoomState(structuredClone(state.data));
+  const onlyGuest = restored.room.players[0];
+  restored.handle(onlyGuest, { type: 'finish', race }, go + 30);
+  expect(restored.room.results?.rows).toMatchObject([
+    { id: host.id, place: 1, raceMs: 10 }, { id: guest.id, place: 2, raceMs: 30 },
+  ]);
+  expect(restored.room.players).toHaveLength(1);
+  expect(onlyGuest.ready).toBe(false);
+  restored.handle(onlyGuest, { type: 'start' }, go + 40);
+  expect(restored.data.raceRows).toMatchObject([{ id: guest.id, place: null }]);
+});
+
+test('replayed finish never bypasses a pause, the resume countdown or the finish deadline', () => {
+  const { state, host, guest, go } = racing();
+  const finish = { type: 'finish', race: state.room.race } as const;
+  state.handle(host, { type: 'pause' }, go + 50);
+  expect(state.handle(guest, finish, go + 51)).toBeUndefined();
+  state.handle(host, { type: 'resume' }, go + 60);
+  const resume = go + 60 + RESUME_COUNTDOWN_MS;
+  expect(state.handle(guest, finish, resume - 1)).toBeUndefined();
+  state.handle(guest, finish, resume + 10);
+  expect(guest.raceMs).toBe(60);
+  state.handle(host, finish, resume + FINISH_WINDOW_MS + 11); // delayed alarm
+  expect(state.room.results?.rows).toMatchObject([{ id: guest.id, place: 1 }, { id: host.id, place: null }]);
 });

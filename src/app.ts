@@ -9,7 +9,7 @@ import { Track } from './track/track';
 import { AssetManager } from './assets/assetManager';
 import { buildRaceScene, type LoadProgress, type RaceScene } from './game/raceScene';
 import type { CarConfig } from './physics/types';
-import { AutoQuality, initialQuality, type Quality } from './render/quality';
+import { AutoQuality, initialQuality, watchQualityOption, type Quality } from './render/quality';
 import * as settings from './game/settings';
 import { DriveScene, type Opponent } from './game/driveScene';
 import type { OnlineSession } from './game/onlineSession';
@@ -125,9 +125,10 @@ export class App {
       window.setTimeout(() => this.startup.finish(), 20000);
     }
     let defaultCamera = saved.camera;
+    const qualityChanged = watchQualityOption(saved.quality, this.applyQuality);
     settings.onChange(next => {
       this.audio.setVolume(next.volume);
-      this.applyQuality(next);
+      qualityChanged(next.quality);
       if (defaultCamera !== next.camera && this.drive?.race?.phase === 'racing') {
         this.drive.camera.mode = next.camera;
         this.drive.camera.reset();
@@ -390,11 +391,11 @@ export class App {
     return this.forced ?? (quality === 'auto' ? initialQuality(this.coarse) : quality);
   }
 
-  private applyQuality = (next: settings.Settings) => {
+  private applyQuality = (option: settings.QualityLevel) => {
     if (this.forced || !this.drive) return;
-    const tier = this.targetQuality(next.quality);
-    if (next.quality !== 'auto' || this.demo) this.sampler = undefined;
-    else this.sampler ??= new AutoQuality(this.coarse);
+    const tier = this.targetQuality(option);
+    if (option !== 'auto' || this.demo) this.sampler = undefined;
+    else this.sampler = new AutoQuality(this.coarse);
     if (this.display?.quality !== tier) {
       this.clearPreloads();
       this.drive.setQuality(tier);

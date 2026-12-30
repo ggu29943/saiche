@@ -53,7 +53,14 @@ export class DriveScene {
   /** 联机比赛（1.3.0）：有它时按发车格起步、按服务器时间发车、显示其他玩家。 */
   online?: OnlineRace;
   /** 仅打开本地菜单时比赛照常计时，松油门、踩刹车、忽略按键。 */
-  hold = false;
+  private holding = false;
+  get hold() { return this.holding; }
+  set hold(hold: boolean) {
+    if (this.holding === hold) return;
+    this.holding = hold;
+    // 仅释放/恢复驾驶输入，不停止比赛或重置物理时钟。
+    this.clearControls();
+  }
   private readonly reduced = matchMedia('(prefers-reduced-motion: reduce)');
   private brake = 0;
   throttleInput = 0;
@@ -198,11 +205,15 @@ export class DriveScene {
     }
   }
 
-  private clearInput() {
+  private clearControls() {
     this.orbitPointer?.cancel();
-    this.input?.setEnabled(!this.frozen && !this.suspended && !this.personalPaused);
+    this.input?.setEnabled(!this.frozen && !this.suspended && !this.personalPaused && !this.hold);
     this.smoothing = new InputSmoothing();
     this.shifts.length = 0;
+  }
+
+  private clearInput() {
+    this.clearControls();
     this.pendingSteps = 0;
     this.previousRemainder = this.world.accumulator;
     this.physicsTime = performance.now();
@@ -284,7 +295,7 @@ export class DriveScene {
     this.camera.reset();
     this.shifts.length = 0;
     this.lapInvalid = true;
-    this.race?.timer.invalidate('reset');
+    this.race?.timer.invalidate('reset', this.vehicle.pos);
     this.upsideDownSteps = 0;
     this.nextResetStep = this.elapsedSteps + Math.round(RESET_COOLDOWN_S / PHYSICS_DT);
   }

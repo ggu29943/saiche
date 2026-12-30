@@ -151,6 +151,17 @@ export class Vehicle implements VehicleState {
     const drivenOmega = driven.reduce((sum, i) => sum + this.wheels[i].omega, 0) / driven.length;
     let { throttle, brake } = inp;
     if (assists.autoGear) {
+      // Manual neutral can persist when switching assists (also on touch takeover).
+      // Recover the direction of travel, selecting an appropriate forward ratio
+      // when coasting quickly so that engaging drive does not force a redline.
+      if (this.gear === 0 && this.shiftTimer === 0) {
+        const wheelRpm = Math.abs(drivenOmega) * 60 / (2 * Math.PI);
+        const forward = gearbox.ratios.findIndex(r => wheelRpm * r * gearbox.final <= gearbox.autoUpRpm);
+        this.gear = speed < -0.5 ? -1 : forward < 0 ? gearbox.ratios.length : forward + 1;
+        this.revTimer = 0;
+        this.sinceShift = 0;
+        this.shiftTimer = gearbox.shiftTime;
+      }
       if (this.gear > 0 && speed < 0.5 && brake > 0.5 && throttle < 0.05) {
         this.revTimer += dt;
         if (this.revTimer > 0.3) {
@@ -194,7 +205,10 @@ export class Vehicle implements VehicleState {
     if (this.rpm >= engine.limiterRpm) this.limiterCut = true;
     else if (this.rpm < engine.limiterRpm - 200) this.limiterCut = false;
     if (assists.tcs) {
-      const maxSlip = Math.max(...driven.map(i => this.wheels[i].kappa));
+      // kappa is signed in the wheel's forward frame. Driving in reverse spins
+      // the tyre in the negative direction, so normalize to the driven direction.
+      const driveDirection = this.gear < 0 ? -1 : 1;
+      const maxSlip = Math.max(...driven.map(i => this.wheels[i].kappa * driveDirection));
       const target = clamp(1 - 2.5 * (maxSlip / this.kp - 1.05), 0.25, 1);
       this.tcsScale += (target - this.tcsScale) * Math.min(1, 20 * dt);
     } else {
@@ -238,8 +252,10 @@ export class Vehicle implements VehicleState {
     brakeTorque[3] += handBrake;
     for (const [i, w] of this.wheels.entries()) {
       if (assists.abs && brake > 0 && w.contact) {
-        if (w.kappa < -this.kp) w.absScale = Math.max(0.1, w.absScale - 12 * dt);
-        else if (w.kappa > -0.7 * this.kp) w.absScale = Math.min(1, w.absScale + 4 * dt);
+        // Braking slip is opposite travel in either direction.
+        const slip = w.kappa * (w.vx < 0 ? -1 : 1);
+        if (slip < -this.kp) w.absScale = Math.max(0.1, w.absScale - 12 * dt);
+        else if (slip > -0.7 * this.kp) w.absScale = Math.min(1, w.absScale + 4 * dt);
       } else {
         w.absScale = 1;
       }

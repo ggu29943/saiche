@@ -49,6 +49,7 @@ export class OnlineClient {
   /** 最近几次对时样本：[往返时间, 时钟差]。取往返最短的那次，最不受网络抖动影响。 */
   private samples: [number, number][] = [];
   private offset = 0;
+  private resumeToken?: string;
   you = '';
   room?: RoomInfo;
 
@@ -88,9 +89,17 @@ export class OnlineClient {
     this.events.status(this.retries ? 'reconnecting' : 'connecting');
     socket.onopen = () => {
       if (socket !== this.socket) return;
-      let playerId = this.you || undefined;
-      try { playerId ??= sessionStorage.getItem(playerKey(this.code)) ?? undefined; } catch { /* 隐私模式 */ }
-      this.raw({ type: 'hello', name: this.name, playerId, version });
+      // Legacy ID-only data is not a credential. Without the complete pair, join as a new player.
+      let playerId = this.you || undefined, resumeToken = this.resumeToken;
+      if (!playerId) {
+        try {
+          const saved = JSON.parse(sessionStorage.getItem(playerKey(this.code)) ?? 'null');
+          if (typeof saved?.id === 'string' && typeof saved?.token === 'string' && /^[0-9a-f-]{36}$/i.test(saved.token)) {
+            playerId = saved.id; resumeToken = saved.token;
+          }
+        } catch { /* legacy value or private browsing */ }
+      }
+      this.raw({ type: 'hello', name: this.name, version, ...(playerId && resumeToken ? { playerId, resumeToken } : {}) });
       this.ping();
     };
     socket.onmessage = event => {
@@ -102,8 +111,13 @@ export class OnlineClient {
         case 'welcome':
           window.clearTimeout(this.welcomeTimer);
           this.you = message.you;
+          this.resumeToken = typeof message.resumeToken === 'string' && /^[0-9a-f-]{36}$/i.test(message.resumeToken) ? message.resumeToken : undefined;
           this.retries = 0;
-          try { sessionStorage.setItem(playerKey(this.code), message.you); } catch { /* 隐私模式 */ }
+          try {
+            // An old worker still permits fresh play; do not fall back to ID-only reconnect.
+            if (this.resumeToken) sessionStorage.setItem(playerKey(this.code), JSON.stringify({ id: this.you, token: this.resumeToken }));
+            else sessionStorage.removeItem(playerKey(this.code));
+          } catch { /* memory credentials still allow reconnect */ }
           this.room = message.room;
           this.events.status('open');
           this.events.room(message.room, true);

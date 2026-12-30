@@ -41,7 +41,7 @@ export class PauseScreen implements Screen {
     const track = this.race()?.track;
     if (track?.data.endless) {
       const summary = this.root.querySelector('.pause-summary')!;
-      summary.textContent = '已行驶 '+(Math.abs(timer?.lapDist ?? 0)/1000).toFixed(2)+' km';
+      summary.textContent = '已行驶 '+((timer?.distanceTravelled ?? 0)/1000).toFixed(2)+' km';
       if(track.accretion){
         summary.textContent='吸积盘 · '+summary.textContent;
       } else {
@@ -66,9 +66,7 @@ export class PauseScreen implements Screen {
         rail.addEventListener('change',()=>{
           if(!this.traveling)settings.update({endlessRail:rail.value as settings.EndlessRail});
         });
-        rail.addEventListener('keydown',event=>{
-          if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Enter',' '].includes(event.key))event.stopPropagation();
-        });
+        // 上下方向键在菜单项间切换，左右在 onAction 中选择车型；鼠标/触屏仍使用原生选择框。
         summary.after(h('label',{class:'endless-rail'},[S.settings.endlessRail,rail]));
       }
     }
@@ -114,7 +112,7 @@ export class PauseScreen implements Screen {
     if(!online&&this.race()?.track.accretion&&this.portal)choices.splice(1,0,button('返回公路',()=>this.travel(false),'main-menu-button pause-choice'));
     this.root.querySelector('.pause-actions')!.replaceChildren(...choices);
     this.focus?.dispose();
-    this.focus = new FocusList(choices);
+    this.focus = new FocusList([...choices, ...this.root.querySelectorAll<HTMLElement>('.endless-time input, .endless-rail select')]);
     this.focus.focus(0);
   }
 
@@ -135,7 +133,20 @@ export class PauseScreen implements Screen {
   onAction(action: MenuAction) {
     if(this.traveling)return;
     if (action === 'up' || action === 'down') this.focus?.move(action === 'up' ? -1 : 1);
-    if (action === 'confirm') this.focus?.confirm();
+    const current = this.focus?.current;
+    const direction = action === 'left' ? -1 : action === 'right' ? 1 : 0;
+    if (current instanceof HTMLInputElement && current.type === 'range') {
+      if (direction) {
+        const previous = current.value;
+        if (direction > 0) current.stepUp(); else current.stepDown();
+        if (current.value !== previous) current.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    } else if (current instanceof HTMLSelectElement) {
+      const previous = current.selectedIndex;
+      if (direction) current.selectedIndex = Math.max(0, Math.min(current.options.length - 1, previous + direction));
+      else if (action === 'confirm') current.selectedIndex = (previous + 1) % current.options.length;
+      if (current.selectedIndex !== previous) current.dispatchEvent(new Event('change', { bubbles: true }));
+    } else if (action === 'confirm') this.focus?.confirm();
     if (action === 'back' && this.canResume) this.choose('racing');
   }
 

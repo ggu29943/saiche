@@ -121,13 +121,14 @@ export class RaceRoom extends DurableObject<Env> {
       if (message.type === 'leave') ws.close(1000, 'left');
       await this.publish(state);
     } else if (result) this.send(ws, { type: 'error', code: result });
+    else if (message.type === 'finish') this.send(ws, { type: 'room', room: state.room });
   }
 
   private async hello(ws: WebSocket, state: RoomState, message: Extract<ClientMessage, { type: 'hello' }>) {
-    const player = state.join(message.name, message.playerId, () => crypto.randomUUID());
+    const player = state.join(message.name, message.playerId, () => crypto.randomUUID(), message.resumeToken);
     if (typeof player === 'string') {
       this.send(ws, { type: 'error', code: player });
-      ws.close(player === 'full' ? 4429 : 4409, player);
+      ws.close(player === 'full' ? 4429 : player === 'bad_message' ? 4400 : 4409, player);
       return;
     }
     // 顶替的旧连接不得再发消息，其迟到的 close 事件也不能把新连接判为掉线。
@@ -137,7 +138,7 @@ export class RaceRoom extends DurableObject<Env> {
     }
     ws.serializeAttachment({ id: player.id } satisfies Attachment);
     await this.save(state);
-    this.send(ws, { type: 'welcome', you: player.id, room: state.room });
+    this.send(ws, { type: 'welcome', you: player.id, resumeToken: state.data.resumeTokens![player.id], room: state.room });
     this.broadcast({ type: 'room', room: state.room }, ws);
   }
 

@@ -17,7 +17,7 @@ type TrackId = TrackData['id'];
 type CarId = CarConfig['id'];
 export interface FriendGhost extends SharedGhostMeta { code: string; importedIso: string; data: string }
 interface ShareCache { lapMs: number; name: string; code: string; expiresAt: string }
-export type GhostError = 'network' | 'not_found' | 'invalid' | 'rate_limited' | 'no_ghost' | 'too_large';
+export type GhostError = 'network' | 'not_found' | 'invalid' | 'rate_limited' | 'no_ghost' | 'too_large' | 'storage';
 
 const friendsKey = STORAGE_PREFIX + 'friendGhosts.v1';
 const nicknameKey = STORAGE_PREFIX + 'nickname.v1';
@@ -51,7 +51,7 @@ export function friends(): FriendGhost[] {
 export const friendsOn = (track: TrackId) => friends().filter(ghost => ghost.track === track);
 
 export function removeFriend(code: string) {
-  setJSON(friendsKey, friends().filter(ghost => ghost.code !== code));
+  return setJSON(friendsKey, friends().filter(ghost => ghost.code !== code));
 }
 
 export async function friendFrames(ghost: FriendGhost) {
@@ -75,12 +75,14 @@ export async function importGhost(text: string): Promise<FriendGhost | GhostErro
   if (!code) return 'not_found';
   const response = await request('/ghosts/' + code);
   if (typeof response === 'string') return response;
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  let bytes: Uint8Array;
+  try { bytes = new Uint8Array(await response.arrayBuffer()); }
+  catch { return 'network'; }
   const shared = await decodeSharedGhost(bytes);
   if (!shared) return 'invalid';
   const { frames: _frames, ...meta } = shared;
   const ghost: FriendGhost = { ...meta, code, importedIso: new Date().toISOString(), data: toBase64(bytes) };
-  setJSON(friendsKey, [ghost, ...friends().filter(item => item.code !== code)]);
+  if (!setJSON(friendsKey, [ghost, ...friends().filter(item => item.code !== code)])) return 'storage';
   return ghost;
 }
 

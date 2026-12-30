@@ -69,3 +69,12 @@ test('host pause freezes the shared race clock and the resume countdown restarts
   expect(parseClient('{"type":"pause"}')).toEqual({ type: 'pause' });
   expect(parseClient('{"type":"resume"}')).toEqual({ type: 'resume' });
 });
+
+test('accepts a tagged race finish and a private resume credential, rejects malformed fields', () => {
+  const hello = { type: 'hello', name: 'Amy', version: '1.5.3', playerId: '12345678',
+    resumeToken: '00000000-0000-4000-8000-000000000001' };
+  expect(parseClient(JSON.stringify(hello))).toEqual(hello);
+  expect(parseClient(JSON.stringify({ ...hello, resumeToken: 10 }))).toBeNull();
+  expect(parseClient('{"type":"finish","race":2}')).toEqual({ type: 'finish', race: 2 });
+  for (const race of [0, -1, 1.1, '2', null]) expect(parseClient(JSON.stringify({ type: 'finish', race }))).toBeNull();
+});

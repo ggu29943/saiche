@@ -128,7 +128,7 @@ export class Hud {
     const {timer}=race;
     const {lap,current,last,best}=this.laps;
     const online=this.drive.online;
-    if (this.drive.track.data.endless) { text(lap,'自由驾驶 · '+formatLap(timer.raceTime*1000)); text(current,(Math.abs(timer.lapDist)/1000).toFixed(2)+' km'); }
+    if (this.drive.track.data.endless) { text(lap,'自由驾驶 · '+formatLap(timer.raceTime*1000)); text(current,(timer.distanceTravelled/1000).toFixed(2)+' km'); }
     else { text(lap,online?S.online.lap(timer.lap,online.laps):S.hud.lap(timer.lap)); text(current,formatLap(timer.lapTime*1000)); }
     const previous=timer.laps.at(-1);
     text(last,previous?formatLap(previous.timeMs):S.empty);

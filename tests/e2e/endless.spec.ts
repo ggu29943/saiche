@@ -43,7 +43,40 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   expect(trainBefore.speedKmh).toBeLessThan(100);
   await page.waitForTimeout(500);
   expect((await page.evaluate(()=>window.__apex.state().endlessRail))!).toEqual(trainBefore);
-  await rail.selectOption('highSpeed');
+  // 模拟标准手柄的真实浏览器 Gamepad API，验证暂停页能上下聚焦、左右调节两个控件。
+  await page.evaluate(() => {
+    const pad = { index: 0, id: 'test pad', mapping: 'standard', connected: true, axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0, touched: false })) };
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pad] });
+    window.addEventListener('test-pause-pad', event => {
+      const { index, pressed } = (event as CustomEvent<{ index: number; pressed: boolean }>).detail;
+      pad.buttons[index].pressed = pressed;
+      pad.buttons[index].value = Number(pressed);
+    });
+  });
+  const padPress = (index: number) => page.evaluate(async index => {
+    const send = (pressed: boolean) => window.dispatchEvent(new CustomEvent('test-pause-pad', { detail: { index, pressed } }));
+    const frames = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    send(true); await frames(); send(false); await frames();
+  }, index);
+  await padPress(12);
+  await expect(rail).toBeFocused();
+  await padPress(12);
+  const pausedTime = page.getByRole('slider', { name: '地图时间' });
+  await expect(pausedTime).toBeFocused();
+  const timeBefore = Number(await pausedTime.inputValue()), step = timeBefore < 24 ? .25 : -.25;
+  await padPress(step > 0 ? 15 : 14);
+  await expect(pausedTime).toHaveValue(String(timeBefore + step));
+  await padPress(step > 0 ? 14 : 15);
+  await expect(pausedTime).toHaveValue(String(timeBefore));
+  await padPress(13);
+  await expect(rail).toBeFocused();
+  await padPress(15);
+  await expect(rail).toHaveValue('highSpeed');
+  await padPress(0);
+  await expect(rail).toHaveValue('train');
+  await padPress(0);
+  await expect(rail).toHaveValue('highSpeed');
   await page.waitForFunction(()=>window.__apex.state().endlessRail?.rail==='highSpeed');
   const high=(await page.evaluate(()=>window.__apex.state().endlessRail))!;
   expect(high.speedKmh).toBeCloseTo(trainBefore.speedKmh,5);

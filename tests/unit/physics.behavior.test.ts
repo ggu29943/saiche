@@ -67,3 +67,48 @@ test.each(CAR_IDS)('%s stays finite under three seeds of random inputs for 60 se
     }
   }
 });
+
+test('switching manual neutral to automatic engages drive instead of staying in N', () => {
+  const car = new Vehicle(CARS.hatch);
+  const manual = { ...idle, assists: { ...idle.assists, autoGear: false } };
+  for (let i = 0; i < 480; i++) car.step(manual);
+  car.step({ ...manual, shift: -1 });
+  expect(car.gear).toBe(0);
+  for (let i = 0; i < 720; i++) car.step({ ...idle, throttle: 1 });
+  expect(car.gear).toBeGreaterThan(0);
+  expect(car.speedKmh()).toBeGreaterThan(5);
+});
+
+test('automatic mode selects an appropriate ratio when engaging drive at speed', () => {
+  const car = new Vehicle(CARS.hatch);
+  car.gear = 0;
+  car.vel = [0, 0, 36];
+  for (const wheel of car.wheels) wheel.omega = 36 / car.cfg.wheel.radius;
+  const wheelRpm = 36 / car.cfg.wheel.radius * 60 / (2 * Math.PI);
+  const suitable = car.cfg.gearbox.ratios.findIndex(r => wheelRpm * r * car.cfg.gearbox.final <= car.cfg.gearbox.autoUpRpm);
+  car.step(idle);
+  expect(car.gear).toBe(suitable < 0 ? car.cfg.gearbox.ratios.length : suitable + 1);
+  expect(car.gear).toBeGreaterThan(1);
+});
+
+test('TCS and ABS act on reverse spin and lockup rather than only forward slip', () => {
+  const car = new Vehicle(CARS.hatch);
+  const manual = { ...idle, assists: { ...idle.assists, autoGear: false } };
+  for (let i = 0; i < 480; i++) car.step(manual);
+  car.gear = -1;
+  car.vel = [0, 0, -10];
+  for (const wheel of car.wheels) {
+    wheel.omega = -20 / car.cfg.wheel.radius;
+    wheel.kappa = -1.2;
+  }
+  car.step({ ...manual, throttle: 1 });
+  expect(car.tcsScale).toBeLessThan(1);
+
+  car.vel = [0, 0, -10];
+  for (const wheel of car.wheels) {
+    wheel.omega = 0;
+    wheel.kappa = 1.2;
+  }
+  car.step({ ...manual, brake: 1 });
+  expect(car.wheels.every(wheel => wheel.absScale < 1)).toBe(true);
+});

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { TRACKS } from '@/data';
+import { ENDLESS_TRACK, TRACKS } from '@/data';
 import { LapTimer, type LapEvent } from '@/game/lapTimer';
 import { pmod } from '@/math/scalar';
 import { Track } from '@/track/track';
@@ -63,4 +63,22 @@ test('a reset invalidates one lap and leaving the track does not', () => {
   expect(timer.laps).toHaveLength(0);
   expect(timer.fastestValidLap).toBeUndefined();
   expect(timer.invalid).toBe(false);
+});
+
+test('endless distance counts actual horizontal travel, not displacement or teleports', () => {
+  const timer = new LapTimer(new Track(ENDLESS_TRACK));
+  timer.step(1, 12, [10, 0, 12]); // countdown is not driving
+  expect(timer.distanceTravelled).toBe(0);
+  timer.start([0, 0, 0]);
+  timer.step(.01, 4, [3, 10, 4]); // 3-4-5 across the road; ignore height
+  timer.step(.01, 0, [0, 0, 0]); // return to start
+  expect(timer.lapDist).toBe(0);
+  expect(timer.distanceTravelled).toBe(10);
+  timer.invalidate('reset', [0, 0, 100]); // skip reset displacement
+  timer.step(.01, 103, [0, 0, 103]);
+  timer.invalidate('reset', [0, 0, 200]); // repeated reset already invalid
+  timer.step(.01, 202, [0, 0, 202]);
+  expect(timer.distanceTravelled).toBe(15);
+  timer.reset(0);
+  expect(timer.distanceTravelled).toBe(0);
 });

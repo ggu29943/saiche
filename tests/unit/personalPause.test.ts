@@ -128,17 +128,26 @@ test.each([true, false])('host pause preserves the entire input step even before
 });
 
 test.each(['guest', 'background'] as const)('%s menu keeps the race running and brakes locally', reason => {
-  const { drive, vehicle, pause } = setup(true);
+  const { drive, vehicle, pause, enabled } = setup(true);
   if (reason === 'guest') Object.assign(drive.online!.session, { isHost: false });
   drive.race!.go();
   drive.override = { steer: 0, throttle: 1, brake: 0, handbrake: 0 };
   for (let i = 0; i < 40; i++) drive.draw(.05);
   const speed = vehicle.speedKmh(), time = drive.race!.timer.lapTime;
   drive.pauseForMenu(reason === 'guest');
+  expect(enabled).toHaveBeenLastCalledWith(false);
+  expect(drive.frozen).toBe(false);
   for (let i = 0; i < 8; i++) drive.draw(.05);
   expect(pause).not.toHaveBeenCalled();
   expect(vehicle.speedKmh()).toBeLessThan(speed);
   expect(drive.race!.timer.lapTime).toBeGreaterThan(time);
+  // 解除另一个暂停条件时，仍然不能让驾驶输入抢走个人菜单的操作键。
+  drive.setSuspended(true);
+  drive.setSuspended(false);
+  expect(enabled).toHaveBeenLastCalledWith(false);
+  drive.hold = false;
+  expect(enabled).toHaveBeenLastCalledWith(true);
+  expect(drive.draw(.02)).toBeGreaterThan(0);
 });
 
 test.each([true, false])('personal pause locks a moving host in place without pausing the room (collisions %s)', collisions => {

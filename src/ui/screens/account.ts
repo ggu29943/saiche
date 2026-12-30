@@ -91,15 +91,17 @@ export class AccountScreen implements Screen {
     const when = (ms?: number) => (ms && ms > 0 ? new Date(ms > 1e12 ? ms : ms * 1000).toLocaleString('zh-CN', { hour12: false }) : '');
     const refresh = () => plugin.cloudInfo().then(info => {
       status.textContent = info.exists ? tap.cloudAt(when(info.modifiedTime) || info.summary || '') : tap.cloudNone;
-    }, () => { status.textContent = tap.cloudNone; });
+    }, () => { status.textContent = '暂时无法查看云端存档，请检查网络后重试'; });
     const uploadButton = button(tap.upload, () => {
       if (busy) return;
       busy = true;
       confirmRestore = false;
       restoreButton.querySelector('.unskew')!.textContent = tap.restore;
       this.say(tap.uploading);
-      const save = packSave();
-      plugin.cloudUpload({ data: JSON.stringify(save), summary: saveSummary(save) })
+      Promise.resolve().then(() => {
+        const save = packSave();
+        return plugin.cloudUpload({ data: JSON.stringify(save), summary: saveSummary(save) });
+      })
         .then(() => { this.say(tap.uploaded); void refresh(); }, fail)
         .finally(() => { busy = false; });
     }, 'ghost-action');
@@ -117,9 +119,16 @@ export class AccountScreen implements Screen {
         const save = result.data ? parseSave(result.data) : null;
         if (!result.data) { this.say(tap.cloudNone, true); return; }
         if (!save) { this.say(tap.badSave, true); return; }
-        applySave(save);
+        const restored = applySave(save);
+        if (restored !== 'restored') {
+          const message = restored === 'rollback_failed'
+            ? '恢复失败，且本机存储无法完整回滚。请勿继续覆盖存档，检查设备存储后重新恢复。'
+            : restored === 'invalid' ? tap.badSave : '恢复失败，本机原存档已保留。请检查可用存储空间后重试。';
+          this.say(message, true);
+          return;
+        }
         location.reload();
-      }, fail).finally(() => {
+      }).catch(fail).finally(() => {
         busy = false;
         confirmRestore = false;
         restoreButton.querySelector('.unskew')!.textContent = tap.restore;

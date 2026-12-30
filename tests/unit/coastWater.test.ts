@@ -22,6 +22,7 @@ test('the coast alone uses its sea colour and a single animated, resizable mirro
   expect(texture).not.toHaveBeenCalled();
   const sea = (await buildWater(scene, TRACKS.coast, assets, 'low'))!;
   expect(sea.surface).toBeInstanceOf(Water);
+  expect(sea.surface.receiveShadow).toBe(true);
   const { geometry, material } = sea.surface as Water;
   const u = material.uniforms;
   expect(u.waterColor.value).toEqual(new THREE.Color(TRACKS.coast.environment.sea!.color));
@@ -129,4 +130,17 @@ test('a warm coastal mirror can be skipped inland, then returns immediately with
   ground.dispose();
   geometry.dispose();
   material.dispose();
+});
+
+test('coast fallback water receives shadows when its normal map is unavailable', async () => {
+  const scene = new THREE.Scene(), assets = new AssetManager('/');
+  vi.spyOn(assets, 'loadManifest').mockResolvedValue(EMPTY_MANIFEST);
+  vi.spyOn(assets, 'loadTexture').mockResolvedValue(null);
+  const sea = (await buildWater(scene, TRACKS.coast, assets, 'medium'))!;
+  expect(sea.surface.material).toBeInstanceOf(THREE.MeshPhysicalMaterial);
+  expect(sea.surface.receiveShadow).toBe(true);
+  expect(sea.surface.castShadow).toBe(false);
+  sea.dispose();
+  sea.surface.geometry.dispose();
+  sea.surface.material.dispose();
 });

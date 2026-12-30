@@ -105,6 +105,7 @@ export async function buildWater(scene: Scene, track: TrackData, assets: AssetMa
         .replace('#include <fog_fragment>', horizonBlend('normalize(toEye).y'));
     };
   }
+  surface.receiveShadow = true;
   surface.material.transparent = true;
   surface.material.onBeforeRender = (_renderer, _scene, camera) => {
     if (camera instanceof PerspectiveCamera || camera instanceof OrthographicCamera) horizonEnd.value = camera.far * .9;

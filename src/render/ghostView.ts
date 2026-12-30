@@ -41,7 +41,8 @@ export class GhostView {
     const [w, x, y, z] = pose.q;
     this.root.quaternion.set(x, y, z, w);
     if (this.last) {
-      const roll = this.last.distanceTo(this.root.position) / this.radius;
+      const forward = new Vector3(0, 0, 1).applyQuaternion(this.root.quaternion);
+      const roll = new Vector3().subVectors(this.root.position, this.last).dot(forward) / this.radius;
       for (const wheel of this.wheels) wheel.rotateX(roll);
     }
     (this.last ??= new Vector3()).copy(this.root.position);

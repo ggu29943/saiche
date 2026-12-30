@@ -1,4 +1,5 @@
 import type { Track } from '@/track/track';
+import type { V3 } from '@/math/vec3';
 
 // 用户要求取消「四轮出界本圈作废」，只有重置车辆会让本圈无效。
 type InvalidReason = 'reset';
@@ -14,6 +15,8 @@ export class LapTimer {
   private elapsed = 0;
   private lapStart = 0;
   private distance = 0;
+  private travelled = 0;
+  private distanceAnchor?: [number, number];
   private previousS = 0;
   private running = false;
   private invalidLap = false;
@@ -28,6 +31,8 @@ export class LapTimer {
   get raceTime() { return this.elapsed; }
   get lapTime() { return this.elapsed - this.lapStart; }
   get lapDist() { return this.distance; }
+  /** Accumulated horizontal movement in metres, independent of signed lap progress. */
+  get distanceTravelled() { return this.travelled; }
   get invalid() { return this.invalidLap; }
   get fastestValidLap() {
     let fastest: LapRecord | undefined;
@@ -51,25 +56,39 @@ export class LapTimer {
     this.elapsed = this.lapStart = 0;
     this.previousS = spawnS;
     this.distance = this.progressDelta(this.track.data.startS, spawnS);
+    this.travelled = 0;
+    this.distanceAnchor = undefined;
     this.invalidLap = false;
     this.pendingInvalid = undefined;
     this.sectors.length = this.laps.length = 0;
   }
 
-  start() {
-    this.elapsed = this.lapStart = 0;
-    this.running = true;
+  private anchorDistance(position?: V3) {
+    this.distanceAnchor = position ? [position[0], position[2]] : undefined;
   }
 
-  invalidate(reason: InvalidReason) {
+  start(position?: V3) {
+    this.elapsed = this.lapStart = 0;
+    this.running = true;
+    if (this.track.data.endless) this.anchorDistance(position);
+  }
+
+  invalidate(reason: InvalidReason, position?: V3) {
+    // Every reset must skip its teleport, even if this lap was already invalid.
+    if (this.track.data.endless) this.anchorDistance(position);
     if (this.invalidLap) return;
     this.invalidLap = true;
     this.pendingInvalid = reason;
   }
 
-  step(dt: number, s: number | null): LapEvent[] {
+  step(dt: number, s: number | null, position?: V3): LapEvent[] {
     if (!this.running) return [];
     this.elapsed += dt;
+    if (this.track.data.endless) {
+      const anchor = this.distanceAnchor;
+      if (position && anchor) this.travelled += Math.hypot(position[0] - anchor[0], position[2] - anchor[1]);
+      this.anchorDistance(position);
+    }
     if (s !== null) {
       this.distance += this.progressDelta(this.previousS, s);
       this.previousS = s;

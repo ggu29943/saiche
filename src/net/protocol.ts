@@ -93,7 +93,7 @@ export interface CarState {
 }
 
 export type ClientMessage =
-  | { type: 'hello'; name: string; playerId?: string; version: string }
+  | { type: 'hello'; name: string; playerId?: string; resumeToken?: string; version: string }
   | { type: 'pick'; car: CarId; paint: number }
   | { type: 'ready'; value: boolean }
   | ({ type: 'config' } & RoomConfig)
@@ -104,7 +104,7 @@ export type ClientMessage =
   | { type: 'resume' }
   | { type: 'loaded' }
   | ({ type: 'state' } & CarState)
-  | { type: 'finish' }
+  | { type: 'finish'; race?: number }
   | { type: 'quit' }
   | { type: 'leave' }
   | { type: 'ping'; c: number };
@@ -112,7 +112,7 @@ export type ClientMessage =
 export type ErrorCode = 'not_found' | 'full' | 'in_progress' | 'not_host' | 'not_ready' | 'bad_message' | 'rate_limited';
 
 export type ServerMessage =
-  | { type: 'welcome'; you: string; room: RoomInfo }
+  | { type: 'welcome'; you: string; resumeToken: string; room: RoomInfo }
   | { type: 'room'; room: RoomInfo }
   | ({ type: 'state'; id: string } & CarState)
   | { type: 'pong'; c: number; s: number }
@@ -165,7 +165,9 @@ export function parseClient(raw: string): ClientMessage | null {
       const name = cleanName(data.name);
       if (!name) return null;
       const playerId = typeof data.playerId === 'string' && /^[\w-]{8,64}$/.test(data.playerId) ? data.playerId : undefined;
-      return { type: 'hello', name, playerId, version: data.version.slice(0, 16) };
+      const token = data.resumeToken;
+      if (token !== undefined && (typeof token !== 'string' || !/^[0-9a-f-]{36}$/i.test(token))) return null;
+      return { type: 'hello', name, playerId, version: data.version.slice(0, 16), ...(typeof token === 'string' ? { resumeToken: token } : {}) };
     }
     case 'pick':
       return oneOf(CARS, data.car) && Number.isSafeInteger(data.paint) && (data.paint as number) >= 0 && (data.paint as number) < 16
@@ -179,7 +181,10 @@ export function parseClient(raw: string): ClientMessage | null {
       return state ? { type: 'state', ...state } : null;
     }
     case 'ping': return finite(data.c) ? { type: 'ping', c: data.c } : null;
-    case 'start': case 'loaded': case 'finish': case 'quit': case 'leave': case 'pause': case 'resume':
+    case 'finish':
+      if (data.race === undefined) return { type: 'finish' }; // legacy clients never replay finishes
+      return typeof data.race === 'number' && Number.isSafeInteger(data.race) && data.race > 0 ? { type: 'finish', race: data.race } : null;
+    case 'start': case 'loaded': case 'quit': case 'leave': case 'pause': case 'resume':
       return { type: data.type };
     default: return null;
   }

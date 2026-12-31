@@ -11,6 +11,11 @@ import { CarVisibility, type DriverView } from './carVisibility';
 const up = new Vector3(0, 1, 0);
 const axle = new Vector3(1, 0, 0);
 
+// Only the authored shells need to render into the sun's depth texture.
+// Calipers, brake vanes, seats, LED dies and seals sit inside this silhouette.
+const silhouette = new Set(['paint', 'glass', 'satin_graphite', 'tyre_rubber',
+  'wheelhouse_liner', 'headlamp_cover', 'ruby_lens']);
+
 // Measure in the authored ground frame before the CG offset or suspension pose is applied.
 function measureHoodMount(model: Group) {
   model.updateMatrixWorld(true);
@@ -43,7 +48,7 @@ export class CarView {
   private readonly model: Group;
   private readonly visibility = new CarVisibility();
   private readonly opponentMaterials = new Set<Material>();
-  private readonly opponentSurfaces: { mesh: Mesh; depth: Mesh }[] = [];
+  private readonly opponentSurfaces: { mesh: Mesh; depth: Mesh; casts: boolean }[] = [];
   private opacity = 1;
   private paintIndex = 0;
   private readonly brakeLights = new Set<MeshStandardMaterial>();
@@ -72,12 +77,22 @@ export class CarView {
     this.modelOffset.position.set(0, -cfg.cgHeight, (cfg.wheels[0].mount[2] + cfg.wheels[2].mount[2]) / 2);
     this.carRoot.add(this.modelOffset);
     this.modelOffset.add(model);
-    this.paint = new MeshPhysicalMaterial({
+    // Keep the authored metal/coat lobes and baked occlusion. Recolour only
+    // the base pigment, independently for every player and parked car.
+    const panel = model.getObjectByName('body_bonnet');
+    const coat = panel instanceof Mesh && panel.material instanceof MeshPhysicalMaterial
+      ? panel.material : undefined;
+    this.paint = coat ? coat.clone() : new MeshPhysicalMaterial({
       name: 'paint', color: cfg.visual.paints[0], metalness: 0.05, roughness: 0.35,
       clearcoat: 1, clearcoatRoughness: 0.06,
     });
+    this.paint.color.set(cfg.visual.paints[0]);
+    const screen = model.getObjectByName('body_windscreen');
+    const tint = screen instanceof Mesh && screen.material instanceof MeshStandardMaterial
+      ? screen.material : undefined;
     this.glass = new MeshPhysicalMaterial({
-      name: 'glass', color: '#0A0C10', metalness: 0, roughness: 0.05,
+      name: 'glass', color: tint?.color ?? '#0A0C10', metalness: tint?.metalness ?? 0,
+      roughness: tint?.roughness ?? .05,
       transparent: !opponent, opacity: opponent ? 1 : 0.45, envMapIntensity: 1.5,
     });
     const copies = new Map<Material, Material>();
@@ -117,7 +132,8 @@ export class CarView {
     model.traverse(node => {
       if (!(node instanceof Mesh)) return;
       node.material = Array.isArray(node.material) ? node.material.map(prepareMaterial) : prepareMaterial(node.material);
-      node.castShadow = node.receiveShadow = true;
+      node.receiveShadow = true;
+      node.castShadow = !this.paint.vertexColors || Array.isArray(node.material) || silhouette.has(node.material.name);
       if (opponent) {
         surfaces.push(node);
         const materials: Material[] = Array.isArray(node.material) ? node.material : [node.material];
@@ -133,7 +149,7 @@ export class CarView {
         depth.renderOrder = 1;
         depth.visible = false;
         mesh.add(depth);
-        this.opponentSurfaces.push({ mesh, depth });
+        this.opponentSurfaces.push({ mesh, depth, casts: mesh.castShadow });
       }
     }
     this.nodes = cfg.wheels.map(({ id }) => {
@@ -179,8 +195,8 @@ export class CarView {
       material.needsUpdate = true;
     }
     if (fading !== (this.opacity < 1)) {
-      for (const { mesh, depth } of this.opponentSurfaces) {
-        mesh.castShadow = !fading;
+      for (const { mesh, depth, casts } of this.opponentSurfaces) {
+        mesh.castShadow = casts && !fading;
         mesh.renderOrder = fading ? 2 : 0;
         depth.visible = fading;
       }
@@ -192,7 +208,7 @@ export class CarView {
     // A sky-only reflection probe otherwise illuminates the lower body like open sky.
     this.paint.envMap = scene.environment;
     this.paint.envMapRotation.copy(scene.environmentRotation);
-    this.paint.envMapIntensity = .30 * scene.environmentIntensity;
+    this.paint.envMapIntensity = (this.paint.vertexColors ? .70 : .30) * scene.environmentIntensity;
   }
 
   /** Interpolated wheel centre, relative to the CG in world axes. */

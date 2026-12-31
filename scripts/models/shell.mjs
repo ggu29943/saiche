@@ -151,6 +151,14 @@ export function buildShell(body, cfg, m) {
     const rocker = .065 * (1 - smooth((y - f.sill) / .27));
     const scoop = (coupe ? .045 : .028) * (1-axleLobe(z))
       * Math.exp(-(((y - .42 - .035*z) / .13) ** 2)) * (1-Math.exp(-h/.065));
+    // Stamp the character line in the full loft. Displacing the exported
+    // triangles instead would leave a zigzag reflection across the doors.
+    const betweenArches = 1 - smooth((Math.abs(z)-.69)/.49);
+    const crease = y - (coupe ? .653 : .764) + z*.049;
+    const press = betweenArches * (f.doorWidth ? smooth((h-.117)/.074) : smooth(h/.12)) * smooth((y-sill)/.14) * (
+      .012 * Math.exp(-(((crease+.056)/.060)**2))
+      + (coupe ? .020 : .014) * Math.exp(-(((crease+.24)/.16)**2))
+      + .008 * Math.exp(-(((y-.277-.042*z)/.055)**2)));
     // A stamped flare follows the tyre arc rather than running straight
     // along the entire flank. Fade it into both the shoulder and the rocker.
     const archDistance = Math.hypot(Math.abs(z) - axle, y - radius) - opening;
@@ -167,7 +175,7 @@ export function buildShell(body, cfg, m) {
         wrap = mix(wrap, rimZ, smooth((z-noseStart)/(noseZ-noseStart)));
       }
     }
-    return v3(sign*x, y, upper.z + wrap);
+    return v3(sign*(x-press), y, upper.z + wrap);
   };
   const end = (front, u, t) => {
     const z = front ? noseZ : tailZ;
@@ -235,7 +243,8 @@ export function buildShell(body, cfg, m) {
     bonnet(outer);
     cowlReturn([0,...bonnetUs.filter(u=>u>1e-7).map(u=>sign*u*beltLimit)]);
     cowlReturn(outer);
-    patch(body, 'pressed_flanks', m.paint, zs, rear.sideRows, (z, h) => hood.side(z,h,sign), v3(sign,0,0));
+    const pressRows = [...new Set([...rear.sideRows, ...steps(42)])].sort((a,b)=>a-b);
+    patch(body, 'pressed_flanks', m.paint, zs, pressRows, (z, h) => hood.side(z,h,sign), v3(sign,0,0));
     // Inner wheel tubs follow the actual arch opening and continue behind each tire.
     patch(body, 'inner_sill_and_wheel_tubs', m.liner, zs, steps(coupe ? 8 : 3),
       (z, t) => wheelTub(z,t,sign), v3(0,-1,0));

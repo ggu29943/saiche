@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { tmpdir } from 'node:os';
 import { Group } from 'three';
 import { makeMaterials } from './geometry.mjs';
 import { buildShell } from './shell.mjs';
@@ -26,12 +27,20 @@ for(const id of ids.length ? ids : models){
   const dir=path.join(root,'public/assets/cars',id);
   await fs.mkdir(dir,{recursive:true});
   const glb=path.join(dir,id+'.glb');
-  const staging=await fs.mkdtemp(path.join(dir,'.generate-'));
+  const staging=await fs.mkdtemp(path.join(tmpdir(),'apex-car-'));
   try {
-    const raw=path.join(staging,'source.glb'), packed=path.join(staging,id+'.glb');
+    const raw=path.join(staging,'loft.glb'), finished=path.join(staging,'blender.glb');
+    const packed=path.join(staging,id+'.glb');
     await writeCar(raw,body,pair(buildWheel),pair(buildCaliper),car);
-    execFileSync(process.execPath,[path.join(root,'scripts/optimize-assets.mjs'),raw,packed,'--precise-positions'],{stdio:'inherit'});
-    await fs.rename(packed,glb);
+    // Blender cuts the fascia, forms the trims and bakes short-range contact
+    // occlusion on the rigid body. Wheel nodes never inherit the body's bake.
+    execFileSync(process.env.BLENDER ?? 'blender',['--background','--factory-startup','--python-exit-code','1',
+      '--python',path.join(root,'scripts/models/blender/finish.py'),'--',id,raw,finished],{stdio:'inherit'});
+    execFileSync(process.execPath,[path.join(root,'scripts/optimize-assets.mjs'),finished,packed,'--precise-positions'],{stdio:'inherit'});
+    // tmpdir can be a separate filesystem. Keep the final replacement atomic.
+    const output=glb+'.tmp';
+    await fs.copyFile(packed,output);
+    await fs.rename(output,glb);
   } finally {
     await fs.rm(staging,{recursive:true,force:true});
   }

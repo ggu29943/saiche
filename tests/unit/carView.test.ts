@@ -361,3 +361,37 @@ test.each(dimensions)('the packed $id meets its body dimensions and covers all f
   expect(view.hoodMount.y).toBeCloseTo(hood[0], 3);
   expect(view.hoodMount.z).toBeCloseTo(hood[1], 3);
 });
+
+test.each(dimensions)('the $id finish survives instancing, recolour and separate wheel rotation', async ({ id }) => {
+  const { scene } = await loadPackedCar(id);
+  const body = scene.getObjectByName('body_paint') as Mesh;
+  const original = body.material as MeshPhysicalMaterial;
+  const colours = body.geometry.getAttribute('color');
+  expect(colours.count).toBe(body.geometry.getAttribute('position').count);
+  const visibility = Array.from({ length: colours.count }, (_, i) => colours.getX(i));
+  expect(Math.min(...visibility)).toBeLessThan(.9);
+  expect(Math.max(...visibility)).toBeCloseTo(1, 2);
+  const car = new CarView(CARS[id], scene);
+  expect(car.paint).not.toBe(original);
+  expect(body.castShadow).toBe(true);
+  expect(car.paint.vertexColors).toBe(true);
+  expect(car.paint.roughness).toBe(original.roughness);
+  expect(car.paint.clearcoatRoughness).toBe(original.clearcoatRoughness);
+  car.setPaint(1);
+  expect(car.paint.color.equals(new Color(CARS[id].visual.paints[1]))).toBe(true);
+  expect(body.geometry.getAttribute('color')).toBe(colours);
+  for (const side of ['L', 'R']) {
+    const wheel = scene.getObjectByName('wheel_F' + side)!;
+    const rear = scene.getObjectByName('wheel_R' + side)!;
+    const caliper = scene.getObjectByName('caliper_F' + side)!;
+    const hub = (node: typeof wheel) => node.children.find(o =>
+      o instanceof Mesh && o.material.name === 'rotor_steel') as Mesh;
+    expect(hub(wheel).geometry).toBe(hub(rear).geometry);
+    expect(hub(wheel).castShadow).toBe(false);
+    expect(hub(wheel).receiveShadow).toBe(true);
+    const reference = caliper.matrixWorld.clone();
+    wheel.rotateX(.4);
+    scene.updateMatrixWorld(true);
+    expect(caliper.matrixWorld.equals(reference)).toBe(true);
+  }
+});

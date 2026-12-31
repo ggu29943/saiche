@@ -155,13 +155,15 @@ export function buildCabin(body, car, f, m) {
 
     const doorLine = (fraction, sweep) => {
       const z0 = rail(fraction,.02,sign).z, pts = [rail(fraction,0,sign)];
-      for (const t of steps(16)) {
+      for (const t of steps(34)) {
         const z = z0 + sweep*t;
         const p = f.side(z, mix(.99,.09,t), sign);
-        if (f.doorWidth) p.x = sign*Math.min(Math.abs(p.x), f.envelope(z)-.0025);
+        // Keep a continuous 6 mm reveal on the pressed panel. The exposed
+        // crown remains within the door and bumper hard points.
+        p.x = sign*Math.min(Math.abs(p.x)+.00145, f.envelope(z)-.0035);
         pts.push(p);
       }
-      bead(body, 'door_shut_line', m.dark, pts, .002, 5);
+      bead(body, 'door_shut_line', m.dark, pts, .00335, 6);
     };
     doorLine(.978,.17);
     doorLine(car.id === 'coupe' ? f.doorSplit : .12,.13);
@@ -182,7 +184,10 @@ export function buildCabin(body, car, f, m) {
     const housing = elbow.clone().add(v3(sign*.042,.040,0));
     oval(body,'mirror_cap',m.paint,housing,[.114,.055,.093]);
     oval(body,'mirror_backplate',m.rubber,housing.clone().add(v3(0,-.009,-.035)),[.103,.048,.066]);
-    oval(body,'mirror_glass',m.alloy,housing.clone().add(v3(0,-.006,-.078)),[.085,.034,.019]);
+    // A slightly convex rear-facing pane sits proud of the backing, including
+    // the centre. Two nested ellipsoids used to clip through each other here.
+    patch(body,'mirror_glass',m.alloy,steps(36).map(t=>2*Math.PI*t),steps(5),(a,r)=>
+      housing.clone().add(v3(.09*Math.cos(a)*r,-.009+.039*Math.sin(a)*r,-.104+.028*r*r)),v3(0,0,-1));
   }
 
   for (const front of [false,true]) {
@@ -321,7 +326,8 @@ function seatLoft(body, name, material, cx, sections) {
     return v3(cx + width*rounded(Math.cos(angle)),h,z + depth*rounded(Math.sin(angle)));
   };
   const angles = steps(20).map(t => 2*Math.PI*t);
-  const height = steps(18).map(t => mix(sections[0][0], sections.at(-1)[0], t));
+  const height = [...new Set([...steps(22).map(t => mix(sections[0][0], sections.at(-1)[0], t)),
+    ...sections.map(([y])=>y)])].sort((a,b)=>a-b);
   patch(body,name,material,angles,height,at,v3(-1,0,0));
   return at;
 }
@@ -407,6 +413,8 @@ function buildInterior(body, car, f, m) {
       [mix(cushionY,seatHeight,.82),.057,.037,frontZ-.132],
       [mix(cushionY,seatHeight,.865),.101,.048,frontZ-.133],
       [mix(cushionY,seatHeight,.95),.105,.048,frontZ-.147],
+      [seatHeight-.011,.087,.041,frontZ-.149],
+      [seatHeight-.003,.062,.031,frontZ-.150],
       [seatHeight,.008,.008,frontZ-.150]
     ];
     const seat = seatLoft(body,'sport_seat',m.textile,x,seatSections);

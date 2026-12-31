@@ -1,0 +1,164 @@
+"""Continuous body bucks. All parts sharing a panel gap follow the same forming die.
+
+The die acts in vehicle coordinates. Apply it in Blender before baking, never at
+runtime. Separate objects for the glass, louvres and painted panels keep their
+hard edges. The suspension, steer assemblies and rolling wheels stay outside it.
+"""
+import bpy
+import numpy as np
+
+
+def fade(a, b, x):
+    t = np.clip((x - a) / (b - a), 0., 1.)
+    return t*t*(3.-2.*t)
+
+
+def crown(x, center, span):
+    return np.exp(-((x-center)/span)**2)
+
+
+def grand_tourer(x, y, z, axle, radius):
+    """Tucked waist, long fastback, two high rear shoulders and a Kamm lip."""
+    u = abs(x)
+    # Stretch the cabin into a fastback without moving the top of the roof,
+    # the cowl, or the base of the screen. The upper C post flows into the
+    # same pair of ridges which frame the low centre of the deck lid.
+    aft = fade(.44, -1.45, z)
+    glass = fade(.825, 1.23, y) * fade(-1.70, -1.12, z)
+    setback = -.107 * fade(.19, -.66, z) * glass
+    shoulders = fade(.14,.80,u) * fade(.50, .83, y) * fade(1.28, .91, y)
+    haunch = aft * (.072*shoulders + .010*fade(.26, .88, u)*crown(y,.79,.21))
+    # Lifting the wing must not lift the arch over the tyre. Keep the
+    # circular reveal and release the die only above a short stamped return.
+    radial = np.hypot(np.abs(z)-axle, y-radius)
+    release = fade(radius+.065, radius+.165, radial)
+    haunch *= fade(-2.07, -1.51, z)*release
+    waist = -.023 * crown(z, .16, .74) * fade(.49,.85,u) * crown(y,.865,.24)
+    # The wheel return, rocker and swept waist are three continuous sections
+    # across the door. Use a broad hollow, not a row of thin panel creases.
+    sill = fade(.175,.38,y) * fade(.91,.55,y)
+    cut = (.012 + .017*crown(y,.47-.101*z,.192)) * fade(.64,.82,u)
+    tuck = cut * fade(.96,.23,abs(z+.04)) * sill
+    belt = .022 * fade(.57,.85,u) * fade(.989,.76,y) * fade(.45,.75,y)
+    tuck += belt * fade(.936,.55,abs(z)) + .013*crown(y,.88,.181)*fade(.52,.89,u)*aft*release
+    # Tighten the rear plan view inboard of the corner, turning the surface
+    # gradually into the quarter. Retain central bumper length and tip heights.
+    shoulder_return = .085 * fade(-1.67,-2.08,z) * fade(.48,.94,u) * fade(.22,.65,y)*release
+    rolled = fade(.65,.851,y) * fade(-1.52,-1.906,z)
+    lip = (.049-.012*fade(.35,.86,u))*rolled
+    undercut = .025*fade(.51,.77,y)*fade(.913,.74,y)*fade(-1.76,-2.,z)
+    # Widen the optical radius of the front wings up to the fixed outer lip.
+    # Do not displace the central bonnet or the lamp and intake mounts.
+    corner = fade(.70,.935,u) * fade(.665,.80,y) * fade(.38,1.22,z) * fade(1.89,1.46,z)
+    # Two shallow valleys split the bonnet into a central power bulge
+    # and rolled wings. The increasing section drop is monotone at every
+    # station and the original centre profile is untouched.
+    hood = fade(.84,1.20,z)*fade(2.078,1.772,z)*fade(.665,.766,y)
+    channel = .012 * fade(.34,.52,u+.068*z)*fade(.820,.49,u)
+    channel += .014 * fade(.708,.921,u)
+    # Transition from the shoulder into the lower A-post and mirror plinth.
+    tuck += .016*fade(.58,.856,u)*crown(y,.764-.05*z,.087)*crown(z,.32,.68)*fade(1.37,.64,z)
+    # The lower bumper tucks below the full-width light blade. Pull its
+    # quarters around the diffuser, retaining the mid-height hard point.
+    lower = .069 * fade(-1.61,-2.00,z)*fade(.50,.23,y)*fade(.33,.856,u)
+    crown_return = .043*fade(.68,.89,y)*fade(-1.53,-1.96,z)*fade(.30,.84,u)
+    fascia = .024 * fade(1.65,2.02,z) * fade(.44,.217,y) * fade(.50,.82,u)
+    return (x-np.sign(x)*tuck, y+haunch+waist+lip-.015*corner*release-hood*channel,
+            z+setback+shoulder_return+undercut+lower+crown_return-fascia)
+
+
+def sport_hatch(x, y, z, axle, radius):
+    """Compact greenhouse, rolling shoulders and a kick over the rear axle."""
+    u = abs(x)
+    dist = np.hypot(abs(z)-axle, y-radius)
+    spring = fade(radius+.065, radius+.165, dist)
+    flank = fade(.49,.86,u) * fade(.19,.48,y) * fade(1.13,.80,y)
+    # A convex shoulder above a long concave door. The belt rises over the
+    # rear wheel and rolls into the short, nearly vertical wraparound tail.
+    arch = fade(-1.90,-1.38,z)*fade(.34,-1.15,z)
+    shoulder = .054*arch*fade(.24,.83,u)*crown(y,.91,.22)
+    waist = .021*crown(z,.27,.64)*flank*crown(y,.91,.17)
+    shoulder += .026*fade(-1.36,-1.83,z)*fade(.33,.74,u)*crown(y,.72,.17)
+    plane = .56-.113*z
+    hip = (.031*crown(y,plane,.202)+.012*crown(y,.87-.057*z,.077))
+    hip *= fade(.98,.31,abs(z+.12))*flank
+    hip += .017*fade(.65,.84,u)*crown(y,.97,.146)*arch
+    # Roll the lower cheeks around both lamps. Keep the radial wheel
+    # recess, front lens seats and centre of the bumper as fixed datums.
+    back = fade(-1.58,-1.960,z)
+    return_lip = back*fade(.37,.89,u)*(.092+.031*fade(.81,.31,y))
+    under = .032*fade(.55,.23,y)*back*fade(.30,.65,u)
+    swage = .023*back*crown(y,.68,.12)*fade(.22,.47,u)
+    roof_return = .074*fade(.96,1.44,y)*fade(-.54,-1.61,z)
+    # On the bonnet a broad valley runs out before the rolled headlight cut.
+    ramp = fade(.93,1.39,z)*fade(1.945,1.706,z)*fade(.77,.844,y)
+    gutter = (.011*fade(.23,.46,u+.068*z)+.009*fade(.66,.86,u))*ramp
+    return (x-np.sign(x)*hip*spring, y+(shoulder-waist)*spring-gutter,
+            z+roof_return+(return_lip+under+swage)*spring)
+
+
+def rally_sedan(x, y, z, axle, radius):
+    """Broad rally arches, crisp box sections and a strongly relieved deck."""
+    u = abs(x)
+    dist = np.hypot(abs(z)-axle,y-radius)
+    release = fade(radius+.095,radius+.168,dist)
+    rear = fade(.02,-1.26,z)
+    # Keep the peak section, but pull the metal in immediately under the
+    # swage. The sharp return at the base of the wing makes the door look
+    # inset without changing its maximum width or the enclosing tyre lip.
+    jamb = fade(1.12,.63,abs(z))
+    side = fade(.63,.89,u)*fade(.19,.39,y)*fade(.815,.681,y)
+    door = (.021+.029*crown(y,.478-.087*z,.142))*jamb*side
+    # A planar flare over each wheel instead of a uniformly bulbous side.
+    crease = .033*fade(.50,.68,u)*fade(-.81,-1.05,z)
+    crease *= fade(-2.10,-1.74,z)*crown(y,.90,.17)
+    shoulder = .024*rear*fade(-2.18,-1.73,z)*fade(.29,.82,u)*crown(y,.939,.16)
+    # Lean the cabin a little further back into the long boot. Neither the
+    # cowl nor the rear wing's brackets should lean with the upper pillar.
+    cabin = -.087*fade(.99,1.395,y)*fade(.41,-.76,z)*fade(-1.88,-1.26,z)
+    back = fade(-1.88,-2.27,z)
+    lamp = .109*fade(.48,.89,u)*back
+    sill = .067*fade(.61,.28,y)*fade(.25,.82,u)*back
+    reveal = .031*crown(y,.704,.12)*fade(.23,.59,u)*back
+    crest = .039*fade(-1.69,-2.13,z)*crown(y,.916,.119)
+    # A stepped pressure ridge either side of the central scoop. Retain
+    # transverse fall from the centre line all the way to the fender.
+    duct = fade(.96,1.30,z)*fade(1.916,1.62,z)*fade(.762,.84,y)
+    channel = duct*(.015*fade(.26,.42,u)+.014*fade(.63,.80,u))
+    return (x-np.sign(x)*door*release,
+            y+(crease+shoulder)*release+crest-channel, z+cabin+lamp+sill+reveal)
+
+
+def form_body(car):
+    stamp = {'coupe':grand_tourer, 'rally':rally_sedan, 'hatch':sport_hatch}[car]
+
+    wheel = bpy.data.objects["wheel_FL"]
+    def die(coordinates):
+        x, y, z = coordinates.T
+        a,b,c = stamp(x,z,-y,-wheel.location.y,wheel.location.z)
+        return np.column_stack((a,-c,b))
+
+    # Transport the authored split normals analytically with the surface.
+    # Taking the cofactor of the local Jacobian also keeps micro-bevels
+    # stable across the very different tessellations on either side of a gap.
+    for ob in bpy.data.objects['body'].children:
+        if ob.type != 'MESH':
+            continue
+        mesh = ob.data
+        points = np.empty(3*len(mesh.vertices), dtype=np.float32)
+        mesh.vertices.foreach_get('co',points)
+        p = points.reshape(-1,3).astype(np.float64)
+        new = die(p)
+        if np.max(np.abs(new-p)) < 1.e-8:
+            continue
+        normals = np.empty(3*len(mesh.loops), dtype=np.float32)
+        mesh.corner_normals.foreach_get('vector',normals)
+        indices = np.empty(len(mesh.loops), dtype=np.int32)
+        mesh.loops.foreach_get('vertex_index',indices)
+        dx,dy,dz = [(die(p+axis)-die(p-axis))/.0002 for axis in np.eye(3)*.0001]
+        transform = np.stack((np.cross(dy,dz),np.cross(dz,dx),np.cross(dx,dy)),axis=1)
+        n = np.einsum('bi,bij->bj', normals.reshape(-1,3), transform[indices])
+        n /= np.maximum(1.e-12, np.linalg.norm(n,axis=1,keepdims=True))
+        mesh.vertices.foreach_set('co',new.astype(np.float32).ravel())
+        mesh.update()
+        mesh.normals_split_custom_set(n.tolist())

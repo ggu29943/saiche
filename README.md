@@ -127,9 +127,9 @@ T55 的桌面加载时间超出 4000 ms 门槛，等待用户决定。见 [加�
 
 ## 安卓 APK
 
-- 首选从固定地址直接下载 APK。每次推送到 `main` 并构建发布成功后，该地址提供最新测试版。[下载 APK](https://download.apexlineas.com/apex-line-debug.apk)。[GitHub 备用下载](https://github.com/ggu29943/saiche/releases/download/latest-debug/apex-line-debug.apk)
+- [从 GitHub Releases 下载最新普通版 APK](https://github.com/ggu29943/saiche/releases/download/latest-debug/apex-line-debug.apk)。推送至 `main` 并构建发布成功后更新。超过 25 MiB 的安装包只从 GitHub 下载，旧下载地址会自动跳转。
 - 备用方式为登录 GitHub，打开 **Actions → android** 最近一次成功运行，在 **Artifacts** 下载 `apex-line-debug-apk` 并解压。
-- 本地构建需要 Node.js 22、JDK 21 和 Android SDK（平台 36、Build Tools 35.0.0）。将 `ANDROID_HOME` 指向 SDK 目录，在仓库根目录执行 `npm ci` 和 `npm run android:sync`，然后在 `android/` 中运行 `./gradlew assembleDebug`。产物为 `android/app/build/outputs/apk/debug/app-debug.apk`。
+- 本地构建普通版需要 Node.js 22、JDK 21 和 Android SDK（平台 36、Build Tools 35.0.0）。将 `ANDROID_HOME` 指向 SDK 目录，在仓库根目录执行 `npm ci` 和 `npm run android:sync`，然后在 `android/` 中运行 `./gradlew assembleStandardDebug`。产物为 `android/app/build/outputs/apk/standard/debug/app-standard-debug.apk`。
 - 在安卓设置中允许下载 APK 的浏览器或文件管理器「安装未知来源应用」，再打开 APK。游戏网页与素材随 APK 安装，可以离线游玩。
 - Debug 版使用调试签名。上架应用商店需要正式签名。
 - 目前使用 Capacitor 默认图标。替换时将 1024×1024 的 PNG 放到 `assets/logo.png`，用官方工具 `npx @capacitor/assets generate --android` 生成各尺寸图标。

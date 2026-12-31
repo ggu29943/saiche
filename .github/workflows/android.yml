@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       mirror_existing:
-        description: Copy the existing latest-debug APK to Cloudflare
+        description: Refresh the latest-debug download manifest and eligible mirror
         type: boolean
         default: false
 
@@ -42,7 +42,7 @@ jobs:
           apk=android/app/build/outputs/apk/standard/debug/app-standard-debug.apk
           size=$(stat -c %s "$apk")
           echo "Standard APK: $size bytes"
-          (( size > 0 && size <= 25 * 1024 * 1024 ))
+          (( size > 0 ))
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$tools" verify --print-certs "$apk" > "$RUNNER_TEMP/apk-certs"
           # 已发布的普通版签名，换证将导致玩家无法覆盖安装。
@@ -82,17 +82,18 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: apex-line-debug-apk
-          path: server/apk/dist
+          path: ${{ runner.temp }}/standard
       - name: Prepare Cloudflare download and update manifest
         env:
           MIRROR_EXISTING: ${{ inputs.mirror_existing }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p server/apk/dist
+          staging="$RUNNER_TEMP/standard"
+          mkdir -p "$staging"
           if [[ "$MIRROR_EXISTING" == 'true' ]]; then
-            gh release download latest-debug --pattern apex-line-debug.apk --dir server/apk/dist
+            gh release download latest-debug --pattern apex-line-debug.apk --dir "$staging"
             # 以实际签名 APK 内的版本为准，不信任可能滞后的 release 标题。
-            apk=server/apk/dist/apex-line-debug.apk
+            apk="$staging/apex-line-debug.apk"
             tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
             "$tools" verify --print-certs "$apk" > "$RUNNER_TEMP/apk-certs"
             fingerprints=$(awk '/certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/apk-certs" | sort -u)
@@ -101,14 +102,10 @@ jobs:
             version=$(printf '%s\n' "$info" | awk -F"'" '{print $6}')
           else
             version=$(node -p "require('./package.json').version")
-            mv server/apk/dist/app-standard-debug.apk server/apk/dist/apex-line-debug.apk
+            apk="$staging/app-standard-debug.apk"
           fi
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test -s server/apk/dist/apex-line-debug.apk
-          test "$(stat -c %s server/apk/dist/apex-line-debug.apk)" -le $((25 * 1024 * 1024))
-          printf '{"version":"%s"}\n' "$version" > server/apk/dist/latest.json
-          cp server/apk/_headers server/apk/dist/_headers
-      - name: Publish APK and manifest together
+          node scripts/stage-android.mjs "$apk" "$version" server/apk/dist
+      - name: Publish update manifest and download route together
         run: npx --yes wrangler@4.173.1 deploy --config server/apk/wrangler.jsonc
 
   # TapTap 版：带 TapTap 登录 + 防沉迷，用私密签名（仓库密钥 TAPTAP_KEYSTORE / TAPTAP_KEYSTORE_PASSWORD）。

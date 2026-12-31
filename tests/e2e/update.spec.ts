@@ -8,15 +8,15 @@ const nextPatch = `${major}.${minor}.${patch + 1}`;
 const apk = 'https://download.apexlineas.com/apex-line-debug.apk';
 const api = /^https:\/\/download\.apexlineas\.com\/latest\.json$/;
 
-async function mockManifest(page: Page, reply: () => { status: number; version?: string }) {
+async function mockManifest(page: Page, reply: () => { status: number; version?: string; source?: string }) {
   let requests = 0;
   await page.route(api, route => {
     requests++;
-    const { status, version } = reply();
+    const { status, version, source } = reply();
     return route.fulfill({
       status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
       body: JSON.stringify(status === 200
-        ? { version }
+        ? { version, source }
         : { message: 'Server Error' }),
     });
   });
@@ -87,4 +87,16 @@ test('announces a newer APK, remembers a dismissal and checks again on demand', 
   await page.reload();
   await expect(notice).toContainText('检测到新的补丁', { timeout: 10000 });
   await expect(notice).not.toContainText(nextPatch);
+});
+
+test('a GitHub-only build links to the same release in the notice and in settings', async ({ page }) => {
+  const release = 'https://github.com/ggu29943/saiche/releases/download/latest-debug/apex-line-debug.apk';
+  await mockManifest(page, () => ({ status: 200, version: nextPatch, source: 'github' }));
+  await page.goto('/?q=low&updatecheck');
+  await passIntro(page);
+  await expect(page.locator('.update-notice a')).toHaveAttribute('href', release, { timeout: 10000 });
+  await page.getByRole('button', { name: '轻触开始' }).tap();
+  await openSettings(page);
+  await page.getByRole('button', { name: '检查更新', exact: true }).tap();
+  await expect(page.locator('.update-status a')).toHaveAttribute('href', release);
 });

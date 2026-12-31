@@ -3,9 +3,10 @@ import { version as currentVersion } from '../../package.json';
 import { STORAGE_PREFIX } from '@/config/constants';
 import { getString, setString } from '@/game/storage';
 
-// 普通测试版 APK 和版本清单由 GitHub Actions 一起部署到 Cloudflare。
+// 版本清单和旧版客户端的固定入口一同更新。超出镜像容量时普通版直连 GitHub。
 export const UPDATE_MANIFEST = 'https://download.apexlineas.com/latest.json';
 export const APK_URL = 'https://download.apexlineas.com/apex-line-debug.apk';
+export const RELEASE_APK_URL = 'https://github.com/ggu29943/saiche/releases/download/latest-debug/apex-line-debug.apk';
 export const APP_VERSION = currentVersion;
 const DISMISSED_KEY = STORAGE_PREFIX + 'update.dismissed';
 
@@ -16,7 +17,7 @@ export type UpdateResult = { status: 'latest' } | { status: 'update'; info: Upda
 
 /** 只有安卓 APK 需要检查；网页版打开就是最新的。地址带 ?updatecheck 时在浏览器里也启用，方便测试。 */
 export function updatesEnabled() {
-  // TapTap 版（带 TapCompliance 插件）由 TapTap 负责更新；Cloudflare 上的普通版签名不同，装不上去，所以不查。
+  // TapTap 版（带 TapCompliance 插件）由 TapTap 负责更新；普通版签名不同，装不上去，所以不查。
   if (Capacitor.isPluginAvailable('TapCompliance')) return false;
   return Capacitor.isNativePlatform() || new URLSearchParams(location.search).has('updatecheck');
 }
@@ -49,10 +50,12 @@ export function releaseName(version: string) {
   return version.split('.').slice(0, 2).join('.');
 }
 
-/** 更新清单只提供版本号，下载地址固定为普通版 APK。 */
+/** 只接受内置的两个普通版入口，旧清单仍按原规则处理。 */
 export function parseManifest(json: unknown): UpdateInfo | null {
-  const version = record(json).version;
-  return typeof version === 'string' && parts(version) ? { version, url: APK_URL } : null;
+  const { version, source } = record(json);
+  if (typeof version !== 'string' || !parts(version)) return null;
+  if (source !== undefined && source !== 'github') return null;
+  return { version, url: source === 'github' ? RELEASE_APK_URL : APK_URL };
 }
 
 export async function checkForUpdate(current = APP_VERSION, fetchImpl: typeof fetch = fetch, timeoutMs = 8000): Promise<UpdateResult> {

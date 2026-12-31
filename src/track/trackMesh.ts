@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { finishCircuit, finishApron } from './pavement';
 import { pmod } from '@/math/scalar';
 import type { TrackMaterials } from '@/render/materials';
 import { KERB_WIDTH, type Track } from './track';
 
 type Surface = 'asphalt' | 'kerb' | 'grass' | 'gravel' | 'verge';
-interface Vertex { x: number; y: number; z: number; u: number; v: number }
+interface Vertex { x: number; y: number; z: number; u: number; v: number; width?: number; line?: number }
 interface Strip { surface: Surface; vertices: Vertex[] }
 
 function section(track: Track, sample: number): Strip[] {
@@ -21,9 +22,15 @@ function section(track: Track, sample: number): Strip[] {
     return { x, y: (y ?? track.heightOrEdge(x,z)) + lift, z, u, v };
   }
   const asphalt: Vertex[] = [];
+  // Tangents on both sides of the station keep the rubbed-in line continuous.
+  const bend = (delta: number) => track.curv[pmod(i+delta,track.count)];
+  const curvature = .6*bend(0) + .2*(bend(7)+bend(-7)) - .18*(bend(22)+bend(-22));
+  const line = (hw-2.06)*Math.tanh(83*curvature);
   for (let j=0; j<=8; j++) {
     const d = hw - 2*hw*j/8;
-    asphalt.push(vertex(d,d/8,s/8,0.010));
+    const road = vertex(d,d/8,s/8,0.010);
+    road.width = hw; road.line = line;
+    asphalt.push(road);
   }
   const strips: Strip[] = [{ surface: 'asphalt', vertices: asphalt }];
   for (const side of [1,-1]) {
@@ -41,6 +48,11 @@ function section(track: Track, sample: number): Strip[] {
       { surface: 'verge', vertices: pair(bottom,edgePoint) },
     );
   }
+  for (const strip of strips) {
+    if (strip.surface === 'grass' || strip.surface === 'verge' || strip.surface === 'gravel') {
+      for (const point of strip.vertices) { point.width = kerb; point.line = runoff; }
+    }
+  }
   return strips;
 }
 
@@ -48,12 +60,14 @@ class MeshData {
   positions: number[] = [];
   uvs: number[] = [];
   indices: number[] = [];
+  profile: number[] = [];
 
   row(vertices: Vertex[]) {
     const start = this.positions.length/3;
-    for (const { x,y,z,u,v } of vertices) {
+    for (const { x,y,z,u,v,width,line } of vertices) {
       this.positions.push(x,y,z);
       this.uvs.push(u,v);
+      if (width !== undefined) this.profile.push(width,line!);
     }
     return start;
   }
@@ -61,6 +75,7 @@ class MeshData {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions,3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs,2));
+    if (this.profile.length) geometry.setAttribute('roadProfile', new THREE.Float32BufferAttribute(this.profile,2));
     geometry.setIndex(this.indices);
     geometry.computeVertexNormals();
     geometry.computeBoundingSphere();
@@ -76,6 +91,9 @@ class MeshData {
 export function buildTrackMeshes(track: Track, mats: TrackMaterials): THREE.Group {
   const group = new THREE.Group();
   group.name = 'track-surface';
+  finishCircuit(mats.asphalt, track.data.startS);
+  finishApron(mats.grass, true);
+  finishApron(mats.gravel, false);
   const chunkSamples = Math.max(1, Math.round(200/track.step));
   let current = section(track,0);
   for (let start=0; start<track.count; start+=chunkSamples) {

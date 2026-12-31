@@ -53,7 +53,7 @@ export function planScenery(track: Track, heightAt: (x: number, z: number) => nu
   const footprints = propFootprints(track);
   const trees = candidates(track, heightAt, 'trees', footprints).slice(0, QUALITY[quality].maxTrees);
   const rocks = candidates(track, heightAt, 'rocks', footprints).slice(0, QUALITY[quality].maxRocks);
-  const forest = distantTrees(track, heightAt, quality);
+  const forest: TreePoint[] = distantTrees(track, heightAt, quality);
   const treesOnTerrain = [...trees, ...forest];
   assignTreeScales(treesOnTerrain, track.data.scenery.seed);
   bakeCanopyShadows(treesOnTerrain, track, heightAt);

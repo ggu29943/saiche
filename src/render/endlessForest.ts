@@ -43,7 +43,11 @@ export function endlessForest(cards: (THREE.Texture | null)[], light: CanopyLigh
         vec2 arc = face * .6 + side * (uv.x - .5) * 1.7;
         float lit = clamp(.28 + .59 * dot(arc, forestSun.xz) + .46 * forestSun.y, .07, 1.);
         treeLight = forestSky * .97 + forestColor * (forestPower * .34 * lit);
-        treeLight *= (.34 + .78 * height) * crown.z;
+        // The same instance has the same needles in the main and mirror
+        // passes. Avoid a continuous wall of identical green skylines.
+        vec3 needles = mix(vec3(.72,.89,1.), vec3(1.20,1.06,.72),
+                           fract(crown.z*8.82+crown.y*.17));
+        treeLight *= (.32 + .83 * height) * crown.z * needles;
       `);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 treeLight;')
@@ -60,12 +64,12 @@ export function endlessForest(cards: (THREE.Texture | null)[], light: CanopyLigh
       geometry.setIndex([0,1,2, 2,1,3]);
     } else {
       geometry.setAttribute('position',new THREE.Float32BufferAttribute([
-        -.5,0,0, .5,0,0, -.5,.54,0, .5,.54,0, -.34,.79,0, .34,.79,0, 0,1,0,
+        -.5,0,0, .5,0,0, -.448,.698,0, .448,.698,0, 0,1,0,
       ],3));
       geometry.setAttribute('uv',new THREE.Float32BufferAttribute([
-        0,0, 1,0, 0,.54, 1,.54, .16,.755, .84,.755, .525,.84,
+        0,0, 1,0, .052,.631, .948,.631, .51,.89,
       ],2));
-      geometry.setIndex([0,1,2, 2,1,3, 2,3,4, 4,3,5, 4,5,6]);
+      geometry.setIndex([0,1,2, 2,1,3, 2,3,4]);
     }
     const roots = new THREE.InstancedBufferAttribute(new Float32Array(trees.length * 4),4);
     const crowns = new THREE.InstancedBufferAttribute(new Float32Array(trees.length * 3),3);

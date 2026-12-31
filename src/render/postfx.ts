@@ -29,9 +29,19 @@ export function createPostFX(renderer: WebGLRenderer, scene: Scene, camera: Came
   const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
   composer.addPass(new RenderPass(scene, camera));
   const compact = quality === 'medium' && (mode === 'race' || mode === false);
-  const grade = scene.name === 'valley' ? [
-    new HueSaturationEffect({ saturation: .15 }), new BrightnessContrastEffect({ contrast: .08 }),
-  ] : [];
+  // The old display-space adjustment is part of the disc palette. The
+  // sunlit road now gets its contrast from direct and scattered light.
+  // Switching worlds changes two uniforms, not the compiled pass graph.
+  const grade: (HueSaturationEffect | BrightnessContrastEffect)[] = [];
+  if (scene.userData.endless) {
+    const colour = new HueSaturationEffect();
+    const toneCurve = new BrightnessContrastEffect();
+    colour.update = () => {
+      colour.saturation = scene.userData.accretion ? .15 : 0;
+      toneCurve.contrast = scene.userData.accretion ? .08 : 0;
+    };
+    grade.push(colour, toneCurve);
+  }
   if (QUALITY[quality].postfx === 'low') composer.addPass(new EffectPass(camera, tone));
   else {
     const options = { intensity: .6, luminanceThreshold: .85, luminanceSmoothing: .2, mipmapBlur: true };

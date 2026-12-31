@@ -57,10 +57,17 @@ export function lightFoliage(material: Material, size: Vector2, light: CanopyLig
       uniform vec2 canopySize;
       uniform vec3 canopySun;
       varying vec4 foliage;
+      varying vec2 stand;
       ${shape === 'atlas' ? 'attribute float forestSlot;' : ''}
     `).replace('#include <color_vertex>', ShaderChunk.color_vertex.replace('vColor.xyz *= instanceColor.xyz;', ''))
       .replace('#include <project_vertex>', `#include <project_vertex>
         foliage = vec4(position / canopySize.xyx, -1.0);
+        stand = vec2(.5);
+        #ifdef USE_INSTANCING
+          vec2 base = (modelMatrix * instanceMatrix[3]).xz;
+          // A shared tint at all LODs: variation within and between stands.
+          stand = vec2(sin(dot(base,vec2(.052,.022)))*.5+.5,fract(dot(base,vec2(.617,.128))));
+        #endif
         #ifdef USE_INSTANCING_COLOR
           vec3 offset = mat3(modelMatrix) * mat3(instanceMatrix) * vec3(position.x, 0.0, position.z);
           vec2 across = normalize(canopySun.zx * vec2(1.0, -1.0));
@@ -71,8 +78,13 @@ export function lightFoliage(material: Material, size: Vector2, light: CanopyLig
       `);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
       varying vec4 foliage;
+      varying vec2 stand;
       uniform vec3 canopySky;
       ${shape === 'sprays' ? '#define FOLIAGE_SPRAYS' : ''}
+    `).replace('#include <color_fragment>', `#include <color_fragment>
+        vec3 needles = mix(vec3(.57,.80,.93),vec3(1.13,.91,.67),.67*stand.x+.33*stand.y);
+        float height = clamp(foliage.y,0.,1.);
+        diffuseColor.rgb *= needles * (.66+.39*height+.16*stand.y);
     `).replace('#include <lights_fragment_begin>', shape === 'bark' ? lambertOrPhysicalSun : shadedSun)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         reflectedLight.indirectDiffuse += diffuseColor.rgb * canopySky * mix(.36, .90, clamp(foliage.y, 0.0, 1.0));

@@ -217,18 +217,17 @@ export function treeSize(name: string) {
 }
 
 export function crossedCard(width: number, height: number) {
-  const card = new THREE.PlaneGeometry(width, height, 1, 4);
+  const card = new THREE.PlaneGeometry(width, height, 1, 2);
   const vertices = card.getAttribute('position'), uv = card.getAttribute('uv');
-  // Re-project the leafy upper whorls of each photograph into a pointed
-  // silhouette. The final sample is beside the central stem. Both LODs and
-  // medium shadows use this geometry, at the same eight triangles per plane.
+  // Leave room for the alpha edge of the real branches. Compressing the
+  // upper branches into a narrow cone gave the skyline an identical point
+  // on every species. A triangle and a quad suffice per crossed plane.
   const rows = [
-    { y: 1,    v: .84,  halfUV: 0,   halfWidth: 0,    centre: .525 },
-    { y: .94,  v: .815, halfUV: .21, halfWidth: .137, centre: .508 },
-    { y: .79,  v: .755, halfUV: .34, halfWidth: .34,  centre: .5 },
-    { y: .54,  v: .54,  halfUV: .5,  halfWidth: .5,   centre: .5 },
-    { y: 0,    v: 0,    halfUV: .5,  halfWidth: .5,   centre: .5 },
+    { y: 1,   v: .889, halfUV: 0,   halfWidth: 0,    centre: .512 },
+    { y: .74, v: .722, halfUV: .48, halfWidth: .45,  centre: .5 },
+    { y: 0,   v: 0,    halfUV: .5,  halfWidth: .5,   centre: .5 },
   ];
+  card.setIndex([0,2,3, 2,4,3, 4,5,3]);
   rows.forEach(({ y, v, halfUV, halfWidth, centre }, row) => {
     for (let side = 0; side < 2; side++) {
       const i = row * 2 + side, sign = side * 2 - 1;

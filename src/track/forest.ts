@@ -1,6 +1,7 @@
 import { hash2, valueNoise } from '@/math/noise';
 import { clamp, smoothstep } from '@/math/scalar';
 import { QUALITY, type Quality } from '@/render/quality';
+import { sunVector } from '@/render/daylight';
 import { nearestSample } from './terrain';
 import type { Track } from './track';
 import { treeSize } from './trees';
@@ -46,7 +47,7 @@ export function distantTrees(track: Track, heightAt: HeightAt, quality: Quality)
 // Sweep from the sun downwind. Each one-metre strip stores the highest crown silhouette
 // seen along that ray. Sample it BEFORE adding the current crown, so it cannot shadow itself.
 export function bakeCanopyShadows(trees: TreePoint[], track: Track, heightAt: HeightAt) {
-  const [sx, sy, sz] = track.data.environment.sunDirection;
+  const [sx, sy, sz] = sunVector(track.data);
   const horizontal = Math.hypot(sx, sz), dx = sx / horizontal, dz = sz / horizontal, rise = sy / horizontal;
   const along = (p: TreePoint) => p.x * dx + p.z * dz;
   const bounds = forestBounds(track);

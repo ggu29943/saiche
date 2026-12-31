@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { boulder } from '@/render/geology';
 import { hash2 } from '@/math/noise';
 import { QUALITY, type Quality } from '@/render/quality';
 import type { AssetManager } from '@/assets/assetManager';
@@ -110,7 +111,7 @@ function treeLod(name: string, model: ReturnType<typeof makeTreeModel>, matrices
   return cluster;
 }
 
-async function buildVariant(name: string, items: Candidate[], trees: boolean, seed: number, quality: Quality, assets: AssetManager, light: CanopyLight) {
+async function buildVariant(name: string, items: Candidate[], trees: boolean, seed: number, quality: Quality, assets: AssetManager, light: CanopyLight, stone?: THREE.Material) {
   const group = new THREE.Group();
   const model = await assets.loadScenery(name);
   const parts = model ? modelParts(model, trees, name, light) : [];
@@ -121,8 +122,8 @@ async function buildVariant(name: string, items: Candidate[], trees: boolean, se
     ]);
     fallback = makeTreeModel(name, sprays, card, light);
   } else if (!model) {
-    parts.push({ geometry: new THREE.IcosahedronGeometry(1.2, 0).scale(1, .6, 1).translate(0, .45, 0),
-      material: new THREE.MeshStandardMaterial({ color: '#7A7A72' }) });
+    parts.push({ geometry: boulder(seed+name.charCodeAt(name.length-1), true).scale(1.45,.95,1.22),
+      material: stone ?? new THREE.MeshStandardMaterial({ color: '#7A7A72', vertexColors:true }) });
   }
   if (fallback?.ready) {
     const shadows = new TreeShadows(fallback.distant, fallback.leaves, placements(items, new THREE.Vector3(), seed), light.sun);
@@ -154,7 +155,7 @@ async function buildVariant(name: string, items: Candidate[], trees: boolean, se
 }
 
 export async function placeScenery(track: Track, heightAt: (x: number, z: number) => number,
-  quality: Quality, assets: AssetManager, light: CanopyLight, plan = planScenery(track, heightAt, quality)) {
+  quality: Quality, assets: AssetManager, light: CanopyLight, plan = planScenery(track, heightAt, quality), stone?: THREE.Material) {
   const group = new THREE.Group();
   group.name = 'scenery';
   const seed = track.data.scenery.seed;
@@ -169,7 +170,7 @@ export async function placeScenery(track: Track, heightAt: (x: number, z: number
     }
     for (const name of track.data.scenery[kind].models) {
       const variant = items.filter(p => p.model === name);
-      if (variant.length) tasks.push(buildVariant(name, variant, trees, seed, quality, assets, light));
+      if (variant.length) tasks.push(buildVariant(name, variant, trees, seed, quality, assets, light, stone));
     }
   }
   for (const variant of await Promise.all(tasks)) group.add(variant);

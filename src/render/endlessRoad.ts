@@ -10,6 +10,8 @@ import { makeTreeModel, TreeCluster } from '@/track/trees';
 import { endlessRiverGeometry, endlessRiverMaterial } from './endlessRiver';
 import { endlessForest, forestCover, TREE_NAMES, type EndlessTree } from './endlessForest';
 import { riverReflection } from './riverReflection';
+import { electrify } from './railway';
+import { riverBanks, type BankMaps } from './riverBanks';
 import { smoothstep as smooth } from '@/math/scalar';
 
 export const ROAD_CHUNK = 400;
@@ -22,17 +24,31 @@ function crossSection(z: number) {
   // 规格未指定：只在行驶区外塑造河床，两岸的弯曲尺度和冲刷深度各不相同。
   const bank = Math.max(31, 46 + 8*Math.sin(z*.005) + 12*valueNoise(3,z/86,316) + 4*valueNoise(5,z/23,715));
   const opposite = 94 + 11*Math.sin(z*.006) + 9*valueNoise(7,z/72,134) + 3*valueNoise(2,z/28,740);
+  // Several receding ridges, broken up by erosion along the fall line.
+  // Work in absolute metres, including the two seam rows of each section.
+  const wash=43*valueNoise(15,z/123,734)+15*valueNoise(13,z/45,119);
+  const spine=(x:number,start:number)=>{
+    const d=Math.abs(x);
+    if (d<=start)return 0;
+    const ravine=1-Math.abs(valueNoise((x+wash)/108,z/112,527));
+    const crags=1-Math.abs(valueNoise(x/52,z/46+ravine,367));
+    const fold=.5+.5*valueNoise((x-wash)/218,z/193,754);
+    // Cut gullies across the lower slopes, leaving broken, glancing
+    // faces above the forest and breathing space for the distant divide.
+    return smooth(start,start+168,d)*(7+65*fold+55*ravine*ravine+34*crags*crags);
+  };
   return (x: number) => {
     if (x < -34) {
       const d = -x;
-      return smooth(34,100,d)*(9 + ridge*(.55+.45*Math.sin(d*.012+z*.002)) + 17*Math.sin(d*.006-z*.004)**2);
+      const bluff=9+ridge*(.55+.45*Math.sin(d*.012+z*.002))+17*Math.sin(d*.006-z*.004)**2;
+      return smooth(34,112,d)*(bluff+6.5*valueNoise(x/42+z*.011,z/59,231))+spine(x,148);
     }
     if (x > 18) {
       const river = smooth(18,bank,x)*(1-smooth(opposite,opposite+35,x));
       const relief = 22+28*Math.sin(x*.011+z*.003)**2+20*Math.sin(x*.006-z*.002)**2;
       const foothill = 124 + 8*Math.sin(z*.005);
       const hills = smooth(foothill,foothill+95,x)*relief;
-      return hills - river*(4.6 + 1.24*valueNoise(x/26,z/55,971) + .48*valueNoise(x/16,z/17,514));
+      return hills + spine(x,207) - river*(4.6 + 1.24*valueNoise(x/26,z/55,971) + .48*valueNoise(x/16,z/17,514));
     }
     return 0;
   };
@@ -90,8 +106,8 @@ export function endlessTrees(index:number, ground=terrainGrid(index).ground): En
     // 空隙，把挡在路与列车之间的树移至铁轨后方，山坡林线仍然连续。
     if (road && x < 0) {
       const band = Math.floor(z/100);
-      const center = band*100 + 25 + 52*hash2(index,band,148);
-      const halfWidth = 10 + 4*hash2(index,band,150);
+      const center = index===0 && band===0 ? 16 : band*100 + 25 + 52*hash2(index,band,148);
+      const halfWidth = 12 + 3*hash2(index,band,150);
       // A forward-looking ray crosses the outer row several metres later.
       const forward = x < -19 ? 9 : 0;
       if (z > center-halfWidth && z < center+halfWidth+forward) x = -39 - 6*hash2(index,j,151);
@@ -127,8 +143,8 @@ export function endlessTrees(index:number, ground=terrainGrid(index).ground): En
   let id=200;
   for(const [from,to,spacing,density] of [
     [-143,-39,8,.87],[108,237,8,.87],
-    [-316,-143,18,.60],[237,386,18,.60],
-    [-880,-316,40,.34],[386,880,40,.34],
+    [-316,-143,12,.43],[237,386,12,.43],
+    [-760,-316,29,.29],[386,760,29,.29],
   ]){
     const nx=Math.floor((to-from)/spacing),nz=Math.floor(ROAD_CHUNK/spacing);
     for(let ix=0;ix<nx;ix++)for(let iz=0;iz<nz;iz++){
@@ -137,17 +153,20 @@ export function endlessTrees(index:number, ground=terrainGrid(index).ground): En
       const z=(iz+.15+.70*hash2(index,j,135))*ROAD_CHUNK/nz;
       const worldZ=index*ROAD_CHUNK+z;
       const grove=valueNoise(x/68,worldZ/85,917);
-      if(hash2(index,j,141)>density+.25*grove)continue;
+      const fringe=spacing>9;
+      const chance=fringe ? smooth(-.10,.42,grove)*density*1.72 : density+.25*grove;
+      if(hash2(index,j,141)>chance)continue;
       const slope=Math.hypot(ground(x+3,worldZ)-ground(x-3,worldZ),
         ground(x,worldZ+3)-ground(x,worldZ-3))/6;
-      if(slope>1.58)continue;
-      add(j,x,z,.88+hash2(index,j,140)*.79+.29*grove,false);
+      if(slope>(fringe?1.06:1.58))continue;
+      add(j,x,z,(.81+hash2(index,j,140)*.91+.31*grove)*(fringe?1.28:1),false);
     }
   }
   return trees;
 }
 type Box = [x:number,y:number,z:number,w:number,h:number,l:number];
-export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, mats:TrackMaterials, initialQuality:Quality, light:CanopyLight, sun:THREE.DirectionalLight) {
+export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, mats:TrackMaterials, initialQuality:Quality,
+  light:CanopyLight, sun:THREE.DirectionalLight, maps?: BankMaps) {
   let quality=initialQuality;
   const root=new THREE.Group(); root.name='endless-road'; scene.add(root);
   const chunks=new Map<number,THREE.Group>();
@@ -160,21 +179,11 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
   const line=material(0xededdf), steel=material(0x829095,.55,.55), post=material(0x65716e,.7,.35);
   const sleepers=material(0x524c45);
   steel.shadowSide=post.shadowSide=THREE.DoubleSide;
-  // 规格未指定：保留原有护栏盒子和轨道。只在护栏侧面用压筋法线区分两道受光边。
-  steel.onBeforeCompile = shader => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 railProfile;')
-      .replace('#include <project_vertex>', `#include <project_vertex>
-        railProfile = vec2(position.y + .5, abs(normal.x) * step(.4,instanceMatrix[3].y));`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 railProfile;')
-      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-        float relief = sin(railProfile.x * 12.56637) * railProfile.y;
-        relief *= 1. - smoothstep(.09,.38,fwidth(railProfile.x));
-        normal = normalize(normal - viewMatrix[1].xyz * (.72 * relief));`);
-  };
+  const banks=riverBanks(mats,maps,sharedGeo,sharedMats,WATER_Y,ROAD_CHUNK);
   const riverTime={value:0};
-  const gravel=material(0x77736b);
+  const gravel=mats.gravel.clone();
+  gravel.color.multiplyScalar(.53);
+  sharedMats.add(gravel);
   const train=new THREE.Group(); train.name='endless-train'; root.add(train);
   // The closed circuits already use these textured 3D tree species, solid
   // proxies and crossed-card LOD. Reuse them directly instead of the missing
@@ -215,9 +224,11 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
         uniform vec3 landSun;`)
       .replace('diffuseColor.rgb *= land;',`
       float wooded = max(smoothstep(32.,74.,-vWPos.x),smoothstep(112.,160.,vWPos.x));
-      float cliff = 1. - smoothstep(.52,.80,vWNy + (g2.g-.11)*.28);
-      vec3 floorColor = grass * vec3(.55,.79,.86) + vec3(.012,.020,.017);
-      land = mix(grass*vec3(.82,1.,1.05), mix(floorColor,rock*vec3(.66,.69,.69),cliff),wooded);
+      float crown = smoothstep(45.,113.,vWPos.y);
+      float cliff = 1. - smoothstep(.71,.954,vWNy + (g2.g-.11)*.48 -.18*crown + .14*(bank-.5));
+      vec3 floorColor = grass * vec3(.46,.74,.85) + vec3(.009,.013,.012);
+      vec3 gneiss = mix(rock,ledge,.45) * vec3(.74,.81,.93)*(.62+.60*bank);
+      land = mix(turf*vec3(.72,.97,1.09), mix(floorColor,gneiss,cliff),wooded);
       if (vWPos.x>16. && vWPos.x<165.) {
         float shore = vWPos.y + 2.2;
         float height = shore + (g1.g-.11)*.71 + (g2.g-.11)*2.4;
@@ -234,7 +245,14 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
       float fade = 1. - smoothstep(.445,.485,abs(uvCover.x-.5));
       land *= 1. - fade * min(.72,.51*occlusion + .37*shade*smoothstep(40.,82.,distance(cameraPosition,vWPos)));
       diffuseColor.rgb *= land;
-    `);
+    `).replace('#include <fog_fragment>', `
+      #ifdef USE_FOG
+        float mist=smoothstep(fogNear,fogFar,vFogDepth);
+        float pass=smoothstep(38.,148.,vWPos.y);
+        // Cool the shadowed crags above the warm valley inversion.
+        vec3 air=mix(fogColor,fogColor*vec3(.67,.82,1.04),pass*(1.-smoothstep(650.,1100.,vFogDepth)));
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,air,mist + (1.-mist)*.13*pass);
+      #endif`);
   };
   mats.grass.color.multiply(new THREE.Color('#e0e7ff'));
   // 规格未指定：复用沥青纹理做低频磨耗，车辙带较紧实，靠近路肩积有浅色砂砾。
@@ -245,9 +263,14 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
         float across = abs(vMapUv.x*8.);
         float grain = texture2D(map, vMapUv * vec2(.29,.12)).r;
         float lane = abs(abs(across - 3.35) - .87);
-        float polish = 1. - smoothstep(.08,.74,lane);
-        diffuseColor.rgb *= .99 + 2.7*grain - .13*polish;
-        diffuseColor.rgb += vec3(.032,.026,.016)*smoothstep(5.8,7.,across+grain);
+        float grit = texture2D(map,vMapUv*vec2(2.28,.14)+.6).g;
+        float polish = 1. - smoothstep(.075,.62,lane);
+        float seal = (1.-smoothstep(.011,.035+fwidth(across),abs(across-3.55+.28*grain)));
+        diffuseColor.rgb *= vec3(.868,.94,1.) * (.81+3.6*grain+2.7*grit-.22*polish-.17*seal);
+        diffuseColor.rgb += vec3(.034,.026,.016)*smoothstep(5.8,7.,across+grit);
+      #endif`).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+      #ifdef USE_MAP
+        roughnessFactor=clamp(roughnessFactor-.188*polish-.21*seal,.45,1.);
       #endif`);
   };
   const fallbackCar=(locomotive:boolean)=>{
@@ -292,7 +315,6 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     instances(group,box,line,markings,'road-markings');
     const rails:Box[]=[], posts:Box[]=[], ties:Box[]=[];
     for(const x of [-10,10]) {
-      rails.push([x,.62,ROAD_CHUNK/2,.15,.30,ROAD_CHUNK]);
       for(let z=2;z<ROAD_CHUNK;z+=4) posts.push([x,.39,z,.13,.78,.16]);
     }
     strip(group,RAIL_X-2,RAIL_X+2,.08,gravel,'rail-bed');
@@ -300,6 +322,13 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     for(let z=.5;z<ROAD_CHUNK;z+=1) ties.push([RAIL_X,.16,z,2.75,.14,.20]);
     instances(group,box,steel,rails,'steel-rails');
     instances(group,box,post,posts,'guard-posts');instances(group,box,sleepers,ties,'rail-sleepers');
+    electrify(group,RAIL_X,ROAD_CHUNK);
+    group.traverse(node=>{
+      if(node instanceof THREE.Mesh) {
+        sharedGeo.add(node.geometry);
+        if(node.name==='catenary'||node.name==='guard-folds')sharedMats.add(node.material);
+      }
+    });
     return group;
   }
 
@@ -329,6 +358,7 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     const batches=new Map<string,EndlessTree[]>(),forestBatches=new Map<string,EndlessTree[]>();
     const {ground} = grid;
     yield;
+    const skerries=yield* banks(group,index,ground,quality);
     const trees = endlessTrees(index,ground);
     yield;
     const mirrored = trees.filter(t=>t.x>=-168 && t.x<=280 && cards[t.variant]);
@@ -386,7 +416,7 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
       group.add(shadow);
       if (++count % 4 === 0) yield;
     }
-    return {group,geo,trees,reflectionTrees};
+    return {group,geo,trees,reflectionTrees,skerries};
   }
 
   function startChunk(index:number) {
@@ -398,8 +428,8 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     const job = pending?.index === index ? pending : startChunk(index);
     // Loading, teleports and short approaches can cross the boundary without a complete draft.
     while (!job.progress.done) job.progress = job.steps.next();
-    const {group,geo,trees,reflectionTrees} = job.progress.value;
-    const freeMirror = reflection.add(group.position.z,geo,reflectionTrees);
+    const {group,geo,trees,reflectionTrees,skerries} = job.progress.value;
+    const freeMirror = reflection.add(group.position.z,geo,reflectionTrees,skerries);
     const freeCover = cover.add(index,trees);
     releaseChunk.set(group, () => { freeMirror(); freeCover(); });
     root.add(group);

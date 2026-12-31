@@ -4,7 +4,7 @@ import valueNoise from './valueNoise.glsl?raw';
 
 const palettes = {
   valley: { threshold: .50, light: '#FFFFFF', shade: '#9AA6B4' },
-  coast: { threshold: .52, light: '#FFB48A', shade: '#7A6560' },
+  coast: { threshold: .49, light: '#ffbd8f', shade: '#585476' },
 };
 
 export function createClouds(track: TrackData, sunDirection: Vector3) {
@@ -54,6 +54,10 @@ export function createClouds(track: TrackData, sunDirection: Vector3) {
         if (dir.y <= .015) discard;
         vec2 uv = dir.xz / (dir.y + .12) * 1.6;
         uv += (cameraPosition.xz - elapsed * vec2(2.0, 1.5)) * (1.6 / 900.0);
+        #ifndef VALLEY_BACKLIGHT
+          // Wind off the water shears the cloud banks into long streaks.
+          uv = vec2(.72*uv.x-.16*uv.y,1.34*uv.y+.46*uv.x);
+        #endif
         uv += vec2(13.8, 7.1);
         vec2 field = cloudFbm(uv, normalize(sunDirection.xz));
         float cover = smoothstep(threshold, threshold + .12, field.x);
@@ -74,6 +78,13 @@ export function createClouds(track: TrackData, sunDirection: Vector3) {
           float edge = smoothstep(.025, .065, density) * (1.0 - smoothstep(.07, .14, density));
           float sunward = clamp(.55 - field.y, .1, 1.0);
           color += sunColor * (.90 * edge * sunward * backlight);
+        #else
+          float edge = 1.-smoothstep(.068,.21,field.x-threshold);
+          float thin = smoothstep(.025,.12,field.x-threshold);
+          float base = .17+.66*forward+.41*lighting;
+          color += vec3(1.,.31,.068)*base*(.32+1.62*edge*thin);
+          // Leave the narrow solar core visible through the silver lining.
+          alpha *= 1.-.62*smoothstep(.993,.99997,sunAlignment);
         #endif
         gl_FragColor = vec4(color, alpha * .96);
         #include <tonemapping_fragment>

@@ -62,10 +62,12 @@ export function riverReflection(scene: THREE.Scene, light: CanopyLight, sun: THR
   mirror.fog = haze;
   mirror.background = haze.color;
   const skyLayers: { source: THREE.Mesh; copy: THREE.Mesh }[] = [];
-  for (const name of ['procedural-sky','clouds']) {
+  for (const name of ['procedural-sky','clouds','glacier-range']) {
     const source = scene.getObjectByName(name);
     if (!(source instanceof THREE.Mesh)) continue;
     const copy = new THREE.Mesh(source.geometry, source.material);
+    copy.onBeforeRender = source.onBeforeRender;
+    copy.onAfterRender = source.onAfterRender;
     copy.scale.copy(source.scale);
     copy.renderOrder = source.renderOrder;
     copy.frustumCulled = false;
@@ -86,10 +88,20 @@ export function riverReflection(scene: THREE.Scene, light: CanopyLight, sun: THR
       uniform float level, power;
       varying vec4 reflectedBank;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        float slope = 1. - smoothstep(.57,.89,normal.y);
+        vec3 surfaceNormal=normal;
+        #ifdef USE_INSTANCING
+          surfaceNormal=normalize(mat3(instanceMatrix)*normal);
+          float elevation=(instanceMatrix*vec4(position,1.)).y;
+        #else
+          float elevation=position.y;
+        #endif
+        float slope = 1. - smoothstep(.57,.89,surfaceNormal.y);
         vec3 albedo = mix(vec3(.077,.105,.043), vec3(.15,.139,.108), slope);
-        vec3 lit = skyFill + radiance * (power * .318 * max(0.,dot(normal,sunDir)));
-        reflectedBank = vec4(albedo * lit, position.y - level);`);
+        #ifdef USE_INSTANCING
+          albedo = vec3(.12,.113,.10)*mix(.41,1.,smoothstep(level,level+.55,elevation));
+        #endif
+        vec3 lit = skyFill + radiance * (power * .318 * max(0.,dot(surfaceNormal,sunDir)));
+        reflectedBank = vec4(albedo * lit, elevation - level);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec4 reflectedBank;')
       .replace('#include <color_fragment>', `
@@ -103,7 +115,7 @@ export function riverReflection(scene: THREE.Scene, light: CanopyLight, sun: THR
   }
   setQuality(quality);
 
-  function add(z: number, land: THREE.PlaneGeometry, trees: THREE.Mesh) {
+  function add(z: number, land: THREE.PlaneGeometry, trees: THREE.Mesh, rocks?: THREE.InstancedMesh) {
     // Keep the actual shore vertices and diagonals, dropping hidden outer ranges.
     const {widthSegments: cols, heightSegments: rows} = land.parameters;
     const indices = land.index!, strip: number[] = [];
@@ -118,9 +130,19 @@ export function riverReflection(scene: THREE.Scene, light: CanopyLight, sun: THR
     const group = new THREE.Group();
     group.position.z = z;
     group.add(new THREE.Mesh(geometry,bank),trees);
+    // Same shoreline positions, no second matrix upload. This material
+    // clips submerged vertices and avoids sampling the river itself.
+    const skerries = rocks && new THREE.InstancedMesh(rocks.geometry,bank,0);
+    if (rocks && skerries) {
+      skerries.instanceMatrix=rocks.instanceMatrix;
+      skerries.count=rocks.count;
+      skerries.boundingSphere=rocks.boundingSphere;
+      group.add(skerries);
+    }
     mirror.add(group);
     return () => {
       group.removeFromParent();
+      skerries?.dispose();
       geometry.dispose();
       trees.geometry.dispose();
     };

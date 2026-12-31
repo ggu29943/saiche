@@ -33,18 +33,22 @@ export function terrainMaterial(grassAlbedo: THREE.Texture, rockAlbedo: THREE.Te
   }
   material.onBeforeCompile = (shader) => {
     shader.uniforms.rockMap = { get value() { return material.userData.rockMap; } };
+    shader.uniforms.lithology = { value: material.userData.lithology };
     if (seaLevel !== undefined) {
       shader.uniforms.seaLevel = { value: seaLevel };
       shader.uniforms.shoreTime = shoreTime;
     }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying float vWNy;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWNy = normalize(mat3(modelMatrix) * objectNormal).y;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vSlope;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSlope = normalize(mat3(modelMatrix) * objectNormal);');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D rockMap;
+        #ifdef ROCK_FACES
+          uniform sampler2D lithology;
+        #endif
         varying vec3 vWPos;
-        varying float vWNy;
+        varying vec3 vSlope;
         #ifdef COAST_SHORE
           uniform float seaLevel, shoreTime;
           ${valueNoise}
@@ -53,8 +57,24 @@ export function terrainMaterial(grassAlbedo: THREE.Texture, rockAlbedo: THREE.Te
         vec4 g1 = texture2D(map, vWPos.xz / 6.0);
         vec4 g2 = texture2D(map, vWPos.xz / 41.0);
         vec3 grass = g1.rgb * (0.7 + 0.6 * g2.g);
-        vec3 rock = texture2D(rockMap, vWPos.xz / 9.0).rgb;
-        float k = 1.0 - smoothstep(0.78, 0.92, vWNy);
+        // Keep gravel on the ground plane. Project the two steep faces
+        // independently: a single oblique UV folds on the opposing bank.
+        float vWNy=vSlope.y;
+        vec2 weight=abs(vSlope.xz);
+        weight*=weight; weight*=weight;
+        float wallX=weight.x/max(.0001,weight.x+weight.y);
+        vec2 across = mat2(.83,-.56,.56,.83) * vWPos.zy;
+        vec2 along = mat2(.61,.79,-.79,.61) * vWPos.xy;
+        vec3 rock = texture2D(rockMap, vWPos.xz/10.).rgb;
+        vec3 ledge = mix(texture2D(rockMap,along/69.).rgb, texture2D(rockMap,across/57.).rgb,wallX);
+        #ifdef ROCK_FACES
+          vec3 joint = mix(texture2D(lithology,along/127.).rgb,texture2D(lithology,across/98.).rgb,wallX);
+          ledge *= .45+.87*joint.b;
+        #endif
+        float bank = smoothstep(.09,.28,ledge.g);
+        rock *= mix(vec3(.42,.46,.49),vec3(1.16,1.08,.94),bank);
+        grass *= mix(vec3(.61,.73,.84),vec3(1.24,1.12,.87),smoothstep(.02,.21,g2.g));
+        float k = 1.0 - smoothstep(.70,.91,vWNy + .22*(g2.g-.15));
         // 规格未指定：复用大尺度草图给开阔山坡分出草甸与岩肩，不额外采样。
         float meadow = smoothstep(.06, .19, g2.g);
         vec3 turf = grass * mix(vec3(.61,.79,.92), vec3(1.14,1.11,.90), meadow);
@@ -80,6 +100,12 @@ export function terrainMaterial(grassAlbedo: THREE.Texture, rockAlbedo: THREE.Te
           }
         #endif
         diffuseColor.rgb *= land;
+      `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+        #ifdef ROCK_FACES
+          vec3 split = (joint.x-.5)*mix(vec3(.61,-.79,0.),vec3(0.,.56,.83),wallX)
+                     + (joint.y-.5)*mix(vec3(.79,.61,0.),vec3(0.,.83,-.56),wallX);
+          normal = normalize(normal + mat3(viewMatrix)*split*(1.-smoothstep(.63,.95,vWNy))*.94);
+        #endif
       `);
   };
   return material;

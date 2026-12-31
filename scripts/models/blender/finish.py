@@ -100,7 +100,7 @@ def main(car, source, target):
     parts = Assembly()
     flanks(parts, car, -w.location.y, w.location.z, envelope)
     tail(parts, car)
-    mirrors()
+    mirrors(car)
     face(parts, car)
     exhaust(parts, car)
     running_gear(car)

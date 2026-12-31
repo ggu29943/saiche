@@ -164,6 +164,33 @@ async function loadPackedCar(id: string) {
   return gltf;
 }
 
+test('the depth pass reuses one simplified shell and restores the full paint for both drivers', async () => {
+  const { scene } = await loadPackedCar('coupe');
+  const other = scene.clone();
+  const body = scene.getObjectByName('body_paint') as Mesh;
+  const opponent = other.getObjectByName('body_paint') as Mesh;
+  const geometry = body.geometry;
+  const surface = geometry.index!;
+  new CarView(CARS.coupe, scene);
+  const combined = geometry.index!;
+  new CarView(CARS.coupe, other, 'valley', true);
+  expect(opponent.geometry).toBe(geometry);
+  expect(geometry.index).toBe(combined);
+  expect(combined.array.subarray(0, surface.count)).toEqual(surface.array);
+  const shadow = combined.count - surface.count;
+  expect(shadow).toBeGreaterThan(0);
+  expect(shadow).toBeLessThan(surface.count);
+  for (const mesh of [body, opponent]) {
+    const pass: Parameters<Mesh['onBeforeShadow']> =
+      [null!, null!, null!, null!, geometry, mesh.material as MeshPhysicalMaterial, null!];
+    expect(geometry.drawRange).toEqual({ start: 0, count: surface.count });
+    mesh.onBeforeShadow(...pass);
+    expect(geometry.drawRange).toEqual({ start: surface.count, count: shadow });
+    mesh.onAfterShadow(...pass);
+    expect(geometry.drawRange).toEqual({ start: 0, count: surface.count });
+  }
+});
+
 // Front-view columns through each lens' lower and upper extrema and through
 // the closest points of the flange/splitter and main/upper grille pairs.
 test.each([

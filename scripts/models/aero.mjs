@@ -1,4 +1,4 @@
-import { v3, steps, mix, patch, bead, oval } from './geometry.mjs';
+import { v3, steps, mix, patch, bead, smooth } from './geometry.mjs';
 
 function rearWing(body, material, center, span, chord, thickness) {
   const sections = steps(36).map(t=>2*t-1);
@@ -27,26 +27,50 @@ export function addAero(body, car, f, c, m) {
     bead(body,'bonnet_shut_line',m.dark,bonnet,.0035,5);
   }
   if(car.id==='hatch') {
-    const us = steps(26).map(t => 2*t - 1);
-    const chord = u => .18 - .018*u**4;
+    // Twin shoulder ridges feed the C posts into the two end fences. Form
+    // the stop lamp from the actual trailing section, including its crown.
+    const us = steps(36).map(t => 2*t - 1);
+    const chord = u => .224 + .047*u**2 - .034*u**8;
     const lip = (u,t,upper) => {
       const root = c.roof(u,0);
       const p = root.clone();
       p.z -= chord(u)*t;
-      p.y -= .012*t*t;
+      const rib = Math.exp(-(((Math.abs(u)-.84)/.114)**2));
+      p.y += t*(.018*smooth(t) + rib*.030-.023*(1-rib)*t);
+      p.x += .039*u*t;
       if (!upper) {
-        const underside = c.panePoint(false,u,.942);
-        p.addScaledVector(underside.sub(root), (1-t)**.7);
-        p.y -= .005*t*(1-t);
+        const underside = c.panePoint(false,u,.917);
+        p.addScaledVector(underside.sub(root), (1-t)**1.6);
+        p.y -= (.047-.028*smooth((Math.abs(u)-.40)/.54))*t+.020*Math.sin(Math.PI*t);
       }
       return p;
     };
-    for (const upper of [true,false]) {
-      patch(body,'roof_spoiler_extension',m.paint,us,steps(18),(u,t)=>lip(u,t,upper),v3(0,upper?1:-1,0));
+    patch(body,'roof_spoiler_extension',m.paint,us,steps(14),(u,t)=>lip(u,t,true),v3(0,1,0));
+    patch(body,'spoiler_reveal',m.dark,us,steps(14),(u,t)=>lip(u,t,false),v3(0,-1,0));
+    const edge = (u,h) => lip(u,1,false).lerp(lip(u,1,true),h);
+    for (const [mat,lo,hi] of [[m.dark,0,.58],[m.paint,.58,1]]) {
+      patch(body,'spoiler_edge',mat,us,[lo,hi],edge,v3(0,0,-1));
+    }
+    for (const [mat,half,h,d] of [[m.redLens,.435,.238,.002],[m.light_brake,.393,.146,.004]]) {
+      patch(body,'third_stop',mat,steps(28).map(t=>half*(2*t-1)),[-1,0,1],(u,v)=>{
+        const p=edge(u,.31+h*v*(1-.2*(u/half)**6));
+        p.z-=d; return p;
+      },v3(0,0,-1));
     }
     for (const side of [-1,1]) {
-      patch(body,'roof_spoiler_cap',m.paint,steps(18),[0,1],
+      patch(body,'roof_spoiler_cap',m.paint,steps(14),[0,1],
         (t,h)=>lip(side,t,false).lerp(lip(side,t,true),h),v3(side,0,0));
+      const fence=(t,u)=>{
+        const tip=lip(side*u,t,false);
+        const fin=c.panePoint(false,side*u,.714+.203*t);
+        return fin.lerp(tip,.16+.84*t);
+      };
+      const band=[.948,.96,.98,1];
+      patch(body,'spoiler_web',m.dark,steps(14),band,fence,v3(0,-1,-1));
+      for(const u of [.948,1]) {
+        patch(body,'spoiler_fin',u===1?m.paint:m.dark,steps(14),steps(4),
+          (t,h)=>fence(t,u).lerp(lip(side*u,t,false),h),v3(u===1?side:-side,0,0));
+      }
     }
   } else if(car.id==='rally') {
     // The scoop starts flush just ahead of the axle. Its roof descends more
@@ -85,17 +109,19 @@ export function addAero(body, car, f, c, m) {
     for(const u of [-.55,0,.55]) {
       bead(body,'intake_internal_fin',m.dark,steps(9).map(h=>mouth(u,.12+.72*h)),.005);
     }
-    const wing=v3(0,1.22,-1.91);
+    const wing=v3(0,1.257,-1.96);
     for(const sign of [-1,1]){
-      const z=-1.88, x=sign*.53, foot=f.top(z,x/f.width(z));
-      // Profiled uprights grow out of the deck, swept back below the wing.
+      const z=-1.87, x=sign*.579, foot=f.top(z,x/f.width(z));
+      // Deep roots and curved stanchions open out to the top blade.
       const post=(u,t)=>{
-        const h=t*(wing.y-foot.y), halfChord=mix(.126,.070,t);
-        return v3(x+.023*Math.cos(u),foot.y+h,z-.037*t+halfChord*Math.sin(u));
+        const flare=.047*(1-t)**4+.025*t**5;
+        const h=t*(wing.y-foot.y+.013), halfChord=.089+flare;
+        return v3(x+sign*(.072*smooth(t))+(.018+.47*flare)*Math.cos(u),
+          foot.y-.014+h,z-.071*smooth(t)+halfChord*Math.sin(u));
       };
       patch(body,'spoiler_pedestal',m.paint,steps(20).map(t=>2*Math.PI*t),steps(12),post,v3(-1,0,0));
     }
-    rearWing(body,m.paint,wing,.835,.235,.032);
+    rearWing(body,m.paint,wing,.858,.285,.037);
     for(const axis of [-f.axle,f.axle]) for(const sign of [-1,1]) {
       const z=axis-car.wheel.radius-.066;
       const flap=(u,t,reverse=0)=>v3(sign*(.645+.232*u),mix(.106,.48,t),

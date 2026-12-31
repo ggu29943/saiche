@@ -3,6 +3,7 @@ import bpy
 from math import pi, cos, sin
 from meshwork import Vector, Skin, samples, rounded, path, smooth
 from panels import stamp_pocket
+from valance import lower_body
 
 
 def lettering(part, word, center, height, thickness, projection):
@@ -108,6 +109,32 @@ def tail(parts, car):
             d = (.004 if coupe else .007)*(-1 if x<0 else 1)
             ruby.sheet([[rail(x+u+d*t,t*half*.47-.012,.005)
                          for u in [-.0025,.0025]] for t in [-1,1]],(0,0,-1))
+        if hatch:
+            # Turn the eyebrow down around the outer edge and taper back
+            # under the light. Both surfaces follow the actual pressed skin.
+            for mat,w,d in [(ruby,.019,.009),(parts['light_tail'],.007,.012)]:
+                curve=path([(.694,.021),(.728,.015),(.739,-.010),
+                            (.722,-.049),(.564,-.062),(.413,-.074)],6)
+                mat.sheet([[rail(x,y+k*w*(.22+.78*smooth(.414,.692,x)),d)
+                            for x,y in curve] for k in [-1,0,1]],(0,0,-1))
+        elif not coupe:
+            # Four inset projector cups. Faceted reflectors behind two
+            # concentric red lens mouldings, inside the original recess.
+            dark.sheet([[rail(x,y,.008) for x in samples(20,lo+.006,hi-.006)]
+                        for y in samples(7,-.048,.028)],(0,0,-1))
+            for center_x in [.467,.604]:
+                def ring(r,a,d):
+                    return rail(center_x+r*cos(a),r*sin(a)-.011,d)
+                angles = samples(24,0,2*pi)
+                for mat,profile in [
+                        (ruby,[(.059,.005),(.056,.011),(.053,.014),(.041,.016),(.033,.010)]),
+                        (parts['light_tail'],[(.051,.016),(.048,.017),(.040,.017)]),
+                        (parts['light_brake'],[(.032,.011),(.026,.014),(.003,.015)])]:
+                    mat.sheet([[ring(r,a,d) for a in angles] for r,d in profile],(0,0,-1))
+                for j in range(8):
+                    angle=j*pi/4
+                    ruby.sheet([[ring(r,angle+k,.016) for k in [0,.092]]
+                                for r in [.008,.032]],(0,0,-1))
         if not coupe:
             # Swept outer edge meets a dark side reflector.
             for part, u0,u1,lift in [(gasket,.007,.084,.002),(ruby,.007,.078,.005),
@@ -129,50 +156,20 @@ def tail(parts, car):
     profile = [(-.008,-.006),(0,.007),(.008,.008),(.013,.001),(.016,-.004)]
     upper = samples(56,-.735,.735)
     parts['paint'].sheet([[rear(x,lip(x)+h,l) for x in upper] for h,l in profile],(0,.6,-1))
-    if hatch:
-        parts['ruby_lens'].block((0,1.431,-1.665),(.462,.022,.025),.005)
-        parts['light_brake'].block((0,1.430,-1.679),(.42,.013,.007),.003)
     if car=='rally':
+        # A folded wing endplate, filleted cambers and exposed fasteners.
+        # Follow the swept-back airfoil's tip (z=-1.912, y=1.231).
         for s in (-1,1):
-            dark.block((s*.834,1.207,-1.91),(.017,.088,.212),.006,2,-.10)
-            for z in (-1.971,-1.853):
-                alloy.puck((s*.844,1.21,z),.004,.004,0,8)
+            outline = [(1.184,-2.058),(1.276,-2.07),(1.292,-1.992),(1.268,-1.820),
+                       (1.246,-1.784),(1.195,-1.817),(1.182,-1.916)]
+            dark.sheet([[(s*x,y,z) for y,z in outline[::s]] for x in (.852,.864)],
+                       loop=True,cap=True,soft=False)
+            for z in (-1.985,-1.85):
+                alloy.puck((s*.865,1.239,z),.005,.005,0,8)
+            # The upper face of the lip catches the sun without a chrome wing.
+            parts['paint'].tube([(s*.86,y,z) for y,z in outline[1:5]],.005,6)
 
-    # Plan-view profile is sampled along the original bumper. Dark inserts at
-    # the sides and a scalloped diffuser articulate the previously flat apron.
-    floor = {'coupe':.150,'hatch':.145,'rally':.185}[car]
-    for s in [-1,1]:
-        def inlet(u,t,lift):
-            x = (.504+.292*u+.022*t) if not coupe else (.44+.392*u+.018*t)
-            y = floor+.139+.017*u+.066*(1-u)**2+t*(.094-.030*u)
-            return rear(s*x,y,lift)
-        # These details sit below the old bumper belt. Retain outlet openings.
-        for target, a,b,lo,hi,lift in [(gasket,0,1,0,1,.001),(dark,.02,.975,.07,.93,.003),
-                                       (ruby,.22,.92,.53,.88,.005)]:
-            target.sheet([[inlet(u,t,lift) for u in samples(16,a,b)]
-                           for t in samples(5,lo,hi)],(0,0,-1))
-        for k in [.17,.36]:
-            line = [inlet(u,k,.0045) for u in samples(14,.12,.89)]
-            alloy.tube(line,.002,4)
-    # Fade the diffuser back into the lower valance before the exhausts.
-    span = .473 if coupe else .344
-    def diffuser(x,k):
-        inset = (x/span)**4
-        y = floor+.004+k*(.168-.046*inset)
-        return rear(x,y,.002+.004*k)
-    xs = samples(32,-span,span)
-    dark.sheet([[diffuser(x,k) for x in xs] for k in samples(8,0,1)],(0,0,-1))
-    chrome.tube([diffuser(x,.96) for x in xs],.003,5)
-    for x in [-span*.92,-span*.53,-span*.20,span*.20,span*.53,span*.92]:
-        # Stepped vanes run into the undertray instead of ending in open air.
-        rings = []
-        for u in samples(7):
-            p = diffuser(x,u*.80)
-            overhang = .017+.027*(1-u)**2
-            p.z = max(-tip+.003,p.z-overhang)
-            p.y -= .022*(1-u)**3
-            rings.append([p+Vector((a,0,z)) for a,z in [(-.004,0),(-.004,.116),(.004,.116),(.004,0)]])
-        gasket.sheet(rings,loop=True,soft=False,cap=True)
+    lower_body(parts,car,rear,tip)
     # Even the round cross section of a lens seal must stay inside the measured
     # rear extreme. In Blender local +Y points towards the rear of the car.
     for batch in parts.values():

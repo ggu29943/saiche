@@ -95,24 +95,27 @@ function addSpokes(parts, id, rim, half) {
   for (let i = 0; i < style.pairs; i++) {
     const angle = (i + 0.25) * 2 * Math.PI / style.pairs;
     if (id === 'rally') {
-      add(parts, style.spokes, spoke([[0.23, 0, 0.125, 0.76], [0.42, 0, 0.075, 0.92],
-        [0.92, 0.033, 0.035, 0.94]], angle, rim, half));
+      // The cross-section flares towards the barrel on the gravel wheel.
+      add(parts, style.spokes, spoke([[0.23, 0, 0.156, 0.76], [0.42, 0, 0.089, 0.88],
+        [0.78, 0.022, 0.051, 0.95], [0.95, 0.033, 0.078, 0.96]], angle, rim, half,.19));
     } else if (id === 'coupe') {
-      add(parts, graphite, spoke([[0.19, 0, 0.27, 0.74], [0.4, 0.075, 0.15, 0.77],
-        [0.69, 0.15, 0.095, 0.84], [0.95, 0.19, 0.066, 0.90]], angle, rim, half));
+      // A swept, dished spoke with a dark forged core and a machined split
+      // face. The rebates remain visible as the rim rotates past the sun.
+      add(parts, graphite, spoke([[0.19, 0, 0.354, 0.68], [0.4, 0.067, 0.26, 0.76],
+        [0.69, 0.145, 0.157, 0.82], [0.95, 0.205, 0.186, 0.89]], angle, rim, half,.195));
       for (const direction of [-1, 1]) {
-        add(parts, silver, spoke([[0.34, 0.055, 0.085, 0.79], [0.51, 0.10, 0.065, 0.87],
-          [0.72, 0.15 + direction * 0.07, 0.048, 0.91],
-          [0.94, 0.18 + direction * 0.15, 0.032, 0.94]], angle, rim, half, 0.10));
+        add(parts, silver, spoke([[.25,.03+direction*.135,.118,.71],[.45,.085+direction*.068,.071,.83],
+          [.64,.133+direction*.108,.054,.92],[.79,.165+direction*.158,.051,.953],
+          [.95,.205+direction*.228,.087,.95]], angle,rim,half,.128));
       }
     } else {
       for (const direction of [-1, 1]) {
-        add(parts, graphite, spoke([[0.23, 0, 0.16, 0.74], [0.4, direction * 0.025, 0.10, 0.86],
-          [0.67, direction * 0.09, 0.059, 0.91], [0.95, direction * 0.12, 0.057, 0.90]],
+        add(parts, graphite, spoke([[0.23, direction*.114, 0.145, 0.74], [0.4, direction * 0.079, 0.094, 0.86],
+          [0.67, direction * 0.134, 0.093, 0.91], [0.95, direction * 0.17, 0.098, 0.90]],
         angle, rim, half));
       }
-      add(parts, silver, spoke([[0.34, 0.035, 0.049, 0.84], [0.49, 0.07, 0.037, 0.91],
-        [0.92, 0.13, 0.025, 0.94]], angle, rim, half, 0.05));
+      add(parts, silver, spoke([[0.34, 0.048, 0.106, 0.84], [0.49, 0.106, 0.084, 0.91],
+        [0.92, 0.21, 0.045, 0.94]], angle, rim, half, 0.065));
     }
   }
 }

@@ -5,7 +5,7 @@ import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.geometry import barycentric_transform
-from meshwork import game, smooth, Skin, samples
+from meshwork import smooth, Skin, samples
 
 
 def stamp_pocket(obj, center):
@@ -82,12 +82,18 @@ def flanks(parts, car, axle, radius, half):
         stations = samples(28,-end,end)
         def rocker(z,y,inset):
             t = (abs(z)/end)**4
+            line = (end-z)/(2*end)
+            rise = (.055 if car=='coupe' else .027)*smooth(.63,1.,line)
+            # Fold the rising sill into the trailing arch instead of running
+            # a bright straight extrusion between the two wheel cut-outs.
+            y += rise*smooth(.014,.077,y)
             return Vector((s*((.90 if is_rally else half)-inset-.03*t), sill+y+.022*t, z))
         for target, profile in [
                 (paint, [(.095,.085),(.072,.043),(.059,.028),(.05,.021),(.026,.014),(.02,.015)]),
                 (graphite, [(.021,.015),(.012,.009),(.001,.008),(-.002,.052),(.04,.10)])]:
             target.sheet([[rocker(z,h,d) for z in stations] for h,d in profile], (s,0,0))
-        alloy.tube([rocker(z,.022,.014) for z in stations[1:-1]],.0024,5)
+        if car=='coupe':
+            alloy.tube([rocker(z,.022,.014) for z in stations[1:-1]],.0024,5)
         # Return the lower door edge and carry the belt reveal out to the arch.
         rubber.tube([side(sill+.113+.006*z,z,.0013) for z in samples(32,-end+.022,end-.022)],.003,5)
         # Fender lip and concentric reveal. The top of the original opening,
@@ -105,22 +111,27 @@ def flanks(parts, car, axle, radius, half):
                     p = arch(angles[j],.022)
                     p.x = s*min(half-.0015, abs(p.x))
                     alloy.puck(p,.004,.0025,0,8)
-        # Small recessed fender extractor with a rolled return and three vanes.
+        if car=='hatch':
+            # Leave a clean, uninterrupted door skin. A red blade returns
+            # upward from the black sill just ahead of the rear axle.
+            paint.sheet([[rocker(z,.016+v*.011,.007) for z in stations[1:-1]]
+                         for v in (0,1)],(s,0,0))
+            continue
+        # Long, swept intake on the GT, upright punched slots on the rally car.
         z = end-.104
         h = .485 if car=='coupe' else .54
         def vent(t,k,lift):
             taper = max(0,1-t**4)**.32
-            return side(h+.054*k*taper*(1-t*.31)+.047*t, z-.10*t+.017*k*taper, lift)
+            if is_rally:
+                return side(h-.119*t,z+.057*k*taper-.044*t,lift)
+            return side(h+.057*k*taper*(1-t*.42)+.047*t, z-.158*t-.048+.024*k*taper, lift)
         for target,inner,outer,lift in [(rubber,-1,1,.002),(graphite,-.79,.79,.003)]:
             target.sheet([[vent(t,k,lift) for t in samples(16,-.995,.995)]
                           for k in samples(6,inner,outer)],(s,0,0))
-        for k in [-.45,.32]:
-            alloy.tube([vent(t,k,.0048) for t in samples(10,-.82,.68)],.0033,5)
-        # Polished return on the upper window ledge, at the exact glass boundary.
-        for pane in ('door_glass_', 'quarter_glass_'):
-            mesh = body['body_'+pane+('L' if s==1 else 'R')].data
-            bottom = min(v.co.z for v in mesh.vertices)
-            border = sorted([game(v.co) for v in mesh.vertices if v.co.z<bottom+.0005],
-                            key=lambda p:p.z)
-            if len(border)>1:
-                alloy.tube([p+Vector((s*.004,.001,0)) for p in border],.003,5)
+        if is_rally:
+            for t in [-.61,-.25,.11,.47,.79]:
+                graphite.sheet([[vent(t+v,k,.004+.005*math.sin(v*22)) for k in samples(6,-.88,.88)]
+                                for v in [0,.061,.118]],(s,0,0))
+        else:
+            for k in [-.45,.32]:
+                alloy.tube([vent(t,k,.0048) for t in samples(10,-.82,.68)],.0033,5)

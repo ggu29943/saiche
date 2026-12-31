@@ -69,7 +69,9 @@ function appendGeometry(batch, part, keepCenter) {
       const index = indices[i + corner];
       if (mapped[index] === -1) {
         mapped[index] = batch.positions.length / 3;
-        if (keepCenter && Math.abs(positions.getX(index)) < 1e-7) batch.locked.push(mapped[index]);
+        if ((keepCenter && Math.abs(positions.getX(index)) < 1e-7) || part.userData.controlPoints?.[index]) {
+          batch.locked.push(mapped[index]);
+        }
         batch.positions.push(positions.getX(index), positions.getY(index), positions.getZ(index));
         normal.fromBufferAttribute(normals, index);
         if (normal.lengthSq() < 1e-12) normal.copy(face);

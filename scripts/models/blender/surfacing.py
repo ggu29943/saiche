@@ -45,7 +45,7 @@ def grand_tourer(x, y, z, axle, radius):
     # gradually into the quarter. Retain central bumper length and tip heights.
     shoulder_return = .085 * fade(-1.67,-2.08,z) * fade(.48,.94,u) * fade(.22,.65,y)*release
     rolled = fade(.65,.851,y) * fade(-1.52,-1.906,z)
-    lip = (.049-.012*fade(.35,.86,u))*rolled
+    lip = (.067-.023*fade(.35,.86,u))*rolled
     undercut = .025*fade(.51,.77,y)*fade(.913,.74,y)*fade(-1.76,-2.,z)
     # Widen the optical radius of the front wings up to the fixed outer lip.
     # Do not displace the central bonnet or the lamp and intake mounts.
@@ -60,7 +60,7 @@ def grand_tourer(x, y, z, axle, radius):
     tuck += .016*fade(.58,.856,u)*crown(y,.764-.05*z,.087)*crown(z,.32,.68)*fade(1.37,.64,z)
     # The lower bumper tucks below the full-width light blade. Pull its
     # quarters around the diffuser, retaining the mid-height hard point.
-    lower = .069 * fade(-1.61,-2.00,z)*fade(.50,.23,y)*fade(.33,.856,u)
+    lower = .088 * fade(-1.61,-2.00,z)*fade(.50,.23,y)*fade(.33,.856,u)
     crown_return = .043*fade(.68,.89,y)*fade(-1.53,-1.96,z)*fade(.30,.84,u)
     fascia = .024 * fade(1.65,2.02,z) * fade(.44,.217,y) * fade(.50,.82,u)
     return (x-np.sign(x)*tuck, y+haunch+waist+lip-.015*corner*release-hood*channel,
@@ -108,7 +108,14 @@ def rally_sedan(x, y, z, axle, radius):
     # inset without changing its maximum width or the enclosing tyre lip.
     jamb = fade(1.12,.63,abs(z))
     side = fade(.63,.89,u)*fade(.19,.39,y)*fade(.815,.681,y)
-    door = (.021+.029*crown(y,.478-.087*z,.142))*jamb*side
+    door = (.021+.036*crown(y,.478-.087*z,.128))*jamb*side
+    # Box out the flare by setting the surrounding skin in, keeping the
+    # crest of the wheel arch at the exact width of the homologated shell.
+    turn = np.maximum(abs(abs(z)-axle),np.abs(y-radius)*.94)
+    stamping = fade(radius+.031,radius+.202,turn)*fade(radius+.45,radius+.212,turn)
+    # Blend out before the bumper flanges and lamp sockets begin.
+    stamping *= fade(.66,.86,abs(z))*fade(1.78,1.58,abs(z))
+    door += .030*stamping*fade(.66,.884,u)*fade(.20,.42,y)*fade(.91,.714,y)
     # A planar flare over each wheel instead of a uniformly bulbous side.
     crease = .033*fade(.50,.68,u)*fade(-.81,-1.05,z)
     crease *= fade(-2.10,-1.74,z)*crown(y,.90,.17)

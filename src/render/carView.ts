@@ -7,6 +7,7 @@ import type { AssetManager } from '@/assets/assetManager';
 import type { TrackData } from '@/track/types';
 import { buildPlaceholderCar } from './placeholderCar';
 import { CarVisibility, type DriverView } from './carVisibility';
+import { shadowDetail } from './carShadow';
 
 const up = new Vector3(0, 1, 0);
 const axle = new Vector3(1, 0, 0);
@@ -134,6 +135,7 @@ export class CarView {
       node.material = Array.isArray(node.material) ? node.material.map(prepareMaterial) : prepareMaterial(node.material);
       node.receiveShadow = true;
       node.castShadow = !this.paint.vertexColors || Array.isArray(node.material) || silhouette.has(node.material.name);
+      if (node.castShadow && this.paint.vertexColors) shadowDetail(node);
       if (opponent) {
         surfaces.push(node);
         const materials: Material[] = Array.isArray(node.material) ? node.material : [node.material];

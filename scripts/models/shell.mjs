@@ -244,7 +244,20 @@ export function buildShell(body, cfg, m) {
     cowlReturn([0,...bonnetUs.filter(u=>u>1e-7).map(u=>sign*u*beltLimit)]);
     cowlReturn(outer);
     const pressRows = [...new Set([...rear.sideRows, ...steps(42)])].sort((a,b)=>a-b);
-    patch(body, 'pressed_flanks', m.paint, zs, pressRows, (z, h) => hood.side(z,h,sign), v3(sign,0,0));
+    const flank = patch(body, 'pressed_flanks', m.paint, zs, pressRows,
+      (z, h) => hood.side(z,h,sign), v3(sign,0,0));
+    // Preserve matching stations on both doors. Before the Blender forming
+    // pass these panels are almost planar: the simplifier used to bridge over
+    // a metre on one side, skipping the future shoulder and lower scallop.
+    const pins = new Uint8Array(zs.length*pressRows.length);
+    const rows = steps(14).map(t=>pressRows.indexOf(t));
+    let last = -Infinity;
+    for (let i=0; i<zs.length; i++) {
+      if (Math.abs(zs[i]) > axle || zs[i]-last < .082) continue;
+      last = zs[i];
+      for (const j of rows) pins[j*zs.length+i]=1;
+    }
+    flank.userData.controlPoints = pins;
     // Inner wheel tubs follow the actual arch opening and continue behind each tire.
     patch(body, 'inner_sill_and_wheel_tubs', m.liner, zs, steps(coupe ? 8 : 3),
       (z, t) => wheelTub(z,t,sign), v3(0,-1,0));

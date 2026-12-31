@@ -6,7 +6,7 @@ from meshwork import Skin, Part, samples, game, blender
 from tail import badge
 
 
-def mirrors():
+def mirrors(car):
     # Give each pod a blade-like planform. Warp lens, backplate and housing
     # together, preserving the stock mount and the widest point of the pod.
     objs = bpy.data.objects
@@ -19,9 +19,15 @@ def mirrors():
         for v in me.vertices:
             p = game(v.co)
             u = (abs(p.x)-x)/.114
-            p.z -= .031*u
-            p.y += .009*u-.008*max(0.,-u)**2
-            p.y = y + (p.y-y)*(1.08 if p.y>y else .89)
+            # Square off the ends of the mirror and lower the parting
+            # shoulder around its lens. Keep the mounting spigot embedded.
+            p.x += (.019 if car=='rally' else .011)*u*(1-u*u)*(1 if p.x>0 else -1)
+            p.z -= (.046 if car=='coupe' else .027)*u
+            p.y += .008*u-.006*max(0.,-u)**2
+            vheight = (p.y-y)/.065
+            p.y = y + (p.y-y)*(1.08 if p.y>y else .87) + .012*vheight*(1-vheight*vheight)
+            if car=='coupe':
+                p.y = y + (p.y-y)*(.94-.14*u)
             v.co = blender(p)
         me.update()
         me.normals_split_custom_set_from_vertices([v.normal for v in me.vertices])
@@ -81,13 +87,18 @@ def face(parts, car):
         chrome.tube([drl(i,.112,-.007) for i in range(2,count)],.002,5)
         for i in (3,5,7):
             satin.tube([drl(i,.33,-.011),drl(i+2,.63,-.010)],.0038,5)
-        # Splitter corner turning vanes. Project the top and bottom of each
-        # blade separately to follow the rake, not a floating flat graphic.
-        for i in range(2 if car!='rally' else 3):
-            h = (.275 if car=='coupe' else .305)+.047*i
-            span = samples(10,.648,.765)
-            satin.sheet([[nose.front(sign*x,h+.081*(x-.65)+dy,lift) for x in span]
-                         for dy,lift in [(-.004,.003),(.002,.009),(.008,.001)]],(0,.5,1))
+        if car=='hatch':
+            # Three rectangular, polished cells under the fog grille lip.
+            for i in range(3):
+                x=.668+i*.033
+                satin.sheet([[nose.front(sign*u,.303+i*.003+dy,lift)
+                              for u in samples(4,x,x+.027)]
+                             for dy,lift in [(-.007,.002),(0,.006),(.008,.003)]],(0,0,1))
+        if car=='coupe':
+            # A high, polished leading edge on the outboard dive planes.
+            for y in (.245,.301):
+                satin.tube([nose.front(sign*x,y+.84*(x-.655)**2,.002)
+                            for x in samples(20,.65,.79)],.0022,5)
     # The lower mesh remains open between the vanes. Slim vertical ribs land
     # behind the grille lip and the centre crest sits on a separate carrier.
     for x in samples(10,-.365,.365):

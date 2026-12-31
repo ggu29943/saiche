@@ -14,9 +14,13 @@ export function cabinFrame(car, f) {
   // t runs from the C pillar to the A pillar; the hatch peaks near the B pillar.
   const tailRoll = t => hatch ? 1 - smooth(t / f.doorSplit) : 0;
   const roofHalfWidth = t => f.roofWidth * (.955 + .045*Math.sin(Math.PI*t)) - .028*tailRoll(t);
+  const gt = car.id === 'coupe';
+  // A long falling cant rail for the GT, a flat centre and two short
+  // radiused ends for the saloon. The crown still peaks above the B post.
   const roofRailHeight = t => f.height - f.roofCrown - (hatch
     ? .025 * tailRoll(t) + .010 * smooth((t - .54) / .46)
-    : .042 * (2*t-1)**2);
+    : gt ? (t<.5 ? .068 : .042) * (2*t-1)**2
+    : .020 * (2*t-1)**2 + .022 * (2*t-1)**4);
   const rearRoofZ = u => {
     if (!hatch) return backRoof - .07*(1-u*u);
     const foot = f.belt(u,0);
@@ -65,7 +69,8 @@ export function cabinFrame(car, f) {
     const roofY = roofRailHeight(t);
     const linear = sideHeightFraction(t,h), q = hatch ? clamp((linear - .86)/.14) : 0;
     const s = linear + t*(.14*q*(1-q));
-    return v3(mix(foot.x,roofX,s) + sign*.012*Math.sin(Math.PI*s),
+    const section = .012 + (gt ? .034 : .019)*smooth((.47-t)/.45);
+    return v3(mix(foot.x,roofX,s) + sign*section*Math.sin(Math.PI*s),
       mix(foot.y,roofY,s), mix(foot.z,topZ,s) - hatchHeaderDepth*t*q*q);
   };
   const rail = (t,h,sign) => {
@@ -88,16 +93,18 @@ export function cabinFrame(car, f) {
     const y = mix(foot.y,corner.y + f.roofCrown*crown,s) + bow*crown;
     const z = !front && hatch ? foot.z + (y - foot.y)*rearGlassSlope
       : mix(foot.z,front ? corner.z + .07*crown : rearRoofZ(u),s);
-    return v3(mix(foot.x,corner.x*u,s) + u*bow, y, z);
+    const sail = front ? 0 : (gt?.034:.019)*Math.sin(Math.PI*s);
+    return v3(mix(foot.x,corner.x*u,s) + u*bow+u**5*sail, y, z);
   };
   return { rail, panePoint, roofRailHeight, roofHalfWidth };
 }
 
 export function buildCabin(body, car, f, m) {
   const hatch = car.id === 'hatch';
-  const pillarEnd = hatch ? .027 : .078;
+  const gt = car.id === 'coupe';
+  const pillarEnd = hatch ? .079 : gt ? .132 : .101;
   const sideSeal = hatch ? .007 : .013;
-  const rearMetal = hatch ? .975 : .953;
+  const rearMetal = hatch ? .917 : gt ? .845 : .888;
   const rearAperture = rearMetal - .015;
   const { rail, panePoint, roofRailHeight, roofHalfWidth } = f.frame;
   const range = (a,b,n)=>steps(n).map(t=>mix(a,b,t));
@@ -106,26 +113,30 @@ export function buildCabin(body, car, f, m) {
   const tile = (name, material, at, outward, left, right, low, high, nx = 12, ny = 6) =>
     patch(body, name, material, range(left,right,nx), range(low,high,ny), at, outward);
   for (const sign of [-1,1]) {
+    // Move the actual window opening on the body surface. The GT quarter
+    // light tapers into the haunch. The hatch has a kicked-up belt, the
+    // saloon retains the long, near-horizontal sight line of a four-door.
     const at = (u,v) => {
-      // Narrow the upper frame where the falling hatch roof meets the C pillar.
-      const rise = hatch ? .09 * (1-smooth(u/.42)) : 0;
-      const lift = v < .86 ? rise * smooth((v-.065)/.795) : rise * (1-v)/.14;
-      return rail(u,v+lift,sign);
+      const aft = smooth((f.doorSplit-u)/f.doorSplit);
+      const limit = smooth(u/pillarEnd);
+      const h = clamp((v-.065)/.795);
+      const kick = (hatch?.238:gt?.335:.143)*aft*limit;
+      const drop = (gt?.156:hatch?.054:.094)*aft*limit;
+      const lift = mix(kick,-drop,h)*Math.min(1,v/.065,(1-v)/.14);
+      // Roll both corners into the upper frame. This is a reparameterisation,
+      // not an overlapping black mask on top of a rectangular piece of glass.
+      const corner = .014*(1-smooth(h/.21))+.027*smooth((h-.71)/.29);
+      const bend = corner*(aft*limit - smooth((u-.74)/.19)*smooth((1-u)/.051));
+      const lead = (hatch?.032:gt?.048:.038)*limit*aft*h;
+      return rail(u+(bend+lead)*Math.min(1,v/.065,(1-v)/.14),v+lift,sign);
     };
     const normal = v3(sign,0,0);
-    const sidePane = (name, material, u0,u1,h0,h1) => tile(name,material,at,normal,u0,u1,h0,h1);
-    sidePane('side_window_sill',m.paint,0,1,0,.054);
-    sidePane('side_window_seal',m.rubber,0,1,.054,.065);
-    if (!hatch) {
-      sidePane('upper_roof_rail',m.paint,0,1,.9,1);
-      sidePane('roof_seal',m.rubber,0,1,.86,.9);
-    }
-    const windowRows = range(.065,.86,6);
+    const windowRows = range(.065,.86,12);
     const windowEdge = [0];
     function sideWindow(name, material, start, end) {
       const columns = range(start,end,12);
       patch(body,name,material,columns,windowRows,at,normal);
-      if (hatch) windowEdge.push(...columns.slice(1));
+      windowEdge.push(...columns.slice(1));
     }
     sideWindow('C_pillar',m.paint,0,pillarEnd);
     sideWindow('C_pillar_gasket',m.rubber,pillarEnd,pillarEnd+sideSeal);
@@ -133,11 +144,14 @@ export function buildCabin(body, car, f, m) {
     sideWindow('B_pillar',m.dark,f.doorSplit-.017,f.doorSplit+.026);
     sideWindow(sign > 0 ? 'door_glass_L' : 'door_glass_R',m.glass,f.doorSplit+.026,.933);
     sideWindow('A_pillar_gasket',m.rubber,.933,aPillarStart);
-    if (hatch) {
+    const sillEdge = [...windowEdge,...range(aPillarStart,1,12).slice(1)];
+    patch(body,'side_window_sill',m.paint,sillEdge,range(0,.054,5),at,normal);
+    patch(body,'side_window_seal',m.rubber,sillEdge,[.054,.059,.065],at,normal);
+    {
       // Stop the seal at the A-pillar gasket. Use the window's exact top edge
       // and carry the pillar through the matching rows to the painted roof.
       const sealRows = range(.86,.9,6);
-      const railRows = [.9,hatchGlassTop,...returnRows];
+      const railRows = hatch ? [.9,hatchGlassTop,...returnRows] : range(.9,1,7);
       // 规格未指定：胶条末端搭入 A 柱约 1 mm，防止不同材质独立量化后露缝。
       const sealPoint = (u,v) => {
         const p = at(u,v);
@@ -148,10 +162,13 @@ export function buildCabin(body, car, f, m) {
       patch(body,'upper_roof_rail',m.paint,windowEdge,railRows,at,normal);
       const pillarRows = [...windowRows,...sealRows.slice(1),...railRows.slice(1)];
       patch(body,'A_pillar',m.paint,range(aPillarStart,1,12),pillarRows,at,normal);
-    } else {
-      sidePane('A_pillar',m.paint,aPillarStart,1,.065,.86);
     }
-    bead(body,'window_belt_trim',m.dark, steps(25).map(t=>rail(t,.03,sign)), .008);
+    // A folded lower reveal and chrome edge follow the new daylight opening.
+    const moulding=(a,b,v,offset) => range(a,b,42).map(t=>{
+      const p=at(t,v);p.x+=sign*offset;return p;
+    });
+    bead(body,'window_belt_trim',m.dark,moulding(pillarEnd,aPillarStart,.058,.001),.005,5);
+    if (gt) bead(body,'satin_daylight_edge',m.alloy,moulding(pillarEnd,aPillarStart,.052,.004),.003,5);
 
     const doorLine = (fraction, sweep) => {
       const z0 = rail(fraction,.02,sign).z, pts = [rail(fraction,0,sign)];
@@ -197,9 +214,9 @@ export function buildCabin(body, car, f, m) {
     const bottom = !front && hatch ? .018 : screenSill, top = hatch ? (front ? hatchGlassTop : .985) : .948;
     const headerEnd = hatch && front ? hatchHeaderStart : 1;
     // Match the jambs to the glass, upper seal and adjacent side rail.
-    const jambRows = hatch && front ? [...new Set([
+    const jambRows = [...new Set([
       ...range(0,bottom,6), ...range(bottom,top,20), ...range(top,headerEnd,6), ...range(.86,.9,6),
-    ])].sort((a,b)=>a-b) : steps(6);
+    ])].sort((a,b)=>a-b);
     const jamb = (name,material,lo,hi) =>
       patch(body,name,material,range(lo,hi,12),jambRows,at,normal);
     jamb('painted_screen_pillar',m.paint,-1,-metal);
@@ -220,7 +237,7 @@ export function buildCabin(body, car, f, m) {
       }
     }
     // Match the hatch seals to the curved glass, including the tight corners of the rear aperture.
-    const sealSections = hatch ? 48 : 12;
+    const sealSections = 32;
     tile('screen_gasket',m.rubber,at,normal,-clear,clear,0,bottom,sealSections);
     const header = hatch && front ? 'windscreen_header_seal' : 'screen_gasket';
     tile(header,m.rubber,at,normal,-clear,clear,top,headerEnd,hatch && front ? 32 : sealSections);

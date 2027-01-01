@@ -62,13 +62,17 @@ export class Construction {
     this.colours.push(this.colour.r*f,this.colour.g*f,this.colour.b*f);
   }
 
-  mesh(name:string, material:Material, cast=true) {
+  geometry() {
     const g=new BufferGeometry();
     g.setAttribute('position',new Float32BufferAttribute(this.positions,3));
     g.setAttribute('color',new Float32BufferAttribute(this.colours,3));
     g.setIndex(this.indices);
     g.computeVertexNormals();
-    const m=new Mesh(g,material);
+    return g;
+  }
+
+  mesh(name:string, material:Material, cast=true) {
+    const m=new Mesh(this.geometry(),material);
     m.name=name;
     m.receiveShadow=true;
     m.castShadow=cast;

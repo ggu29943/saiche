@@ -7,7 +7,7 @@ const amber = 0xf29425, red = 0xb32d20, iron = 0x4c555b, cement = 0x948c7e;
 // One static template shared by every 400 m section. Only the supports on
 // the far side of the line reach the ground. No pole between car and train.
 export function electrify(group:Group, railX:number, length:number) {
-  const steel=new Construction(), fine=new Construction();
+  const steel=new Construction(), fine=new Construction(), distant=new Construction();
   const edge=railX-4.9, contact=7.25, span=50;
   for(let z=0;z<length;z+=span){
     steel.box(edge,.26,z,1.02,.78,1.12,cement);
@@ -23,7 +23,7 @@ export function electrify(group:Group, railX:number, length:number) {
       fine.box(edge+.44+.106*k,8.71,z,.058,.28,.28,shadow);
     }
     // A tensioned contact line below a hanging messenger wire.
-    fine.box(railX,contact,z+span/2,.036,.038,span,iron);
+    for(const batch of [fine,distant]) batch.box(railX,contact,z+span/2,.036,.038,span,iron);
     const height=(i:number)=>7.59+.69*(i*.4-1)**2;
     for(let k=0;k<5;k++){
       const at=z+k*span/5, top=height(k);
@@ -50,7 +50,7 @@ export function electrify(group:Group, railX:number, length:number) {
     for(let j=1;j<fold.length;j++){
       const [a,ya]=fold[j-1], [b,yb]=fold[j];
       const z0=side>0?0:length, z1=length-z0;
-      fine.quad([x+a*side,ya,z0],[x+b*side,yb,z0],[x+b*side,yb,z1],
+      for(const batch of [fine,distant]) batch.quad([x+a*side,ya,z0],[x+b*side,yb,z0],[x+b*side,yb,z1],
         [x+a*side,ya,z1],j%2===1?0xbcc8cb:0x808d90);
     }
     for(let z=2;z<length;z+=16){
@@ -63,4 +63,5 @@ export function electrify(group:Group, railX:number, length:number) {
   const sheet=cladding(.35,.53);
   sheet.side=DoubleSide;
   group.add(steel.mesh('catenary',cladding(.47,.44)),fine.mesh('guard-folds',sheet));
+  return distant.geometry();
 }

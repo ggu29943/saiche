@@ -199,10 +199,11 @@ function geometry(p:number[], uv:number[], colours:number[], index:number[]) {
 
 // Split boulders share one geometry per kind and have a buried, dark foot.
 // A tilted crown and offset fracture plane read well in silhouette.
-export function boulder(seed:number, compact=false) {
+export function boulder(seed:number, compact:boolean|'distant'=false) {
   const p:number[]=[], uv:number[]=[], colour:number[]=[], index:number[]=[];
   const sides=compact?6:9;
-  const levels=compact ? [[-.5,.93],[.47,1],[.89,.58],[.99,0]]
+  const levels=compact==='distant' ? [[-.5,.93],[.47,1],[.99,0]]
+    : compact ? [[-.5,.93],[.47,1],[.89,.58],[.99,0]]
     : [[-.67,.96],[.073,1.05],[.58,.84],[.85,.55],[.99,0]];
   const tilt=hash2(seed,5,14)-.5;
   for(let j=0;j<levels.length;j++) for(let i=0;i<=sides;i++){
@@ -227,13 +228,17 @@ export function boulder(seed:number, compact=false) {
 
 // A group of sheared granite ribs rooted deep into a hillside. Unlike small
 // water-worn stones these have continuous joints and steep, planar faces.
-export function graniteRidge() {
+export function graniteRidge(distant=false) {
   const p:number[]=[], uv:number[]=[], colors:number[]=[], indices:number[]=[];
   const plan=[[-.94,-.54],[-.81,.53],[-.21,1],[.75,.76],[1,.29],[.79,-.92],[-.27,-.96]];
   const beds=[[-.09,.17,.89,.72,.97],[.53,-.44,.56,.59,.65],[-.51,.49,.51,.64,.46]];
   for(const [id,[ox,oz,width,depth,height]] of beds.entries()) {
     const base=p.length/3;
+    let row=0;
     for (const [j,[level,radius,occlusion]] of [[-1.32,1.18,.18],[.12,1,.6],[.88,.81,.95],[1,.66,1.18]].entries()) {
+      // Keep the original coordinates, erosion and tint of each crown. At
+      // distance the lower beds can join their buried bases in one plane.
+      if(distant && (j===1 || (j===2 && id>0)))continue;
       for(const [i,[u,v]] of plan.entries()){
         const cut=hash2(id,i,790);
         const fault=(hash2(id*4+j,i,717)-.5)*.13;
@@ -244,10 +249,11 @@ export function graniteRidge() {
         uv.push(i*.82+y*.39+id*.34,y*1.92+z*.36);
         const c=occlusion*(.64+.47*cut);
         colors.push(c*.93,c*.99,c*1.06);
-        const k=base+j*plan.length+i, next=base+j*plan.length+(i+1)%plan.length;
-        if(j>0)indices.push(k-plan.length,next-plan.length,k, next-plan.length,next,k);
-        if(j===3 && i>1)indices.push(base+3*plan.length,k-1,k);
+        const k=base+row*plan.length+i, next=base+row*plan.length+(i+1)%plan.length;
+        if(row>0)indices.push(k-plan.length,next-plan.length,k, next-plan.length,next,k);
+        if(j===3 && i>1)indices.push(base+row*plan.length,k-1,k);
       }
+      row++;
     }
   }
   return weatherFaces(geometry(p,uv,colors,indices),.27);

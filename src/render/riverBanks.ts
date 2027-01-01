@@ -28,9 +28,11 @@ function waterEdge(ground:HeightAt,z:number,side:number,level:number){
 export function riverBanks(mats:TrackMaterials, maps:BankMaps|undefined,
   sharedGeo:Set<BufferGeometry>, sharedMats:Set<Material>, level:number, length:number){
   const scree=boulder(1125,true), granite=graniteRidge();
+  const distantScree=boulder(1125,'distant'), distantGranite=graniteRidge(true);
   const stone=stoneMaterial(mats,maps?.strata ?? null,level);
   const brush=maps?.brush ? brushMaterial(maps.brush) : null;
   sharedGeo.add(scree); sharedGeo.add(granite);
+  sharedGeo.add(distantScree); sharedGeo.add(distantGranite);
   sharedMats.add(stone);
   if(brush)sharedMats.add(brush);
   const pose=new Object3D();
@@ -114,6 +116,13 @@ export function riverBanks(mats:TrackMaterials, maps:BankMaps|undefined,
       group.add(plants.build(brush,quality));
     }
     yield;
-    return rocks;
+    return {
+      rocks,
+      // Keep transforms, colours and the reflection pass intact at every LOD.
+      detail(near:boolean) {
+        rocks.geometry=near?scree:distantScree;
+        ridge.geometry=near?granite:distantGranite;
+      },
+    };
   };
 }

@@ -162,6 +162,44 @@ test('forward and reverse scenery preparation stays off-scene until the correct 
     expect(chunks()).toHaveLength(11);
     expect(chunks().every(g => Math.abs(g.position.z/ROAD_CHUNK + 10) <= 5)).toBe(true);
     expect(chunks().every(g => !g.getObjectByName('endless-tree-shadow')?.visible)).toBe(true);
+
+    // No river pass without fog. Exercise the same camera selection as a real draw.
+    const chunk=road.root.getObjectByName('road-chunk--10')!;
+    const view=new THREE.PerspectiveCamera(65,2,.1,2200);
+    const viewFrom=(distance:number, direction=1, fov=65)=>{
+      view.fov=fov;
+      view.updateProjectionMatrix();
+      view.position.set(0,3,chunk.position.z-distance);
+      view.lookAt(0,3,view.position.z+direction);
+      view.updateMatrixWorld();
+      road!.prepare({} as THREE.WebGLRenderer,view);
+    };
+    const rail=chunk.getObjectByName('guard-folds') as THREE.Mesh;
+    const stones=chunk.getObjectByName('river-boulders') as THREE.InstancedMesh;
+    const sleepers=chunk.getObjectByName('rail-sleepers')!;
+    const hill=chunk.getObjectByName('hills')!;
+    const fine=rail.geometry,shore=stones.geometry,matrices=stones.instanceMatrix;
+    viewFrom(450);
+    expect(hill.visible).toBe(true);
+    expect(rail.geometry.index!.count).toBeGreaterThan(0);
+    expect(rail.geometry.index!.count).toBeLessThan(fine.index!.count);
+    expect(stones.geometry).not.toBe(shore);
+    expect(stones.instanceMatrix).toBe(matrices);
+    expect(sleepers.visible).toBe(false);
+    viewFrom(450,-1);
+    expect(hill.visible).toBe(false);
+    viewFrom(450,1,30);
+    expect(hill.visible).toBe(true);
+    expect(rail.geometry).toBe(fine);
+    expect(sleepers.visible).toBe(true);
+    viewFrom(450);
+    viewFrom(320);
+    expect(sleepers.visible).toBe(false);
+    viewFrom(280);
+    viewFrom(320);
+    expect(sleepers.visible).toBe(true);
+    expect(rail.geometry).toBe(fine);
+    expect(stones.geometry).toBe(shore);
   } finally {
     road?.dispose();
     Object.values(materials).forEach(material => material.dispose());

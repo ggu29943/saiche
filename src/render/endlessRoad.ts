@@ -216,7 +216,6 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
   const forest = endlessForest(cards,light,sun);
   const reflection = riverReflection(scene,light,sun,quality,WATER_Y);
   const cover = forestCover(ROAD_CHUNK);
-  const releaseChunk = new Map<THREE.Group, () => void>();
   const stone = mats.terrain.userData.rockMap;
   const river = endlessRiverMaterial(normals, riverTime, reflection.texture, light,
     stone instanceof THREE.Texture ? stone : null);
@@ -325,17 +324,40 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     for(let z=.5;z<ROAD_CHUNK;z+=1) ties.push([RAIL_X,.16,z,2.75,.14,.20]);
     instances(group,box,steel,rails,'steel-rails');
     instances(group,box,post,posts,'guard-posts');instances(group,box,sleepers,ties,'rail-sleepers');
-    electrify(group,RAIL_X,ROAD_CHUNK);
+    const outline = electrify(group,RAIL_X,ROAD_CHUNK);
+    sharedGeo.add(outline);
     group.traverse(node=>{
       if(node instanceof THREE.Mesh) {
         sharedGeo.add(node.geometry);
         if(node.name==='catenary'||node.name==='guard-folds')sharedMats.add(node.material);
       }
     });
-    return group;
+    return {group, outline};
   }
 
-  const fixed = roadTemplate();
+  const {group:fixed, outline} = roadTemplate();
+  // A far chunk only needs the silhouette of the guard rails and contact wire.
+  // Keep the whole profile for telephoto lenses, and use hysteresis for reversals.
+  function chunkDetail(group:THREE.Group, land:THREE.Mesh, bankDetail:(near:boolean)=>void) {
+    const sleepers=group.getObjectByName('rail-sleepers')!;
+    const posts=group.getObjectByName('guard-posts')!;
+    const folds=group.getObjectByName('guard-folds') as THREE.Mesh;
+    const fine=folds.geometry;
+    land.geometry.computeBoundingBox();
+    const bounds=land.geometry.boundingBox!.clone().translate(group.position);
+    let near=true;
+    return (frustum:THREE.Frustum, distance:number)=>{
+      // The wide height field's sphere can extend 900 m behind the eye.
+      land.visible=frustum.intersectsBox(bounds);
+      const detailed=distance<(near?350:305);
+      if (detailed===near) return;
+      near=detailed;
+      sleepers.visible=posts.visible=near;
+      folds.geometry=near?fine:outline;
+      bankDetail(near);
+    };
+  }
+  const details=new Map<THREE.Group,{prepare:ReturnType<typeof chunkDetail>;release:()=>void}>();
   const groundPlane = new THREE.PlaneGeometry(LAND_RIGHT-LAND_LEFT,ROAD_CHUNK,LAND_COLS,LAND_ROWS);
   groundPlane.rotateX(-Math.PI/2);
   groundPlane.translate((LAND_RIGHT+LAND_LEFT)/2,0,ROAD_CHUNK/2);
@@ -361,7 +383,8 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     const batches=new Map<string,EndlessTree[]>(),forestBatches=new Map<string,EndlessTree[]>();
     const {ground} = grid;
     yield;
-    const skerries=yield* banks(group,index,ground,quality);
+    const {rocks:skerries,detail}=yield* banks(group,index,ground,quality);
+    const prepare=chunkDetail(group,land,detail);
     const trees = endlessTrees(index,ground);
     yield;
     const mirrored = trees.filter(t=>t.x>=-168 && t.x<=280 && cards[t.variant]);
@@ -419,7 +442,7 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
       group.add(shadow);
       if (++count % 4 === 0) yield;
     }
-    return {group,geo,trees,reflectionTrees,skerries};
+    return {group,geo,trees,reflectionTrees,skerries,prepare};
   }
 
   function startChunk(index:number) {
@@ -431,16 +454,16 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     const job = pending?.index === index ? pending : startChunk(index);
     // Loading, teleports and short approaches can cross the boundary without a complete draft.
     while (!job.progress.done) job.progress = job.steps.next();
-    const {group,geo,trees,reflectionTrees,skerries} = job.progress.value;
+    const {group,geo,trees,reflectionTrees,skerries,prepare} = job.progress.value;
     const freeMirror = reflection.add(group.position.z,geo,reflectionTrees,skerries);
     const freeCover = cover.add(index,trees);
-    releaseChunk.set(group, () => { freeMirror(); freeCover(); });
+    details.set(group,{prepare,release(){freeMirror();freeCover();}});
     root.add(group);
     return group;
   }
   function removeChunk(group:THREE.Group) {
-    releaseChunk.get(group)?.();
-    releaseChunk.delete(group);
+    details.get(group)?.release();
+    details.delete(group);
     group.traverse(node=>{
       if(node instanceof THREE.InstancedMesh)node.dispose();
       if(node instanceof THREE.Mesh&&!sharedGeo.has(node.geometry))node.geometry.dispose();
@@ -492,11 +515,16 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     // Train meshes are disposed by trackScene's existing scene disposal.
   }
   update(0,0);
+  const frustum=new THREE.Frustum(), projection=new THREE.Matrix4();
+  const chaseScale=1/Math.tan(THREE.MathUtils.degToRad(62/2));
   function prepare(renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
     const far = scene.fog instanceof THREE.Fog ? scene.fog.far : Infinity;
+    frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    const scale=Math.min(1,chaseScale/camera.projectionMatrix.elements[5]);
     for (const chunk of chunks.values()) {
       const delta = camera.position.z - chunk.position.z;
       chunk.visible = delta >= -far && delta <= far + ROAD_CHUNK;
+      if(chunk.visible)details.get(chunk)!.prepare(frustum,Math.max(0,-delta,delta-ROAD_CHUNK)*scale);
     }
     reflection.render(renderer,camera);
   }

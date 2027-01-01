@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
-import { Box3, BufferGeometry, Color, Group, InstancedMesh, Mesh, Quaternion, ShaderMaterial, Vector3 } from 'three';
+import { BackSide, Box3, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, ShaderMaterial, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { EndlessRailMotion } from '@/game/endlessRailMotion';
@@ -41,28 +41,117 @@ test('packed wheel treads meet both rails and the raised collector meets the con
   }
 });
 
-test('quartering and both rigid rods stay aligned through a turn and a service wrap', async () => {
-  const { root, motion, update } = await consist();
-  const initial = motion.travel;
-  for (let i = 0; i <= 16; ++i) {
-    const phase = i*Math.PI/8;
-    motion.travel = initial + .93*phase;
-    update('train', motion, i === 9 ? 5100 : 0, 1/60);
-    root.updateMatrixWorld();
-    const wheel = root.getObjectByName('Drivers1')!;
-    for (const name of ['Right', 'Left']) {
-      const pin = root.getObjectByName('Pin'+name)!;
-      const slide = root.getObjectByName('Slide'+name)!;
-      const rod = root.getObjectByName('MainRod'+name)!;
-      const offset = name === 'Right' ? new Vector3(0,.36,0) : new Vector3(0,0,.36);
-      const crank = offset.applyQuaternion(wheel.quaternion).add(wheel.position);
-      expect(pin.position.distanceTo(crank)).toBeLessThan(.0005);
-      const tip = new Vector3(0,0,3.38).applyQuaternion(rod.getWorldQuaternion(new Quaternion())).add(crank);
-      expect(tip.y).toBeCloseTo(.93, 3);
-      // The slide pivot is 0.43425 m behind its packed mesh centre.
-      expect(tip.z + .43425).toBeCloseTo(slide.position.z, 3);
+test('the packed engine has a 4-8-8-4 wheel arrangement ahead of the separate tender', async () => {
+  const loco = await stock('locomotive');
+  loco.updateMatrixWorld();
+  const positions: number[] = [];
+  for (const [key,count,radius] of [['Leading',2,.4572],['Drivers',8,.8636],['Trailing',2,.5334],['TenderWheel',7,.5334]] as const) {
+    const axle = loco.children.filter(node => node.name.startsWith(key)) as Mesh[];
+    expect(axle).toHaveLength(count);
+    expect(new Set(axle.map(a => a.geometry)).size).toBe(1);
+    for (const part of axle) {
+      expect(part.position.y).toBeCloseTo(radius,4);
+      const tread = new Box3().setFromObject(part,true);
+      expect(tread.min.y).toBeCloseTo(0,3);
+      expect(tread.max.y).toBeCloseTo(radius*2,3);
+      positions.push(part.position.z);
     }
   }
+  const z = positions.slice(2,10);
+  expect(Math.min(...positions.slice(0,2))).toBeGreaterThan(z[7]+.8636+.4572);
+  expect(Math.max(...positions.slice(10,12))).toBeLessThan(z[0]-.8636-.5334);
+  expect(Math.max(...positions.slice(12))).toBeLessThan(Math.min(...positions.slice(10,12))-1.0668);
+  for (let i=1; i<z.length; i++) {
+    if (i===4) expect(z[i]-z[i-1]).toBeGreaterThan(2*.8636+1.01);
+    else expect(z[i]-z[i-1]).toBeCloseTo(1.8288,3);
+  }
+});
+
+function joint(root: Group, name: string, i: number) {
+  const batch = root.getObjectByName(name) as InstancedMesh;
+  const position = new Vector3(), rotation = new Quaternion(), matrix = new Matrix4();
+  batch.getMatrixAt(i, matrix);
+  matrix.decompose(position,rotation,new Vector3());
+  return { position, rotation };
+}
+
+// Each joint occupies its own plane across the engine. Check that the pins
+// coincide in side elevation, including the exported pivots and batch order.
+function endpoints(root: Group, name: string, i: number, span: number) {
+  const { position, rotation } = joint(root, name, i);
+  position.x = 0;
+  return [-span/2, span/2].map(z => new Vector3(0,0,z).applyQuaternion(rotation).add(position));
+}
+
+test('all four rigid rods, eight cranks and slide guides stay aligned through a turn and a service wrap', async () => {
+  const { root, motion, update } = await consist();
+  const initial = motion.travel;
+  const wheels = root.getObjectByName('Drivers0') as InstancedMesh;
+  expect(wheels.count).toBe(8);
+  const rest = [0,4].map(i=>joint(root,'Drivers0',i).rotation);
+  expect(rest[0].angleTo(rest[1])).toBeGreaterThan(.5);
+  for (let i=0; i<=16; ++i) {
+    const phase=i*Math.PI/8;
+    motion.travel=initial+.8636*phase;
+    update('train',motion,i===9 ? 5100 : 0,1/60);
+    root.updateMatrixWorld();
+    for (const bank of [0,1]) {
+      for (const side of ['Right','Left']) {
+        const link = joint(root,'LinkRear'+side,bank);
+        const rod = joint(root,'MainRodRear'+side,bank);
+        const slide = joint(root,'SlideRear'+side,bank);
+        for (let k=0; k<4; k++) {
+          const wheel = joint(root,'Drivers0',bank*4+k);
+          const expectRoll = rest[bank].clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(1,0,0),phase));
+          expect(wheel.rotation.angleTo(expectRoll)).toBeLessThan(.001);
+          const pin = side==='Right' ? new Vector3(0,.4064,0) : new Vector3(0,0,.4064);
+          pin.applyQuaternion(wheel.rotation).add(wheel.position);
+          expect(pin.y).toBeCloseTo(link.position.y,3);
+          expect(pin.z).toBeCloseTo(link.position.z+(k-1.5)*1.8288,3);
+          if (k===1) {
+            const heel = new Vector3(0,0,-1.905).applyQuaternion(rod.rotation).add(rod.position);
+            heel.x=0;
+            expect(heel.distanceTo(pin)).toBeLessThan(.0005);
+            const index = 2*bank + Number(side === 'Left');
+            const [base, crank] = endpoints(root,'ReturnRearRight',index,Math.hypot(.4064,.168));
+            const [eye, elbow] = endpoints(root,'EccentricRearRight',index,2.392);
+            const [lower, upper] = endpoints(root,'RockerRearRight',index,.628);
+            const pivot = new Vector3(0,1.741,wheel.position.z+2.367);
+            expect(base.distanceTo(pin)).toBeLessThan(.0005);
+            expect(eye.distanceTo(crank)).toBeLessThan(.0005);
+            expect(elbow.distanceTo(lower)).toBeLessThan(.0005);
+            expect(upper.distanceTo(pivot)).toBeLessThan(.0005);
+          }
+        }
+        const tip = new Vector3(0,0,1.905).applyQuaternion(rod.rotation).add(rod.position);
+        expect(tip.y).toBeCloseTo(.8636,3);
+        expect(slide.position.y).toBeCloseTo(tip.y,3);
+        // GLB centres the slide, including the piston stem from -0.159 to 2.08 m.
+        expect(tip.z+.9605).toBeCloseTo(slide.position.z,3);
+      }
+    }
+  }
+});
+
+test('distant wheels keep both rails and rejoin the moving rods at the current phase', async () => {
+  const { root, motion, update } = await consist();
+  const wheels = root.getObjectByName('Drivers0') as InstancedMesh;
+  const far = root.getObjectByName('DistantWheels') as InstancedMesh;
+  const origin = motion.travel;
+  update('train',motion,-500,0);
+  expect(wheels.visible).toBe(false);
+  expect(far.visible).toBe(true);
+  expect(far.count).toBe(38);
+  for (let i=0; i<far.count; i++) {
+    const {position}=joint(root,far.name,i);
+    expect(Math.abs(position.x)).toBeCloseTo(.76,4);
+  }
+  const rest=joint(root,wheels.name,1).rotation;
+  motion.travel=origin+Math.PI*.8636;
+  update('train',motion,0,0);
+  expect(wheels.visible).toBe(true);
+  expect(far.visible).toBe(false);
+  expect(joint(root,wheels.name,1).rotation.angleTo(rest)).toBeCloseTo(Math.PI,3);
 });
 
 test('passenger stock is instanced and a paused switch leaves only the right lights and plume active', async () => {
@@ -71,6 +160,9 @@ test('passenger stock is instanced and a paused switch leaves only the right lig
   const ordinary = root.getObjectByName('endless-ordinary-train')!;
   const express = root.getObjectByName('endless-highspeed-train')!;
   const plume = ordinary.getObjectByName('StackSteam') as Mesh<BufferGeometry, ShaderMaterial>;
+  const boiler = ordinary.getObjectByName('BigBoy') as Mesh<BufferGeometry, MeshStandardMaterial>;
+  expect(boiler.castShadow && boiler.receiveShadow).toBe(true);
+  expect(boiler.material.shadowSide).toBe(BackSide);
   const age = plume.material.uniforms.age.value;
   expect((ordinary.getObjectByName('Saloon') as InstancedMesh).count).toBe(5);
   expect(ordinary.visible).toBe(true);

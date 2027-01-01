@@ -62,6 +62,7 @@ class Surface:
     def __init__(self, name, finish, origin=ORIGIN):
         self.name, self.finish, self.origin = name, finish, origin
         self.tilt = 0
+        self.instances = []
         self.points, self.faces, self.colours, self.smooth = [], [], [], []
 
     def add(self, points, colour, shade=1):
@@ -124,14 +125,14 @@ class Surface:
         self.skin(([p + u*x + v*y for x, y in section] for p in (a, b)),
                   colour, smooth=bool(sides), caps=not sides)
 
-    def finish_object(self):
+    def finish_object(self, rear_limit):
         if not self.faces:
             return
         # Catch misplaced arguments (e.g. a paint value in a length slot)
         # before a single outlier spoils quantisation of the entire part.
         for point in self.points:
             x, y, z = (a + b for a, b in zip(point, self.origin))
-            if not (abs(x) < 1.88 and -.01 <= y <= 6.91 and abs(z) < 13):
+            if not (abs(x) < 1.88 and -.01 <= y <= 6.91 and rear_limit < z < 13):
                 raise ValueError(f'{self.name} outside railway clearance: {point}')
         mesh = bpy.data.meshes.new(self.name)
         # Convert game coordinates to Blender exactly once, maintaining handedness.
@@ -143,19 +144,27 @@ class Surface:
         if mesh.validate():
             raise ValueError('Invalid geometry in '+self.name)
         mesh.materials.append(self.finish)
-        ob = bpy.data.objects.new(self.name, mesh)
-        bpy.context.collection.objects.link(ob)
-        x, y, z = self.origin
-        ob.location = x, -z, y
-        ob.rotation_euler.x = self.tilt
-        return ob
+        # Linked axles share topology in the Blender file and in the GLB.
+        def link(name, origin, tilt):
+            ob = bpy.data.objects.new(name, mesh)
+            bpy.context.collection.objects.link(ob)
+            x, y, z = origin
+            ob.location = x, -z, y
+            ob.rotation_euler.x = tilt
+            return ob
+
+        original = link(self.name, self.origin, self.tilt)
+        for instance in self.instances:
+            link(*instance)
+        return original
 
 
 class Vehicle:
-    def __init__(self, title, light):
+    def __init__(self, title, light, rear_limit=-13, brightwork=(.59,.27)):
+        self.rear_limit = rear_limit
         self.parts = []
         self.paint = self.part(title, material('Enamel', .22, .35))
-        self.steel = self.part(title+'Steel', material('Brightwork', .59, .27))
+        self.steel = self.part(title+'Steel', material('Brightwork', *brightwork))
         self.glass = self.part(title+'Glass', material('CoatedGlass', .37, .125))
         self.lamp = self.part(title+'Beams', material('Headlights', .16, .17, light))
 
@@ -165,7 +174,7 @@ class Vehicle:
         return result
 
     def build(self):
-        objects = [part.finish_object() for part in self.parts]
+        objects = [part.finish_object(self.rear_limit) for part in self.parts]
         # Contact lighting only. Don't imprint the wheels, rods or reflective
         # glazing on the paint, since they move relative to the rest of the car.
         opaque = [ob.data for ob in objects if ob and ob.name in (self.paint.name, self.steel.name)]

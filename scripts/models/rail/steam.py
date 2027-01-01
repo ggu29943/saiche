@@ -1,240 +1,271 @@
-"""The valley express. A six-coupled Pacific, separate tender and clerestory coaches."""
-from math import sin, cos, tau, sqrt, asin
+"""Articulated mountain locomotive, long coal tender and clerestory coaches."""
+from math import sin, cos, tau
 from random import Random
 from mesh import X, Y, Z, SIDES, Vehicle
 from stock import bogie, vestibule, window
+from articulated import running_gear
 
-BLACK, IRON, ASH = 0x111820, 0x26313a, 0x424a50
-STEEL, NICKEL, BRASS = 0x6c7376, 0xd5d6ca, 0xe3b667
-RED, LAKE, GREEN = 0xba291e, 0x651d20, 0x124037
-CREAM, INK, GLASS = 0xffe5ad, 0x080d12, 0x315361
-RADIUS, STROKE, PITCH, ROD = .93, .36, 2.05, 3.38
+INK, BLACK, IRON, ASH = 0x101419, 0x262a31, 0x40474f, 0x666d75
+STEEL, NICKEL, BRASS = 0x92999c, 0xe0dfd2, 0xd5a461
+RED, GREEN, CREAM, GLASS = 0x98231e, 0x124037, 0xffe5ad, 0x557386
+BOILER_Y = 3.27
 
-
-def running_gear(loco):
-    paint, bright = loco.paint, loco.steel
-    paint.box((0, 1.48, 2.2), (1.26, .94, 10.32), BLACK)
-    for z in (-1.71, 5.54, 7.04):
-        r = .548 if z < 0 else .425
-        paint.cylinder((0, r, z), X, .108, 1.72, IRON, 10)
-        for side in SIDES:
-            paint.cylinder((side*.76, r, z), X, r, .19, BLACK, 20)
-            bright.cylinder((side*.853, r, z), X, r*.97, .059, STEEL, 20)
-            paint.cylinder((side*.9, r, z), X, r*.83, .048, LAKE, 20)
-            bright.cylinder((side*.927, r, z), X, .15, .095, STEEL, 10)
-    for side in SIDES:
-        paint.box((side*.9, .72, 6.29), (.11, .15, 2.54), IRON)
-        paint.box((side*.94, 1.16, -1.9), (.17, .22, 2.43), IRON)
-        paint.box((side*.94, 1, -.97), (.12, 1.36, .12), BLACK)
-        for z in (1.03, 3.07):
-            paint.box((side*.89, 1.52, z), (.23, .58, .29), BLACK)
-            paint.bar((side*.88, .42, z), (side*.88, 1.85, z), .115, IRON)
-        # Steam chest, guide rails and exposed piston sleeve.
-        bright.cylinder((side*1.234, .93, 6.47), Z, .375, 1.03, IRON, 18, .047)
-        for z in (5.983, 6.94):
-            bright.cylinder((side*1.234, .93, z), Z, .38, .047, BRASS, 18, caps=False)
-        paint.box((side*1.235, 1.443, 6.49), (.63, .48, 1.16), IRON, .095)
-        for h in (.742, 1.118):
-            bright.box((side*1.24, h, 5.39), (.142, .054, 1.43), STEEL)
-
-    # All axle centres lie at the wheel radius. The crankpins are quartered.
-    # The named local origins are also the rig joints used in rollingStock.ts.
-    for k in range(3):
-        wheels = loco.part('Drivers'+str(k), bright.finish, (0, RADIUS, k*PITCH))
-        wheels.cylinder((0, 0, 0), X, .16, 1.96, IRON, 12)
-        for side in SIDES:
-            wheels.lathe((side*.76, 0, 0), X, [(-.087, .84), (-.087, RADIUS), (.087, RADIUS),
-                                               (.087, .84), (-.087, .84)], STEEL, 32, False)
-            wheels.lathe((side*.83, 0, 0), X, [(-.064, .777), (-.064, .86), (.064, .86),
-                                               (.064, .777), (-.064, .777)], RED, 32, False)
-            for i in range(16):
-                a = i*tau/16
-                wheels.bar((side*.805, .19*cos(a), .19*sin(a)),
-                           (side*.805, .80*cos(a), .80*sin(a)), .115, RED, .085)
-            wheels.cylinder((side*.817, 0, 0), X, .254, .228, LAKE, 18)
-            wheels.cylinder((side*.95, 0, 0), X, .118, .082, NICKEL, 12)
-            dy, dz = (STROKE, 0) if side > 0 else (0, STROKE)
-            wheels.bar((side*.92, 0, 0), (side*.92, dy, dz), .106, RED, .31)
-            wheels.cylinder((side*.987, dy, dz), X, .125, .236, ASH, 12)
-            # Cast balance weights opposite each driving pin.
-            a0 = tau/2 if side > 0 else tau*.75
-            points = [(side*.912, r*cos(a0+j*tau/32), r*sin(a0+j*tau/32))
-                      for r, indexes in ((.81, range(-4, 5)), (.55, range(4, -5, -1))) for j in indexes]
-            wheels.face(points, LAKE, flip=side < 0)
-
-    for side in SIDES:
-        name = 'Right' if side > 0 else 'Left'
-        dy, dz = (STROKE, 0) if side > 0 else (0, STROKE)
-        crank = (0, RADIUS+dy, PITCH+dz)
-        coupling = loco.part('Link'+name, bright.finish, crank)
-        coupling.box((side*1.062, 0, 0), (.096, .152, 2*PITCH), NICKEL)
-        coupling.box((side*1.112, 0, 0), (.019, .072, 2*PITCH), RED)
-        for z in (-PITCH, 0, PITCH):
-            coupling.cylinder((side*1.072, 0, z), X, .16, .133, NICKEL, 14)
-            coupling.cylinder((side*1.151, 0, z), X, .089, .062, IRON, 10)
-        rod = loco.part('MainRod'+name, bright.finish, crank)
-        rod.tilt = asin(dy/ROD)
-        rod.box((side*1.236, 0, ROD*.5), (.10, .182, ROD), NICKEL)
-        rod.box((side*1.289, 0, ROD*.5), (.015, .064, ROD-.21), IRON)
-        for z in (0, ROD):
-            rod.cylinder((side*1.237, 0, z), X, .167, .183, NICKEL, 14)
-            rod.cylinder((side*1.356, 0, z), X, .102, .089, BRASS, 10)
-        slide = loco.part('Slide'+name, bright.finish, (0, RADIUS, crank[2]+sqrt(ROD*ROD-dy*dy)))
-        slide.box((side*1.207, 0, 0), (.211, .318, .293), STEEL)
-        slide.cylinder((side*1.233, 0, .51), Z, .087, 1.01, NICKEL, 10)
+# One continuous stroke or several strokes per character. No runtime fonts.
+LETTERS = {
+    '4': ['60690383'],
+    '0': ['107081887919080110'], '1': ['184940','1070'],
+    'A': ['004980','1565'], 'P': ['00097988857404'], 'E': ['89090080','0565'],
+    'X': ['0980','0089'], 'L': ['090080'], 'I': ['004080','094989','4940'],
+    'N': ['00098089'],
+}
 
 
-def number_plate(metal, at):
-    # Raised digits, also readable on the oblique side of the cab.
-    for x0, y0, x1, y1 in [(-.089, -.108, -.089, .108), (-.14, .052, -.09, .109),
-                           (.04, .108, .115, .108), (.035, .108, .035, -.105),
-                           (.035, -.105, .129, -.105), (.035, 0, .128, 0), (.128, 0, .128, -.105)]:
-        metal.bar(at(x0, y0), at(x1, y1), .034, CREAM)
+def stencil(surf, text, at, height, colour, weight=.113):
+    for i, char in enumerate(text):
+        if char == ' ':
+            continue
+        x = i-(len(text)-1)/2
+        for path in LETTERS[char]:
+            pts = [at((x*.88+(int(u)-4)*.064)*height,(int(v)-4.5)*height/9)
+                   for u,v in zip(path[::2],path[1::2])]
+            for a,b in zip(pts,pts[1:]):
+                surf.bar(a,b,weight*height,colour,weight*height)
 
 
-def smokebox(loco):
-    p, b = loco.paint, loco.steel
-    h = 2.926
-    # Long tapered boiler, blued smoke box and bright tightening straps.
-    b.lathe((0, h, 0), Z, [(-1.1, 1.089), (.3, 1.089), (1.46, 1.038),
-                           (1.52, 1.015), (5.68, 1.015)], IRON, 36)
-    p.cylinder((0, h, 6.47), Z, 1.061, 1.74, BLACK, 36, .047)
-    for z, r in [(-.66, 1.106), (.37, 1.098), (1.59, 1.034), (2.90, 1.034), (4.26, 1.034), (5.57, 1.037)]:
-        b.cylinder((0, h, z), Z, r, .054, BRASS, 36, caps=False)
-    b.lathe((0, h, 0), Z, [(7.22, 1.04), (7.246, 1.086), (7.329, 1.086), (7.376, 1.027)],
-            STEEL, 36, False)
-    p.lathe((0, h, 0), Z, [(7.344, 1.04), (7.401, .943), (7.414, .908), (7.47, .772),
-                          (7.503, .488), (7.51, .25)], IRON, 36)
-    for z, r, w, colour in [(7.392, .959, .027, BRASS), (7.546, .316, .044, BRASS),
-                             (7.578, .272, .032, RED), (7.6, .212, .027, LAKE)]:
-        b.cylinder((0, h, z), Z, r, w, colour, 32)
-    for i in range(16):
-        a = i*tau/16
-        b.cylinder((.851*cos(a), h+.851*sin(a), 7.459), Z, .046, .101, STEEL, 8)
-    for j in (-1, 1):
-        b.bar((-.927, h+j*.386, 7.52), (-.267, h+j*.386, 7.52), .106, ASH, .07)
-    number_plate(b, lambda x, y: (x, h+y, 7.63))
-    # Cast chimney with a flaring, hollow rim.
-    b.lathe((0, 0, 6.42), Y, [(3.89, .503), (4.04, .403), (4.13, .29), (4.46, .28),
-                              (4.84, .472), (4.99, .472), (5.03, .43), (5.03, .35), (4.60, .27)], BLACK, 24, False)
-    b.cylinder((0, 4.894, 6.42), Y, .486, .091, BRASS, 24, caps=False)
-    p.cylinder((0, 4.609, 6.42), Y, .278, .01, INK, 24)
-    for z, r in [(1.06, .476), (3.81, .394)]:
-        b.lathe((0, 0, z), Y, [(3.827, .63), (4.011, r*1.16), (4.091, r), (4.41, r),
-                                 (4.536, r*.83), (4.588, r*.53), (4.614, .116)], IRON, 20)
-        b.cylinder((0, 4.278, z), Y, r+.009, .051, BRASS, 20, caps=False)
-    for x in (-.225, .225):
-        b.cylinder((x, 4.184, .11), Y, .091, .504, BRASS, 12)
-    # Bell and headlamp at the top of the door.
-    b.lathe((0, 0, 5.012), Y, [(4.16, .223), (4.225, .169), (4.43, .115),
-                              (4.482, .064)], BRASS, 14)
-    for x in (-.24, .24):
-        b.bar((x, 3.87, 5.01), (x, 4.567, 5.01), .063, ASH)
-    b.box((0, 4.561, 5.01), (.525, .067, .086), ASH)
-    for x, y, z, r in [(0, 3.975, 7.319, .306), (-1.185, 1.61, 7.557, .15), (1.185, 1.61, 7.557, .15)]:
-        p.cylinder((x, y, z-.127), Z, r, .44, BLACK, 18, .035)
-        b.cylinder((x, y, z+.10), Z, r*.885, .11, BRASS, 18)
-        loco.lamp.cylinder((x, y, z+.161), Z, r*.697, .037, CREAM, 18, .012)
+def boiler(loco):
+    p,b=loco.paint,loco.steel
+    h=BOILER_Y
+    # Long taper from the wide firebox down to the grey smokebox.
+    p.lathe((0,h,0), Z, [(-10.015,1.376),(-9.545,1.43),(-5.55,1.43),(-3.313,1.32),
+                         (-3.217,1.317),(1.926,1.317),(3.91,1.218),(6.14,1.218)], 0x4e5964, 48)
+    p.box((0,2.347,-7.407),(2.88,1.381,4.532),IRON,.138)
+    for z,r in [(-9.36,1.451),(-7.58,1.448),(-5.55,1.446),(-3.27,1.34),(-1.32,1.333),
+                (.51,1.333),(1.917,1.336),(3.916,1.235),(5.872,1.24)]:
+        b.cylinder((0,h,z),Z,r,.059,0x899295,48,caps=False)
+    b.lathe((0,h,0),Z,[(5.908,1.22),(5.978,1.246),(9.097,1.246),(9.185,1.222)],
+            0x747c82,40,caps=False)
+    for z in (6.021,7.836,9.083):
+        p.cylinder((0,h,z),Z,1.264,.057,IRON,40,caps=False)
+    # Low paired stacks on a common saddle, sand boxes, steam dome and valves.
+    p.box((0,4.482,6.871),(1.01,.222,1.769),IRON,.216,Y)
+    for z in (6.48,7.259):
+        b.lathe((0,0,z),Y,[(4.511,.421),(4.631,.324),(4.862,.36),(4.908,.392),
+                            (4.968,.392),(4.968,.307),(4.645,.277)],BLACK,24,False)
+        b.cylinder((0,4.921,z),Y,.407,.048,STEEL,24,caps=False)
+        p.cylinder((0,4.63,z),Y,.28,.043,INK,24)
+    for z,y,length in [(-2.09,4.549,1.62),(1.26,4.474,2.21),(4.482,4.363,1.49)]:
+        p.box((0,y,z),(1.336,.726,length),IRON,.232,Y,3,.086)
+        b.box((0,y+.289,z),(1.329,.036,length+.016),ASH,.229,Y)
+        for a in (-.45,.45):
+            b.box((a,y+.378,z),(.274,.123,.736),ASH,.063,Z)
+            p.box((a,y+.421,z),(.295,.07,.765),BLACK,.03,Y)
+    for z,r in [(-8.019,.279),(-7.39,.191),(-4.905,.322),(-.373,.425)]:
+        p.lathe((0,0,z),Y,[(4.459,r*1.17),(4.667,r),(4.753,r),(4.819,.82*r),
+                            (4.886,.39*r)],ASH,16)
+    for x in (-.274,0,.274):
+        b.cylinder((x,4.756,-6.33),Y,.097,.459,BRASS,12)
+        b.cylinder((x,4.947,-6.33),Y,.143,.077,STEEL,10)
+    # A long white-edged running board steps up over the steam pipes.
+    for s in SIDES:
+        for z1,z2,y in [(-9.921,-3.425,1.993),(-3.425,4.755,2.084),(5.687,9.217,2.389)]:
+            m=(z1+z2)/2
+            p.box((s*1.289,y,m),(.718,.138,z2-z1+.013),BLACK)
+            b.box((s*1.649,y+.022,m),(.037,.044,z2-z1+.012),NICKEL)
+        p.bar((s*1.292,2.084,4.755),(s*1.292,2.389,5.687),.717,BLACK,.147)
+        b.bar((s*1.649,2.106,4.755),(s*1.649,2.411,5.687),.037,NICKEL,.045)
+        # Pressure vessel bands and long parallel handrails, carried on stanchions.
+        for y,x in [(3.682,1.541),(2.886,1.523)]:
+            for z in (-9.335,-7.63,-5.66,-3.23,-1.42,.57,1.911,3.93,5.84,7.88,9.012):
+                b.cylinder((s*(x-.163),y,z),X,.024,.382,STEEL,6,caps=False)
+            b.cylinder((s*x,y,-.234),Z,.024,18.834,STEEL,8)
+        for y,x,r,z1,z2,tint in [(2.326,1.463,.114,-7.98,1.25,ASH),
+                                  (2.562,1.526,.068,-9.625,3.91,STEEL),
+                                  (2.231,1.481,.061,1.24,4.79,IRON),
+                                  (1.843,1.388,.112,-3.341,4.58,ASH)]:
+            b.cylinder((s*x,y,(z1+z2)*.5),Z,r,z2-z1,tint,12)
+            for i in range(int((z2-z1)/2.27)+1):
+                b.cylinder((s*x,y,z1+.049+i*2.27),Z,r+.019,.08,BLACK,10,caps=False)
+        # Feedwater check valve where the upper pipe turns into the barrel.
+        b.cylinder((s*1.234,2.562,3.91),X,.092,.62,IRON,12)
+        b.cylinder((s*1.512,2.563,3.91),Y,.132,.236,ASH,12,.027)
+        b.cylinder((s*1.512,2.696,3.91),Y,.094,.053,BRASS,8)
+        b.cylinder((s*1.286,2.231,4.79),X,.083,.476,IRON,12)
+        for z in (-9.15,-6.871,-3.813,-.919,2.188):
+            p.bar((s*1.112,1.674,z),(s*1.581,2.026,z),.097,IRON,.112)
+        # Water feed and large, swept exhaust pipe between the two engines.
+        for r,path in [(.115,[(-.207,1.532),(-.207,2.219),(.044,2.402),(1.37,2.402)]),
+                       (.202,[(3.892,1.791),(4.318,1.798),(5.579,2.084),(7.698,2.084),
+                                        (8.331,1.734),(9.56,1.734),(9.56,1.477)])]:
+            for (z0,h0),(z1,h1) in zip(path,path[1:]):
+                b.bar((s*1.398,h0,z0),(s*1.398,h1,z1),r*2,ASH,sides=12)
+            for z,hp in path[1:-1]:
+                b.cylinder((s*1.398,hp,z),Z,r+.024,.139,IRON,12)
+        # Two riveted cheeks just in front of the cab.
+        p.box((s*1.415,2.257,-7.16),(.135,1.214,4.59),ASH,.121,X)
+        for i in range(24):
+            z=-9.259+i*.184
+            for h0 in (1.824,2.674):
+                b.box((s*1.493,h0,z),(.028,.044,.044),STEEL)
+        for i in range(7):
+            z=-9.289+i*.712
+            b.box((s*1.484,2.241,z),(.033,.937,.031),IRON)
+        for zz in (-4.124, -1.811):
+            p.cylinder((s*1.202,1.996,zz),Z,.209,1.738,IRON,14,.076)
+            for d in (-.636,.636):
+                b.cylinder((s*1.202,1.996,zz+d),Z,.222,.066,STEEL,14,caps=False)
 
 
-def platform(loco):
-    p, b = loco.paint, loco.steel
-    p.box((0, 2.034, 2.404), (2.886, .15, 8.76), BLACK)
-    for side in SIDES:
-        b.box((side*1.446, 2.04, 2.406), (.033, .072, 8.762), BRASS)
-        b.bar((side*1.427, 2.042, 6.78), (side*1.427, 1.364, 7.316), .072, BRASS)
-        p.bar((side*1.37, 2.044, 6.74), (side*1.37, 1.304, 7.316), .132, BLACK, .146)
-        for z in (-.52, .55, 1.95, 3.4, 4.57, 5.89, 6.94):
-            b.bar((side*.87, 3.34, z), (side*1.177, 3.34, z), .045, STEEL, sides=6)
-        for y, r, tint in [(3.34, .036, BRASS), (2.425, .074, ASH), (2.255, .045, STEEL)]:
-            b.cylinder((side*1.16, y, 2.913), Z, r, 7.96, tint, 8)
-        for x in (1.246, 1.405):
-            b.bar((side*x, 1.447, 6.68), (side*x, 2.713, 5.633), .073, STEEL, sides=7)
-        for z in (6.881, -2.83):
-            b.bar((side*1.386, .69, z), (side*1.386, 2.02, z), .054, STEEL)
-            for y in (.756, 1.134, 1.51):
-                b.box((side*1.407, y, z), (.284, .058, .47), IRON)
-    # Split pilot and curved red buffer beam.
-    p.box((0, 1.236, 7.38), (3.006, .351, .465), RED, .045)
-    for side in SIDES:
-        for y, depth in ((.278, 8.91), (1.099, 8.014)):
-            b.bar((0, y, depth), (side*1.48, y, depth-.578), .125, IRON, .145)
-        for i in range(8):
-            x = side*(i+.47)*.181
-            b.bar((x, .305, 8.91-.39*abs(x)), (x, 1.137, 8.014-.39*abs(x)), .082, STEEL)
-        p.cylinder((side*.982, 1.233, 7.82), Z, .115, .49, BLACK, 12)
-        b.cylinder((side*.982, 1.233, 8.073), Z, .235, .13, ASH, 16, .026)
-    b.box((0, 1.14, 7.977), (.308, .288, .865), IRON)
-    b.box((0, 1.14, 8.425), (.444, .28, .33), STEEL, .054)
+def front(loco):
+    p,b=loco.paint,loco.steel
+    h=BOILER_Y
+    # Crown of the bolted closure, raised hinge blocks, centre medallion.
+    b.lathe((0,h,0),Z,[(9.123,1.243),(9.218,1.269),(9.295,1.269),(9.319,1.191)],STEEL,44,False)
+    p.lathe((0,h,0),Z,[(9.265,1.211),(9.338,1.172),(9.349,1.078),
+                        (9.403,1.025),(9.479,.805),(9.563,.484),(9.565,.184)],IRON,44)
+    for i in range(20):
+        a=i*tau/20
+        b.cylinder((1.093*cos(a),h+1.093*sin(a),9.37), Z,.052,.143,STEEL,8)
+        b.bar((.939*cos(a),h+.939*sin(a),9.436),(1.157*cos(a),h+1.157*sin(a),9.436),
+              .066,BLACK,.057)
+    for y in (-.113,.339):
+        b.bar((-.989,h+y,9.495),(-.221,h+y,9.586),.101,ASH,.083)
+    b.cylinder((0,h,9.579),Z,.26,.094,BRASS,24,.017)
+    p.cylinder((0,h,9.637),Z,.22,.042,RED,22)
+    stencil(b,'4014',lambda x,y:(x,h+y,9.669),.108,CREAM)
+    # Main lamp, marker lamps and angled road-number boards.
+    for x,y,z,r in [(0,4.007,9.607,.292),(-1.044,4.164,9.147,.104),(1.044,4.164,9.147,.104)]:
+        p.cylinder((x,y,z-.122),Z,r,.478,BLACK,20,.032)
+        b.cylinder((x,y,z+.096),Z,r*.963,.103,STEEL,20)
+        p.cylinder((x,y,z+.165),Z,r*.828,.069,INK,20)
+        loco.lamp.cylinder((x,y,z+.21),Z,r*.686,.038,CREAM,18,.012)
+    for s in SIDES:
+        x=s*.674
+        b.bar((x*.79,4.186,8.966),(x,4.697,9.147),.074,STEEL)
+        p.box((x,4.562,9.197),(1.074,.421,.223),BLACK,.039)
+        stencil(b,'4014',lambda u,v:(x+u,4.562+v,9.324),.269,NICKEL)
+        p.box((s*1.579,3.314,8.258),(.094,.386,1.008),BLACK,.039,X)
+        stencil(b,'4014',lambda u,v:(s*1.642,3.314+v,8.258-s*u),.247,NICKEL)
+    # Bell in the forward cradle.
+    b.lathe((0,0,10.555),Y,[(2.735,.234),(2.796,.205),(2.971,.142),(3.074,.066)],BRASS,16)
+    for s in SIDES:
+        p.box((s*.262,2.893,10.557),(.069,.701,.089),BLACK)
+    b.box((0,3.206,10.554),(.582,.092,.119),ASH)
+
+    # Tall pump banks on the pilot deck, chunky American knuckle and slotted pilot.
+    p.box((0,1.733,10.784),(3.191,.237,3.168),BLACK,.104,Y)
+    p.box((0,1.164,12.176),(3.389,.419,.459),IRON,.093)
+    b.box((0,1.36,12.396),(3.274,.059,.062),NICKEL)
+    for s in SIDES:
+        x=s*.796
+        p.box((x,2.456,9.933),(1.071,1.426,1.097),BLACK,.113,Y)
+        b.box((x,2.474,10.455),(.806,1.148,.111),IRON,.044)
+        for k in range(7):
+            b.box((x,2.086+k*.119,10.527),(.699,.052,.063),ASH)
+        b.cylinder((s*1.388,2.335,10.077),Y,.145,.886,ASH,12,.043)
+        for k in (10.599,11.274,11.949):
+            b.cylinder((s*1.511,2.223,k),Y,.033,.954,STEEL,8)
+        for y in (2.049,2.688):
+            b.cylinder((s*1.511,y,11.261),Z,.032,1.413,STEEL,8)
+            b.bar((s*1.511,y,11.954),(0,y,11.954),.056,STEEL,sides=8)
+        b.bar((s*1.51,2.686,10.612),(s*1.62,3.218,9.212),.063,STEEL,sides=8)
+        b.bar((s*1.529,3.22,9.2),(s*1.6,2.205,8.55),.063,STEEL,sides=8)
+        for i in range(5):
+            b.box((s*1.573,.436+i*.311,11.831),(.288,.062,.672),ASH)
+        for x in (1.497,1.682):
+            b.bar((s*x,.42,12.092),(s*x,2.432,11.91),.06,STEEL,sides=6)
+        for y,z in [(.174,12.789),(.961,12.468)]:
+            b.bar((0,y,z),(s*1.552,y,z-.436),.112,STEEL,.146)
+        for i in range(10):
+            x=s*(.086+.154*i)
+            b.bar((x,.172,12.789-.281*abs(x)),(x,.981,12.468-.281*abs(x)),.078,IRON)
+        p.box((s*.92,1.107,12.407),(.466,.149,.097),BLACK)
+    b.box((0,1.052,12.445),(.36,.37,.64),0x665446,.063)
+    b.box((-.062,1.084,12.783),(.514,.339,.331),0x665446,.055)
+    p.box((.114,1.076,12.929),(.178,.112,.118),INK)
 
 
-def cab_and_tender(loco):
-    p, b = loco.paint, loco.steel
-    # A crowned roof with generous overhanging eaves.
-    p.box((0, 2.782, -2.096), (2.862, 3.01, 2.69), GREEN, .17)
-    section = [(1.633*cos(i*tau/32), 4.196+.474*sin(i*tau/32)) for i in range(17)]
-    section += [(x, h-.108) for x, h in section[::-1]]
-    p.skin(([(x, h, z) for x, h in section] for z in (-3.866, -.609)), BLACK)
-    p.box((0, 4.685, -2.08), (1.419, .181, 1.201), IRON, .063)
-    for side in SIDES:
-        for z in (-2.912, -1.876, -1.162):
-            window(loco, side, 1.43, 3.434, z, .65 if z > -2 else .627, 1.16, .131, GLASS, BRASS)
-        b.box((side*1.44, 2.704, -2.094), (.044, .055, 2.65), BRASS)
-        b.box((side*1.44, 1.818, -2.094), (.044, .049, 2.65), BRASS)
-        b.box((side*1.44, 1.417, -2.094), (.044, .13, 2.686), RED)
-        p.box((side*1.45, 2.269, -1.748), (.051, .413, .835), BRASS, .073, X)
-        p.box((side*1.485, 2.269, -1.748), (.032, .343, .771), RED, .073, X)
-        number_plate(b, lambda x, y: (side*1.52, 2.269+y*1.12, -1.748-side*x*1.19))
-        for z in (-2.054, -1.442):
-            b.cylinder((side*1.51, 2.27, z), X, .028, .032, BRASS, 8)
-        for z in (-1.162, -1.876):
-            b.box((side*1.478, 3.833, z), (.056, .039, .595), BRASS)
-        b.cylinder((side*1.511, 2.42, -2.689), Y, .029, .281, BRASS, 7)
-        for z in (-3.295, -2.522):
-            p.box((side*1.462, 2.681, z), (.041, 2.63, .039), BLACK)
-            b.cylinder((side*1.54, 2.512, z), Y, .028, 2.627, BRASS, 8)
-
-    # The coal bunker and locomotive share the original 18 m slot.
-    p.box((0, 1.04, -6.059), (2.927, .315, 4.996), IRON)
-    for z in (-7.382, -4.834):
-        bogie(loco, z, 1.274, .465)
-    p.box((0, 2.044, -6.159), (2.856, 1.803, 4.762), GREEN, .107, Y)
-    p.box((0, 3.022, -6.159), (2.705, .355, 4.743), BLACK, .107, Y)
-    for side in SIDES:
-        for h, tint, width in [(1.148, RED, .103), (1.517, BRASS, .044), (2.729, BRASS, .044)]:
-            b.box((side*1.439, h, -6.159), (.037, width, 4.61), tint)
-        for z in (-8.377, -3.935):
-            b.box((side*1.439, 2.122, z), (.037, 1.256, .046), BRASS)
-        p.box((side*1.387, 3.278, -6.146), (.071, .412, 4.366), IRON)
+def cab(loco):
+    p,b=loco.paint,loco.steel
+    p.box((0,2.969,-11.062),(3.112,2.878,3.049),IRON,.081)
+    p.box((0,1.561,-11.031),(3.149,.251,3.187),BLACK,.06)
+    # Overhanging, slightly arched cab roof with two ventilator hatches.
+    crown=[(1.714*cos(i*tau/32),4.221+.487*sin(i*tau/32)) for i in range(17)]
+    crown += [(x,y-.12) for x,y in crown[::-1]]
+    p.skin(([(x,y,z) for x,y in crown] for z in (-12.796,-9.355)),BLACK)
+    for z in (-10.36,-11.72):
+        p.box((0,4.637,z),(1.419,.214,.881),ASH,.073)
+        p.box((0,4.746,z),(1.5,.074,.991),BLACK,.029)
+    for s in SIDES:
+        p.box((s*1.569,2.08,-11.136),(.061,.083,2.916),BLACK)
+        p.box((s*1.568,2.918,-11.078),(.041,.074,2.969),ASH)
+        p.box((s*1.574,4.091,-11.059),(.066,.129,2.972),BLACK)
+        for z,w in [(-11.988,.705),(-11.077,.941),(-10.101,.814)]:
+            window(loco,s,1.571,3.569,z,w,1.141,.081,GLASS,INK)
+            b.box((s*1.619,4.011,z),(.049,.041,w-.072),STEEL)
+            if z< -10.5:
+                p.box((s*1.619,3.531,z),(.045,1.011,.048),IRON)
+        p.box((s*1.643,4.187,-11.035),(.251,.047,2.91),BLACK)
+        stencil(b,'4014',lambda u,v:(s*1.588,2.512+v,-11.077-s*u),.533,NICKEL)
+        for z in (-12.447,-9.689):
+            b.cylinder((s*1.629,2.805,z),Y,.029,2.535,STEEL,8)
         for k in range(4):
-            b.box((side*1.441, 3.297, -8.169+k*1.36), (.074, .44, .081), STEEL)
-        # Lacquered wing emblem, geometry rather than a font or decal texture.
-        for i in range(3):
-            x, y = side*1.48, 2.301-.145*i
-            for f in SIDES:
-                b.bar((x, y-.084, -6.158), (x, y+.016, -6.158+f*(1.04-i*.23)), .034, BRASS, .074)
-        p.cylinder((side*1.503, 2.149, -6.158), X, .228, .051, RED, 20)
-        b.cylinder((side*1.54, 2.149, -6.158), X, .161, .051, BRASS, 20)
-    rng = Random(16)
-    for k in range(62):
-        x, z = rng.uniform(-1.066, 1.066), rng.uniform(-7.96, -4.30)
-        h = 3.46-.278*x*x-.056*(z+6.1)**2 + rng.uniform(-.061, .112)
-        p.lathe((x, h, z), Y, [(-.47, .207), (.035, .311), (rng.uniform(.15, .279), .135)],
-                rng.choice([BLACK, INK, 0x2a3338]), 5)
-    p.box((0, 1.12, -3.565), (.664, .372, 1.486), IRON)
-    p.box((0, 1.02, -9.023), (.561, .303, .983), IRON)
+            p.box((s*1.468,.542+.341*k,-12.11),(.342,.059,.832),ASH)
+        b.cylinder((s*1.522,1.249,-11.719),Y,.044,1.442,BLACK,8)
+        b.cylinder((s*1.522,1.249,-12.507),Y,.044,1.442,BLACK,8)
+        for y in (1.772,1.865,1.958):
+            b.box((s*1.58,y,-10.755),(.072,.026,1.603),STEEL)
+        p.cylinder((s*1.138,1.424,-8.851),Z,.277,2.633,BLACK,14,.076)
+        for k in (-9.661,-7.981):
+            b.cylinder((s*1.138,1.424,k),Z,.292,.084,ASH,14,caps=False)
+    p.box((0,2.383,-12.913),(2.562,2.378,.849),INK,.1)
+    b.box((0,1.068,-12.853),(.892,.331,1.59),ASH)
+
+
+def tender(loco):
+    p,b=loco.paint,loco.steel
+    # A seven-axle tender. Pivot truck at the front, five fixed axles behind.
+    z=-20.139
+    p.box((0,1.301,z),(3.071,.378,13.695),BLACK,.062)
+    p.box((0,2.612,z),(3.124,2.467,13.423),0x272e35,.212,Y,3)
+    p.box((0,3.848,z),(3.167,.106,13.44),ASH,.201,Y)
+    p.box((0,3.896,-16.022),(2.782,.182,5.344),INK,.087)
+    for s in SIDES:
+        x=s*1.573
+        p.box((x,1.517,z),(.061,.143,13.285),ASH)
+        p.box((x,3.604,z),(.047,.041,13.071),STEEL)
+        for i in range(11):
+            p.box((x,2.504,-26.384+1.248*i),(.036,1.946,.039),BLACK)
+        stencil(b,'APEX LINE',lambda u,v:(s*1.642,2.596+v,z-s*u*1.42),.789,0xe2ded1,.115)
+        p.box((s*1.355,4.04,-16.373),(.088,.542,6.12),IRON)
+        for i in range(6):
+            b.box((s*1.411,4.066,-13.483-i*1.17),(.074,.532,.074),ASH)
+        for k in (-26.693,-26.131,-13.608):
+            b.cylinder((s*1.659,2.476,k),Y,.026,2.815,STEEL,7)
+        for k in range(10):
+            b.cylinder((s*1.666,1.146+k*.299,-26.412),Z,.023,.604,STEEL,7)
+    for k in (-25.015,-22.138):
+        p.cylinder((0,3.932,k),Y,.511,.189,BLACK,16,.042)
+        b.cylinder((0,4.04,k),Y,.553,.053,ASH,16)
+    rng=Random(4014)
+    for _ in range(94):
+        x,k=rng.uniform(-1.103,1.103),rng.uniform(-19.109,-13.614)
+        h=4.298-.168*x*x-.039*(k+16.36)**2+rng.uniform(-.085,.089)
+        p.lathe((x,h,k),Y,[(-.53,.268),(.01,.429),(rng.uniform(.15,.313),.137)],
+                rng.choice([BLACK,INK,0x242932,0x17191d]),5)
+    p.box((0,1.073,-26.967),(.481,.321,1.21),IRON)
+    b.box((0,1.087,-27.451),(.624,.391,.287),ASH,.036)
 
 
 def steam_engine():
-    train = Vehicle('Pacific', CREAM)
-    running_gear(train)
-    smokebox(train)
-    platform(train)
-    cab_and_tender(train)
-    return train
-
-
+    loco=Vehicle('BigBoy',CREAM,rear_limit=-27.61,brightwork=(.41,.343))
+    running_gear(loco)
+    boiler(loco)
+    front(loco)
+    cab(loco)
+    tender(loco)
+    return loco
 def steam_coach():
+    BLACK, IRON, ASH, BRASS, STEEL, GLASS = 0x111820, 0x26313a, 0x424a50, 0xe3b667, 0x6c7376, 0x315361
     train = Vehicle('Saloon', CREAM)
     p, b = train.paint, train.steel
     for s in SIDES:

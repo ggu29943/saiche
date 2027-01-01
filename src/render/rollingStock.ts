@@ -3,67 +3,29 @@ import { ENDLESS_RAIL_START_Z, endlessRailPosition, type EndlessRailMotion } fro
 import type { EndlessRail } from '@/game/settings';
 import { fbm } from '@/math/noise';
 import type { CanopyLight } from './foliage';
-
-// The model's wheel treads, connecting rod and crank pins, in metres.
-// Run the crank from unwrapped travel, never the position of the nearest service.
-const RADIUS = .93, PIN = .36, ROD = 3.38, CENTRE = 2.05;
-
-export function steamGear(engine: THREE.Group) {
-  const wheels = [0, 1, 2].map(i => engine.getObjectByName('Drivers' + i));
-  const sides = ['Right', 'Left'].map((name, i) => {
-    const link = engine.getObjectByName('Link' + name);
-    const rod = engine.getObjectByName('MainRod' + name);
-    const slide = engine.getObjectByName('Slide' + name);
-    if (!link || !rod || !slide) return;
-    // Meshopt centres each mesh at its bounds. Reconstruct the pin as a
-    // separate pivot so the long rod rotates at its end, not at its centre.
-    const pin = new THREE.Group();
-    pin.name = 'Pin' + name;
-    pin.position.set(0, RADIUS + (i ? 0 : PIN), CENTRE + (i ? PIN : 0));
-    engine.add(pin);
-    pin.attach(rod);
-    const initialRun = i ? ROD : Math.sqrt(ROD * ROD - PIN * PIN);
-    const slideCentre = slide.position.z - pin.position.z - initialRun;
-    const tilt = i ? 0 : Math.asin(PIN/ROD);
-    return { link, pin, slide, slideCentre, tilt, phase: i * Math.PI / 2 };
-  });
-  return (distance: number) => {
-    const angle = (distance / RADIUS) % (Math.PI * 2);
-    for (const wheel of wheels) if (wheel) wheel.rotation.x = angle;
-    for (const side of sides) {
-      if (!side) continue;
-      const { pin, link, slide, slideCentre, phase } = side;
-      const dy = PIN * Math.cos(angle + phase), dz = PIN * Math.sin(angle + phase);
-      link.position.y = pin.position.y = RADIUS + dy;
-      link.position.z = pin.position.z = CENTRE + dz;
-      // The crosshead slides along a fixed guide. Keep the main rod rigid.
-      const run = Math.sqrt(ROD * ROD - dy * dy);
-      pin.rotation.x = Math.atan2(dy, run) - side.tilt;
-      slide.position.z = pin.position.z + run + slideCentre;
-    }
-  };
-}
+import { steamGear } from './steamGear';
 
 // One small, reusable opacity map and a single draw for the entire plume.
 // Age drives both expansion and wind drift; no per-particle simulation.
 function stackSteam(light: CanopyLight) {
-  const size = 64, noise = new Uint8Array(size * size);
+  const size = 96, noise = new Uint8Array(size * size);
   for (let i = 0; i < noise.length; i++) {
     const x = (i % size + .5) / size - .5, y = (Math.floor(i / size) + .5) / size - .5;
-    const shape = 1 - 2 * Math.hypot(x, y) + .38 * fbm(x * 6, y * 6, 4, 803);
-    noise[i] = Math.max(0, Math.min(255, shape * 420));
+    const d = Math.hypot(x, y);
+    const shape = 1 - 2.25*d + .56 * fbm(x * 8, y * 8, 5, 803);
+    noise[i] = Math.max(0, Math.min(255, shape * 460, (0.5-d)*2500));
   }
   const mask = new THREE.DataTexture(noise, size, size, THREE.RedFormat);
   mask.minFilter = mask.magFilter = THREE.LinearFilter;
   mask.needsUpdate = true;
-  const count = 24, geometry = new THREE.InstancedBufferGeometry();
+  const count = 36, geometry = new THREE.InstancedBufferGeometry();
   const quad = new THREE.PlaneGeometry();
   geometry.setAttribute('position', quad.attributes.position);
   geometry.setIndex(quad.index);
   geometry.setAttribute('phase', new THREE.InstancedBufferAttribute(
     Float32Array.from({length: count}, (_, i) => i / count), 1));
   geometry.instanceCount = count;
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 3, -13), 20);
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 4, -22), 32);
   const material = new THREE.ShaderMaterial({
     depthWrite: false, transparent: true,
     uniforms: { mask: {value: mask}, age: {value: 0}, pace: {value: 0},
@@ -73,28 +35,34 @@ function stackSteam(light: CanopyLight) {
       uniform float age, pace;
       varying vec2 st;
       varying float density;
+      varying float rim;
       void main() {
-        float a = fract(phase+age);
+        float t = fract(phase+age);
+        float a = t * (.29+.71*t);
         float seed = phase * 433.23;
         float wind = min(1.,pace / 55.);
-        vec3 drift = vec3(.49*sin(seed)+.3, 7.35-3.8*wind+.73*cos(seed), -1.-26.*wind);
-        vec4 mv = modelViewMatrix * vec4(drift*a, 1.);
+        float outlet = mod(float(gl_InstanceID),2.)-.5;
+        vec3 drift = vec3((.96*sin(seed)+.63)*a, (9.-3.5*wind+1.3*cos(seed))*t,
+                          .78*outlet*(1.-t) - (1.94+43.*wind)*a);
+        vec4 mv = modelViewMatrix * vec4(drift, 1.);
         float angle = seed+1.9*a;
         vec2 p = mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*position.xy;
-        mv.xy += p * (.61 + a*(4.9 + .74*sin(seed)));
+        mv.xy += p * (.84 + t*(5.6 + 1.09*sin(seed)+2.6*wind));
         gl_Position = projectionMatrix*mv;
-        density = (.34+.24*wind) * smoothstep(0.,.058,a) * (1.-smoothstep(.16,1.,a))
+        density = (.43+.32*wind) * smoothstep(0.,.038,t) * (1.-smoothstep(.15,1.,t))
                     * (1.-smoothstep(155.,305.,-mv.z));
+        rim = max(0.,p.y+.18) + .28*t;
         st = position.xy+.5;
       } `,
     fragmentShader: `
       varying vec2 st;
       varying float density;
+      varying float rim;
       uniform sampler2D mask;
       uniform vec3 sky, sun;
       void main() {
         float alpha = texture2D(mask, st).r * density;
-        vec3 tint = sky*1.25 + vec3(.59,.48,.32)*smoothstep(-.08,.32,sun.y);
+        vec3 tint = (.026+.27*rim)*sky + vec3(.12,.11,.093)*smoothstep(-.08,.32,sun.y)*rim;
         gl_FragColor = vec4(tint, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -102,16 +70,18 @@ function stackSteam(light: CanopyLight) {
   });
   const plume = new THREE.Mesh(geometry, material);
   plume.name = 'StackSteam';
-  plume.position.set(0, 5.01, 6.42);
+  plume.position.set(0, 4.95, 6.87);
   return plume;
 }
 
 // Repeat one instance per carriage and material, including its packed
 // translation and scale. Only two intermediate EMU cars need pantographs.
 function coaches(parent: THREE.Group, stock: THREE.Group | null, service: EndlessRail,
-  fallback: () => THREE.Group) {
+  fallback: () => THREE.Group, articulated = false) {
   const express = service === 'highSpeed', count = express ? 4 : 5;
-  const offset = (i: number) => express ? -25.6 * (i+1) : -19.5 - 21*i;
+  // The extended tender ends at -27.59 m. Keep its coupler inside the
+  // bellows of the first saloon. The short substitute retains its old spacing.
+  const offset = (i: number) => express ? -25.6 * (i+1) : -(articulated ? 37.91 : 19.5) - 21*i;
   if (!stock) {
     for (let i = 0; i < count; i++) {
       const car = fallback();
@@ -144,7 +114,15 @@ export function rollingStock(
   steam.name = 'endless-ordinary-train';
   express.name = 'endless-highspeed-train';
   steam.add(engine ?? fallback(true));
-  coaches(steam, coach, 'train', () => fallback(false));
+  const drive = engine?.getObjectByName('BigBoy') ? steamGear(engine) : null;
+  // The boiler is a closed hull. Its double-sided GLB finish would otherwise
+  // shadow its own sunlit surface in diagonal bands at grazing angles.
+  if (drive && engine) engine.traverse(part => {
+    if (part instanceof THREE.Mesh && part.material instanceof THREE.MeshStandardMaterial) {
+      part.material.shadowSide = THREE.BackSide;
+    }
+  });
+  coaches(steam, coach, 'train', () => fallback(false), !!drive);
   express.add(cab ?? fallback(true));
   coaches(express, trailer, 'highSpeed', () => fallback(false));
   const tail = cab?.clone(true) ?? fallback(true);
@@ -162,8 +140,7 @@ export function rollingStock(
   train.traverse(part => {
     if (part instanceof THREE.Mesh) part.castShadow = part.receiveShadow = true;
   });
-  const drive = engine && steamGear(engine);
-  const plume = engine?.getObjectByName('Pacific') ? stackSteam(light) : null;
+  const plume = drive ? stackSteam(light) : null;
   if (plume) steam.add(plume);
   return (rail: EndlessRail, motion: Readonly<EndlessRailMotion>, z: number, dt: number) => {
     steam.visible = rail === 'train';
@@ -177,6 +154,6 @@ export function rollingStock(
       age.value = (age.value + Math.max(0, dt) * .56) % 1;
       pace.value = motion.speedKmh / 3.6;
     }
-    drive?.(motion.travel - ENDLESS_RAIL_START_Z);
+    drive?.(motion.travel - ENDLESS_RAIL_START_Z, train.position.z - z);
   };
 }

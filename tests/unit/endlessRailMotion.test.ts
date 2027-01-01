@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EndlessRailMotion, endlessRailPosition, ENDLESS_RAIL_START_Z } from '@/game/endlessRailMotion';
 
 describe('endless rail motion', () => {
-  it.each([['train', 60, 300], ['highSpeed', 90, 400]] as const)(
+  it.each([['train', 60, 200], ['highSpeed', 90, 350]] as const)(
     '%s starts stationary, ramps linearly and cruises at its cap', (rail, duration, cap) => {
       const motion = new EndlessRailMotion();
       expect(motion.speedKmh).toBe(0);
@@ -37,23 +37,24 @@ describe('endless rail motion', () => {
     motion.advance(30, 'train');
     const z = motion.travel;
     motion.advance(0, 'highSpeed');
-    expect(motion.speedKmh).toBe(150);
+    expect(motion.speedKmh).toBe(100);
     expect(motion.travel).toBe(z);
     motion.advance(9, 'highSpeed');
-    expect(motion.speedKmh).toBeCloseTo(190, 8);
-    expect(motion.travel).toBeCloseTo(z + 170 / 3.6 * 9, 8);
+    expect(motion.speedKmh).toBeCloseTo(135, 8);
+    expect(motion.travel).toBeCloseTo(z + 117.5 / 3.6 * 9, 8);
     motion.advance(100, 'highSpeed');
-    expect(motion.speedKmh).toBe(400);
+    expect(motion.speedKmh).toBe(350);
     const beforeDeceleration = motion.travel;
     motion.advance(0, 'train');
-    expect(motion.speedKmh).toBe(400);
-    expect(motion.travel).toBe(beforeDeceleration);
-    motion.advance(10, 'train');
     expect(motion.speedKmh).toBe(350);
-    expect(motion.travel).toBeCloseTo(beforeDeceleration + 375 / 3.6 * 10, 8);
-    motion.advance(12, 'train');
+    expect(motion.travel).toBe(beforeDeceleration);
+    // Decelerating from 350 to 200 at the steam engine's rate takes 45 s.
+    motion.advance(15, 'train');
     expect(motion.speedKmh).toBe(300);
-    expect(motion.travel).toBeCloseTo(beforeDeceleration + (375 * 10 + 325 * 10 + 300 * 2) / 3.6, 8);
+    expect(motion.travel).toBeCloseTo(beforeDeceleration + 325 / 3.6 * 15, 8);
+    motion.advance(32, 'train');
+    expect(motion.speedKmh).toBe(200);
+    expect(motion.travel).toBeCloseTo(beforeDeceleration + (325 * 15 + 250 * 30 + 200 * 2) / 3.6, 8);
     motion.reset();
     expect(motion.speedKmh).toBe(0);
     expect(motion.travel).toBe(ENDLESS_RAIL_START_Z);

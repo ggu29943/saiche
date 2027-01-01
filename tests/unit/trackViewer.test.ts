@@ -36,14 +36,14 @@ test('an endless preview advances its own train and respects a service change', 
     viewer.draw(0);
     expect(states.at(-1)).toEqual({ speed: 0, travel: ENDLESS_RAIL_START_Z });
     viewer.draw(6);
-    expect(states.at(-1)?.speed).toBeCloseTo(30);
-    const travel = ENDLESS_RAIL_START_Z + 15 / 3.6 * 6;
+    expect(states.at(-1)?.speed).toBeCloseTo(20);
+    const travel = ENDLESS_RAIL_START_Z + 10 / 3.6 * 6;
     expect(states.at(-1)?.travel).toBeCloseTo(travel);
 
     get.mockReturnValue({ ...settings.DEFAULT_SETTINGS, endlessRail: 'highSpeed' });
     viewer.draw(9);
-    expect(states.at(-1)?.speed).toBeCloseTo(70);
-    expect(states.at(-1)?.travel).toBeCloseTo(travel + 50 / 3.6 * 9);
+    expect(states.at(-1)?.speed).toBeCloseTo(55);
+    expect(states.at(-1)?.travel).toBeCloseTo(travel + 37.5 / 3.6 * 9);
     expect(display.draw).toHaveBeenCalledTimes(3);
 
     const another = makeViewer();

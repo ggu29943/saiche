@@ -36,6 +36,7 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   await page.keyboard.press('Escape');
   const rail=page.getByRole('combobox',{name:'无限直道列车'});
   await expect(rail).toHaveValue('train');
+  await expect(rail.locator('option')).toHaveText(['蒸汽机车 · 200 km/h', '动车 · 350 km/h']);
   const pausedFrame=await page.evaluate(()=>window.__apex.state().renderFrame);
   await page.waitForFunction(frame=>window.__apex.state().renderFrame>frame,pausedFrame);
   const trainBefore=(await page.evaluate(()=>window.__apex.state().endlessRail))!;
@@ -86,8 +87,8 @@ test('loads Blender train and drives an endless highway with adjustable time',as
   await page.waitForFunction(()=>window.__apex.state().screen==='racing');
   await page.waitForFunction(initial=>{const r=window.__apex.state().endlessRail!;return r.z>initial.z+8&&r.speedKmh>initial.speedKmh+8;},high);
   const accelerating=await page.evaluate(()=>window.__apex.state());
-  expect(accelerating.endlessRail!.speedKmh).toBeLessThan(400);
-  expect(Math.abs(accelerating.endlessRail!.speedKmh-high.speedKmh-(400/90)*(accelerating.lapTimeMs-highStartTime)/1000)).toBeLessThan(4);
+  expect(accelerating.endlessRail!.speedKmh).toBeLessThan(350);
+  expect(Math.abs(accelerating.endlessRail!.speedKmh-high.speedKmh-(350/90)*(accelerating.lapTimeMs-highStartTime)/1000)).toBeLessThan(4);
   await page.screenshot({path:testInfo.outputPath('endless-highspeed.png')});
   await page.keyboard.press('Escape');
   const highPauseFrame=await page.evaluate(()=>window.__apex.state().renderFrame);

@@ -1,7 +1,7 @@
 import type { EndlessRail } from './settings';
 
 /** Speeds are targets, not the speed at the moment the race starts. */
-export const ENDLESS_RAIL_SPEED_KMH: Readonly<Record<EndlessRail, number>> = { train: 300, highSpeed: 400 };
+export const ENDLESS_RAIL_SPEED_KMH: Readonly<Record<EndlessRail, number>> = { train: 200, highSpeed: 350 };
 export const ENDLESS_RAIL_RAMP_S: Readonly<Record<EndlessRail, number>> = { train: 60, highSpeed: 90 };
 export const ENDLESS_RAIL_START_Z = 95;
 const SERVICE_SPACING = 5000;

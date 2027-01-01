@@ -96,19 +96,13 @@ def flanks(parts, car, axle, radius, half):
             alloy.tube([rocker(z,.022,.014) for z in stations[1:-1]],.0024,5)
         # Return the lower door edge and carry the belt reveal out to the arch.
         rubber.tube([side(sill+.113+.006*z,z,.0013) for z in samples(32,-end+.022,end-.022)],.003,5)
-        # Fender lip and concentric reveal. The top of the original opening,
-        # the sill and the tyre envelope do not move.
-        for a in (-axle,axle):
-            def arch(angle, delta):
-                return side(radius+(opening+delta)*math.sin(angle),
-                            a+(opening+delta)*math.cos(angle),.0014)
-            angles = samples(42,.16,math.pi-.16)
-            # Keep inboard of the original outermost crown.
-            rim = .031 if is_rally else .017
-            rubber.tube([arch(t,rim+.005) for t in angles],.002,4)
-            if is_rally:
-                for j in range(0,43,6):
-                    p = arch(angles[j],.022)
+        # The reveal is the rolled lip of the actual stamped panel. Only
+        # the rally cladding gets separate exposed fasteners.
+        if is_rally:
+            for a in (-axle,axle):
+                for t in samples(7,.28,math.pi-.28):
+                    p = skin.side(s,radius+(opening+.022)*math.sin(t),
+                                  a+(opening+.022)*math.cos(t),.0008)
                     p.x = s*min(half-.0015, abs(p.x))
                     alloy.puck(p,.004,.0025,0,8)
         if car=='hatch':

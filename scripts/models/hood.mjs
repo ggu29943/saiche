@@ -171,25 +171,30 @@ export function createHood(base, frame) {
     }
     return c.cowlEnd = (lo+hi)/2;
   }
-  function skinWeight(t, gap) {
-    const keep = Math.min(.055, gap/2);
-    return t*smooth((t*gap-keep)/Math.min(.12,gap-keep));
-  }
+  // Loft the front wing in physical height. A row halfway up a wheel arch
+  // sits much higher than the same row on a bumper. Using that row number
+  // to set the rake used to fold the paint and the liner over one another.
   function side(z,t,sign) {
     const p = base.side(z,t,sign);
-    if (z <= base.cabin[3] || t === 0) return p;
-    const upper = base.top(z,sign);
-    const weight = skinWeight(t,upper.y-base.side(z,0,sign).y);
-    p.addScaledVector(top(z,sign).sub(upper), weight);
-    if (z > axle) {
-      const c = column(sign);
-      const old = base.end(true,sign,t);
-      const oldEdgeY = c.edge.y-lampLift;
-      const w = skinWeight(t,oldEdgeY-bumperFloor);
-      const height = old.y + w*(c.y-oldEdgeY);
-      p.z += smooth((z-axle)/(noseZ-axle))*(c.profile(height)-old.z-w*(c.z-c.edge.z));
-    }
-    return p;
+    if (z <= base.cabin[3]) return p;
+    const upper = top(z,sign);
+    if (z<axle) p.addScaledVector(upper.clone().sub(base.top(z,sign)),t);
+    const y = mix(base.side(z,0,sign).y,upper.y,t);
+    const h = upper.y-y;
+    const easing = smooth((z-base.cabin[3])/(axle-base.cabin[3]));
+    const nose = smooth((z-axle)/(noseZ-axle));
+    const camber = .004*smooth(h/.124)-.052*smooth((.382-y)/.246);
+    const x = upper.x+sign*camber*(1-nose);
+    const edge = column(sign);
+    const limit = axle+base.opening;
+    // At the wheel the legs stay vertical. Ahead of it map the remaining
+    // width onto the curved bumper with a unit tangent at the wheel.
+    const w = Math.max(0,(z-limit)/(noseZ-limit));
+    const run = Math.max(.001,edge.profile(y)-limit);
+    const foot = z<=limit ? z : limit + run*w/(w+(1-w)*run/(noseZ-limit));
+    const crest = upper.z+nose*(edge.profile(edge.y-h)-edge.z);
+    const lead = mix(foot,crest,smooth((y-edge.y+.198)/.182));
+    return p.lerp(v3(x,y,lead),easing);
   }
   function faceAtHeight(u,y) {
     const c = column(u);

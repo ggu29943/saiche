@@ -17,6 +17,13 @@ def crown(x, center, span):
     return np.exp(-((x-center)/span)**2)
 
 
+def turned_edge(x, y, z, width, sill, root, tip):
+    # Ease the last 55 mm of the bonnet down towards the arch. The die
+    # acts on both adjoining sheets and releases before the lamp tooling.
+    q = np.clip(1.-(width-abs(x))/.055,0.,1.)
+    return .029*(1.-np.sqrt(1.-.99*q*q))*fade(sill,sill+.143,y)*fade(root,root+.239,z)*fade(tip,tip-.224,z)
+
+
 def grand_tourer(x, y, z, axle, radius):
     """Tucked waist, long fastback, two high rear shoulders and a Kamm lip."""
     u = abs(x)
@@ -74,8 +81,9 @@ def grand_tourer(x, y, z, axle, radius):
     # the shoulder down around the wheel instead of folding it at the edge.
     wing_return = .067*fade(.696,.864,u)*fade(.348,.614,y)
     fascia = (hollow - prow)*wing + wing_return*fade(1.69,1.919,z)
-    drop = .067*fade(.725,.924,u)*fade(1.382,1.724,z)*fade(.651,.765,y)
-    tuck += .044*fade(.845,.922,u)*fade(.649,.762,y)*fade(1.48,1.783,z)
+    drop = .052*fade(.725,.924,u)*fade(1.338,1.764,z)*fade(.651,.792,y)
+    drop += turned_edge(x,y,z,.935,.636,.898,1.699)
+    tuck += .037*fade(.825,.928,u)*fade(.649,.785,y)*fade(1.45,1.803,z)
     return (x-np.sign(x)*tuck, y+haunch+waist+lip-.015*corner*release-hood*channel-drop,
             z+setback+shoulder_return+undercut+lower+crown_return-fascia)
 
@@ -109,8 +117,9 @@ def sport_hatch(x, y, z, axle, radius):
     # The compact has a short, round prow above a recessed radiator and a
     # thicker cheek curling down under each single projector.
     front = fade(1.725,2.003,z)
-    shoulder -= .076*fade(.663,.920,u)*fade(1.42,1.75,z)*fade(.769,.874,y)
-    hip += .050*fade(.785,.930,u)*fade(.768,.875,y)*fade(1.34,1.719,z)
+    shoulder -= .057*fade(.663,.920,u)*fade(1.37,1.765,z)*fade(.769,.912,y)
+    shoulder -= turned_edge(x,y,z,.9,.734,1.122,1.727)
+    hip += .044*fade(.785,.930,u)*fade(.768,.922,y)*fade(1.36,1.783,z)
     bow = .036*fade(.378,.558,y)*fade(.831,.600,y)
     chin = .029*fade(.682,.882,u)*fade(.211,.329,y)*fade(.524,.406,y)
     scoop = .032*crown(u,.36+.53*(.610-y),.107)*fade(.325,.561,y)*fade(.776,.596,y)
@@ -157,8 +166,9 @@ def rally_sedan(x, y, z, axle, radius):
     # The rally car keeps its upright lamp buckets. A hood chamfer turns
     # down over the lens, with an undercut below the cooling shelf and a
     # recessed pair of fog lamps. The centre section stays square-on.
-    drop = .061*fade(.748,.929,u)*fade(1.459,1.833,z)*fade(.762,.862,y)
-    door += .027*fade(.815,.917,u)*fade(.768,.872,y)*fade(1.40,1.811,z)
+    drop = .047*fade(.748,.929,u)*fade(1.415,1.843,z)*fade(.762,.901,y)
+    drop += turned_edge(x,y,z,.92,.775,1.03,1.804)
+    door += .025*fade(.815,.917,u)*fade(.768,.897,y)*fade(1.40,1.811,z)
     grille = .019*crown(u,.492+.46*(.49-y),.101)
     grille += .046*fade(.605,.849,u)
     grille *= fade(.239,.349,y)*fade(.535,.432,y)*fade(1.84,2.12,z)

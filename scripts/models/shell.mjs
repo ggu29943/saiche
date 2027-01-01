@@ -189,9 +189,9 @@ export function buildShell(body, cfg, m) {
   // The original loft fixes the windscreen, optical assemblies and grille in
   // world space. The new upper stamping closes on those mounting surfaces.
   const frame = cabinFrame(cfg,{ ...f, belt });
-  const hood = createHood({ ...f, top, side, end, beltZ, beltLimit, noseZ, axle, bumperFloor, rake },frame);
+  const hood = createHood({ ...f, top, side, end, beltZ, beltLimit, noseZ, axle, opening, bumperFloor, rake },frame);
   const wheelTub = (z, t, sign) => {
-    const p = side(z, 0, sign);
+    const p = hood.side(z, 0, sign);
     p.x = mix(p.x, sign * .47, t);
     if (coupe && z > 0) {
       // The low bonnet falls inboard of the arch. Tuck the liner under
@@ -244,13 +244,44 @@ export function buildShell(body, cfg, m) {
     cowlReturn([0,...bonnetUs.filter(u=>u>1e-7).map(u=>sign*u*beltLimit)]);
     cowlReturn(outer);
     const pressRows = [...new Set([...rear.sideRows, ...steps(42)])].sort((a,b)=>a-b);
-    const flank = patch(body, 'pressed_flanks', m.paint, zs, pressRows,
-      (z, h) => hood.side(z,h,sign), v3(sign,0,0));
+    // Steep cutouts can shift two adjacent samples by 70 mm in height.
+    // Ease each row onto the arch with a smooth maximum. Keep both ends
+    // pinned and a small linear term so the lower strips stay distinct.
+    const heights = new Map();
+    const flank = patch(body, 'pressed_flanks', m.paint, zs, pressRows, (z,h) => {
+      if (z >= axle-opening && z <= axle+opening) {
+        if (!heights.has(z)) {
+          const rise = hood.top(z,sign).y-bumperFloor;
+          if (arch(z)>=rise+bumperFloor) throw new Error('Arch above front wing on '+cfg.id);
+          heights.set(z,clamp((arch(z)-bumperFloor)/rise));
+        }
+        const g = heights.get(z);
+        const level = Math.pow(mix(g**6,1,h**6),1/6);
+        h = mix(h,(level-g)/(1-g),.96);
+      }
+      return hood.side(z,h,sign);
+    },v3(sign,0,0));
     // Preserve matching stations on both doors. Before the Blender forming
     // pass these panels are almost planar: the simplifier used to bridge over
     // a metre on one side, skipping the future shoulder and lower scallop.
     const pins = new Uint8Array(zs.length*pressRows.length);
     const rows = steps(14).map(t=>pressRows.indexOf(t));
+    // Keep a small grid of reflection samples at the wheel-to-lamp turn.
+    // The polished wing is nearly flat until the forming pass in Blender.
+    const stations = flank.geometry.getAttribute('position');
+    let previous = -Infinity;
+    for (let i=0; i<zs.length; i++) {
+      if (zs[i]<axle-.06 || zs[i]-previous<.015) continue;
+      previous = zs[i];
+      let level = Infinity;
+      for (let j=pressRows.length-1; j>=0; j--) {
+        const k = j*zs.length+i, y = stations.getY(k);
+        if (y<f.edgeHeight-.175) break;
+        if (level-y<.015) continue;
+        pins[k]=1;
+        level=y;
+      }
+    }
     let last = -Infinity;
     for (let i=0; i<zs.length; i++) {
       if (Math.abs(zs[i]) > axle || zs[i]-last < .082) continue;
@@ -262,7 +293,7 @@ export function buildShell(body, cfg, m) {
     patch(body, 'inner_sill_and_wheel_tubs', m.liner, zs, steps(coupe ? 8 : 3),
       (z, t) => wheelTub(z,t,sign), v3(0,-1,0));
     for (const a of [-axle, axle]) {
-      const archZ = steps(48).map(t => a - opening * Math.cos(Math.PI * t));
+      const archZ = zs.filter(z => Math.abs(z-a) <= opening+1e-8);
       // Close the inboard wall between the arch liner and undertray, so the
       // background cannot show through the wheel from a side-on view.
       patch(body, 'wheelhouse_inner_wall', m.liner, archZ, [0,1], (z,h) => {
@@ -271,18 +302,18 @@ export function buildShell(body, cfg, m) {
         return p;
       },v3(sign,0,0));
       patch(body, 'rolled_arch_lip', cfg.id === 'rally' ? m.dark : m.paint, archZ, steps(4), (z, h) => {
-        const p = side(z, 0, sign);
+        const p = hood.side(z, 0, sign);
         const angle = Math.acos(Math.max(-1, Math.min(1,(z-a)/opening)));
         const band = cfg.id === 'rally' ? .039 : coupe ? (a > 0 ? .019 : .048) : .024;
         const newZ = z + h * band * Math.cos(angle);
         const newY = p.y + h * band * Math.sin(angle);
-        const lower = arch(newZ);
-        const ratio = clamp((newY - lower) / (crown(newZ,1) - lower));
-        const lip = side(newZ, ratio, sign);
+        const lower = hood.side(newZ,0,sign).y;
+        const ratio = clamp((newY-lower)/(hood.top(newZ,sign).y-lower));
+        const lip = hood.side(newZ,ratio,sign);
         // The bead crests at the finished body width and blends back into
         // the stamped panel. The lower ends return into the rocker.
         const roll = Math.sin(Math.PI*h) * smooth((newY-sill)/.16);
-        lip.x = sign * mix(Math.abs(lip.x) + .0005, envelope(newZ), roll);
+        lip.x = sign * mix(Math.abs(lip.x) - .0015*h, envelope(newZ), roll);
         return lip;
       }, v3(sign, .1, 0));
     }
@@ -306,7 +337,7 @@ export function buildShell(body, cfg, m) {
     },v3(s,0,0));
   }
   smoothPanelSeams(body, ['rear_bumper','lower_valance','rear_deck','outer_fender_shoulders','pressed_flanks'], -Infinity, backFoot+.2);
-  smoothPanelSeams(body, ['bonnet','front_bumper','front_upper_fascia','outer_fender_shoulders','pressed_flanks'], noseStart, Infinity);
+  smoothPanelSeams(body, ['bonnet','front_bumper','front_upper_fascia'], noseStart, Infinity);
   return { ...f, noseZ, nose, axle, opening, side: hood.side, top: hood.top, mountingTop: top, frame, hood,
     end, face: hood.face, headlampOpenings: face.openings, lampPoint: face.lampPoint, skinPoint: face.skinPoint,
     width, envelope, belt, bumperSeam, bumperFloor, bumperBelt };

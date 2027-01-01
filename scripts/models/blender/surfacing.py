@@ -62,8 +62,21 @@ def grand_tourer(x, y, z, axle, radius):
     # quarters around the diffuser, retaining the mid-height hard point.
     lower = .088 * fade(-1.61,-2.00,z)*fade(.50,.23,y)*fade(.33,.856,u)
     crown_return = .043*fade(.68,.89,y)*fade(-1.53,-1.96,z)*fade(.30,.84,u)
-    fascia = .024 * fade(1.65,2.02,z) * fade(.44,.217,y) * fade(.50,.82,u)
-    return (x-np.sign(x)*tuck, y+haunch+waist+lip-.015*corner*release-hood*channel,
+    # A swept glazing plane runs down to the pressure ridge over the three
+    # intakes. Form the lens, headlight buckets and paint together. Release
+    # at the bonnet tangent and before the fixed lower splitter.
+    wing = fade(1.708,1.971,z)
+    prow = .053*fade(.235,.437,y)*fade(.726,.458,y)
+    hollow = .027*crown(u,.30+.67*(.646-y),.115)*fade(.344,.487,y)*fade(.722,.61,y)
+    prow += .012*crown(y,.442+.032*fade(.53,.81,u),.056)*fade(.46,.23,u)
+    prow -= .039*fade(.644,.899,u)*fade(.472,.245,y)*fade(.180,.235,y)
+    # Lose the square corner between the lens and the fender top, rolling
+    # the shoulder down around the wheel instead of folding it at the edge.
+    wing_return = .067*fade(.696,.864,u)*fade(.348,.614,y)
+    fascia = (hollow - prow)*wing + wing_return*fade(1.69,1.919,z)
+    drop = .067*fade(.725,.924,u)*fade(1.382,1.724,z)*fade(.651,.765,y)
+    tuck += .044*fade(.845,.922,u)*fade(.649,.762,y)*fade(1.48,1.783,z)
+    return (x-np.sign(x)*tuck, y+haunch+waist+lip-.015*corner*release-hood*channel-drop,
             z+setback+shoulder_return+undercut+lower+crown_return-fascia)
 
 
@@ -93,8 +106,17 @@ def sport_hatch(x, y, z, axle, radius):
     # On the bonnet a broad valley runs out before the rolled headlight cut.
     ramp = fade(.93,1.39,z)*fade(1.945,1.706,z)*fade(.77,.844,y)
     gutter = (.011*fade(.23,.46,u+.068*z)+.009*fade(.66,.86,u))*ramp
+    # The compact has a short, round prow above a recessed radiator and a
+    # thicker cheek curling down under each single projector.
+    front = fade(1.725,2.003,z)
+    shoulder -= .076*fade(.663,.920,u)*fade(1.42,1.75,z)*fade(.769,.874,y)
+    hip += .050*fade(.785,.930,u)*fade(.768,.875,y)*fade(1.34,1.719,z)
+    bow = .036*fade(.378,.558,y)*fade(.831,.600,y)
+    chin = .029*fade(.682,.882,u)*fade(.211,.329,y)*fade(.524,.406,y)
+    scoop = .032*crown(u,.36+.53*(.610-y),.107)*fade(.325,.561,y)*fade(.776,.596,y)
+    fold = .056*fade(.703,.855,u)*fade(.398,.74,y)*fade(1.72,1.94,z)
     return (x-np.sign(x)*hip*spring, y+(shoulder-waist)*spring-gutter,
-            z+roof_return+(return_lip+under+swage)*spring)
+            z+roof_return+(return_lip+under+swage)*spring+(bow-scoop-chin)*front-fold)
 
 
 def rally_sedan(x, y, z, axle, radius):
@@ -132,8 +154,16 @@ def rally_sedan(x, y, z, axle, radius):
     # transverse fall from the centre line all the way to the fender.
     duct = fade(.96,1.30,z)*fade(1.916,1.62,z)*fade(.762,.84,y)
     channel = duct*(.015*fade(.26,.42,u)+.014*fade(.63,.80,u))
+    # The rally car keeps its upright lamp buckets. A hood chamfer turns
+    # down over the lens, with an undercut below the cooling shelf and a
+    # recessed pair of fog lamps. The centre section stays square-on.
+    drop = .061*fade(.748,.929,u)*fade(1.459,1.833,z)*fade(.762,.862,y)
+    door += .027*fade(.815,.917,u)*fade(.768,.872,y)*fade(1.40,1.811,z)
+    grille = .019*crown(u,.492+.46*(.49-y),.101)
+    grille += .046*fade(.605,.849,u)
+    grille *= fade(.239,.349,y)*fade(.535,.432,y)*fade(1.84,2.12,z)
     return (x-np.sign(x)*door*release,
-            y+(crease+shoulder)*release+crest-channel, z+cabin+lamp+sill+reveal)
+            y+(crease+shoulder)*release+crest-channel-drop, z+cabin+lamp+sill+reveal-grille)
 
 
 def form_body(car):

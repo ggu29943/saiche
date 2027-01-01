@@ -292,6 +292,19 @@ export function buildShell(body, cfg, m) {
   const bumperSeam = u => (f.bumperUpperY - bumperFloor) / (crown(noseZ,u) - bumperFloor);
   const face = buildFrontFace(body, cfg, { end, sill, bumperFloor, bumperUpperY: f.bumperUpperY }, hood, m, faceUs);
   patch(body, 'undertray', m.dark, [-1,1], [tailZ,noseZ], (u,z)=>v3(.47*u,f.sill,z),v3(0,-1,0));
+  // Close the leading edge of the belly pan behind the lower radiator lip.
+  const pan=(x,h)=>{
+    const front=hood.faceAtHeight(x/width(noseZ),bumperFloor);
+    return v3(x,mix(sill,bumperFloor+.002,smooth(h)),mix(noseZ,front.z,h));
+  };
+  patch(body,'undertray_return',m.liner,steps(24),steps(5),(t,h)=>pan(.47*(2*t-1),h),v3(0,-1,1));
+  for(const s of [-1,1]) {
+    patch(body,'belly_pan_edge',m.liner,steps(5),[0,1],(h,k)=>{
+      const p=pan(s*.47,h);
+      if(k) p.y=bumperFloor+.016;
+      return p;
+    },v3(s,0,0));
+  }
   smoothPanelSeams(body, ['rear_bumper','lower_valance','rear_deck','outer_fender_shoulders','pressed_flanks'], -Infinity, backFoot+.2);
   smoothPanelSeams(body, ['bonnet','front_bumper','front_upper_fascia','outer_fender_shoulders','pressed_flanks'], noseStart, Infinity);
   return { ...f, noseZ, nose, axle, opening, side: hood.side, top: hood.top, mountingTop: top, frame, hood,

@@ -1,5 +1,6 @@
 import { bead, mix, patch, smooth, steps, v3 } from './geometry.mjs';
 import { fitIntake } from './intakeFit.mjs';
+import { cutDuct } from './ducts.mjs';
 
 // Fascia hardpoints live on the stamped bumper: u is signed half-width, v is
 // height from sill to deck. Each concentric layer stands clear of the last.
@@ -14,8 +15,7 @@ const lamps = {
     coverBounds: [.470, .650], // complete cover, including the skirt under the seal
     minRollGap: .025,
     head: [[.30,.77],[.63,.92],[.92,.985],[.99,.93],[.90,.74],[.58,.68],[.40,.69]],
-    brow: [[.35,.78],[.57,.85],[.78,.92],[.94,.94]],
-    projector: [.77,.833,.046,.057],
+    guide: [[.42,.733],[.53,.729],[.67,.746],[.827,.786]],
   },
   rally: {
     coverHeight: .190,
@@ -27,12 +27,14 @@ const lamps = {
 
 const apertures = {
   hatch: [[-.68,.17],[-.49,.51],[-.37,.55],[.37,.55],[.49,.51],[.68,.17],[.62,.13],[-.62,.13]],
-  coupe: [[-.68,.14],[-.51,.39],[-.32,.48],[.32,.48],[.51,.39],[.68,.14],[.58,.09],[-.58,.09]],
+  coupe: [[-.641,.153],[-.548,.395],[-.449,.458],[.449,.458],[.548,.395],[.641,.153],[.502,.094],[-.502,.094]],
   rally: [[-.63,.17],[-.55,.51],[-.44,.54],[.45,.54],[.55,.51],[.63,.17],[.54,.13],[-.54,.13]],
 };
 
-const mainRim = [[1.02,1.02,.003], [1,1,.017], [.962,.88,.038], [.93,.79,.037], [.89,.70,.008]];
-const cornerRim = [[1.04,1.05,.002], [1,1,.019], [.90,.86,.029], [.79,.72,.008]];
+const mainRim = [[1.02,1.02,.003], [1.01,.995,.009], [.997,.954,.010], [.986,.922,.005],
+  [.978,.904,-.011], [.93,.794,-.077], [.92,.77,-.110]];
+const cornerRim = [[1.04,1.05,.003], [1.01,1.02,.009], [.956,.971,.011],
+  [.924,.934,.006], [.879,.89,-.009], [.81,.82,-.079]];
 const upperGrille = [[-.37,.72],[-.34,.85],[.34,.85],[.37,.72],[.23,.665],[-.23,.665]];
 
 // Quadratic corner rounds preserve the flat optically active parts of a lens.
@@ -70,12 +72,24 @@ function panel(body, name, material, points, point, normal) {
 function rim(body, name, mat, outline, project, normal, profile) {
   const center = middle(outline);
   const boundary = roundedOutline(outline);
-  patch(body, name, mat, boundary.map((_, index) => index), profile.map((_, index) => index),
-    (index, section) => {
-      const [width, height, depth] = profile[section];
-      const [u, v] = boundary[index];
-      return project(mix(center[0], u, width), mix(center[1], v, height)).addScaledVector(normal, depth);
-    }, normal);
+  const mapped = ([u,v], [width,height,depth]) =>
+    project(mix(center[0],u,width),mix(center[1],v,height)).addScaledVector(normal,depth);
+  const throat=boundary.map(p=>mapped(p,profile[2]));
+  if (outline===upperGrille) {
+    // The two upper ports straddle the pressed central mount for the badge.
+    for (const s of [-1,1]) cutDuct(body,throat,p=>s*p.x-.068);
+  } else {
+    cutDuct(body,throat);
+  }
+  // Follow the bow of the bumper even along a metre-wide horizontal slot.
+  const points = [];
+  for (let i=1; i<boundary.length; i++) {
+    const a=boundary[i-1], b=boundary[i];
+    const count=Math.max(1,Math.ceil(Math.hypot(a[0]-b[0],a[1]-b[1])/.055));
+    for(let j=0;j<count;j++) points.push(a.map((v,k)=>mix(v,b[k],j/count)));
+  }
+  points.push(points[0]);
+  patch(body,name,mat,points,profile,mapped,normal);
 }
 
 function ellipse(body, name, mat, center, rx, ry, project, normal) {
@@ -97,19 +111,27 @@ function grilleInsert(body, face, m, outline, id) {
   const normal = v3(0,0,1);
   const on = depth => (u,v) => face(u,v).addScaledVector(normal,depth);
   const project = on(0);
-  panel(body, 'radiator_back', m.rubber, outline, on(.006), normal);
   rim(body, 'intake_return', m.dark, outline, project, normal, mainRim);
+  panel(body, 'radiator_back', m.liner, outline, on(-.094), normal);
   if (id !== 'coupe') {
     const honeycomb = id === 'hatch';
-    const radiusU = honeycomb ? .031 : .034;
-    const radiusV = honeycomb ? .031 : .037;
+    if (!honeycomb) {
+      // Exposed horizontal intercooler core behind the diamond stone guard.
+      for (let j=0; j<13; j++) {
+        const h=.170+j*.027;
+        patch(body,'intercooler',m.lens,steps(20),[0,1,2],(t,k)=>
+          on([-.083,-.076,-.081][k])((2*t-1)*(.56-.006*j),h+[0,.012,.016][k]),normal);
+      }
+    }
+    const radiusU = honeycomb ? .032 : .039;
+    const radiusV = honeycomb ? .032 : .041;
     const rowStep = radiusV * (honeycomb ? 1.5 : 1);
     const colStep = radiusU * (honeycomb ? Math.sqrt(3) : 2);
     const sides = honeycomb ? 6 : 4;
-    const rows=honeycomb?5:6;
+    const rows=8;
     for (let row = 0; row < rows; row++) {
-      const v = .237 + row * rowStep;
-      const span = mix(.534, .379, row / (rows-1));
+      const v = (honeycomb?.18:.20) + row * rowStep;
+      const span = honeycomb ? mix(.662,.478,row/(rows-1)) : mix(.638,.552,row/(rows-1));
       for (let col = -11; col <= 11; col++) {
         const u = colStep * (col + (row % 2) / 2);
         if (Math.abs(u) + radiusU > span) continue;
@@ -118,23 +140,26 @@ function grilleInsert(body, face, m, outline, id) {
         patch(body, 'grille_cell', m.lens, steps(sides), [0, 1, 2], (t, section) => {
           const a = t * Math.PI * 2 + Math.PI / 2;
           const radius = [1, .81, .68][section];
-          return on([.018, .021, .010][section])(u + radius * radiusU * Math.cos(a),
+          return on([-.043, -.040, -.061][section])(u + radius * radiusU * Math.cos(a),
             v + radius * radiusV * Math.sin(a));
         }, normal);
       }
     }
     return;
   }
-  const count = 4;
-  for (let j = 0; j < count; j++) {
-    const row = (j+1)/(count+1);
-    const y = mix(.12,.43,row);
-    const span = mix(.545,.405,row);
-    patch(body, 'intake_louvre', m.lens, steps(20), [0, 1, 2, 3], (t, edge) => {
-      const u = (2*t - 1) * span;
-      const rise = y + .039 * Math.pow(Math.abs(t*2-1),1.65);
-      return on([.012, .018, .020, .012][edge])(u, rise + [-.016, -.008, .003, .025][edge]);
-    }, normal);
+  // A single, low intake with swept blades and the radiator set behind them.
+  for (const u of steps(26).map(t=>t-.5)) {
+    patch(body,'core_vane',m.dark,[-1,0,1],steps(6),(s,t)=>
+      on(-.084+.011*(1-s*s))(u+.006*s,mix(.135,.428,t)),normal);
+  }
+  for (let j=0;j<5;j++) {
+    const h=.145+j*.059, extent=.614-.026*j;
+    const edge = t=>h + .023*(2*t-1)**2;
+    patch(body,'intake_louvre',m.lens,steps(32),[0,1,2,3,4],(t,i)=>
+      on([-.074,-.049,-.044,-.046,-.062][i])((2*t-1)*extent,
+        edge(t)+[-.019,-.007,.000,.004,.009][i]),normal);
+    if (j===1 || j===4) pipe(body,'intake_highlight',m.alloy,
+      steps(30).map(t=>[(2*t-1)*extent*.96,edge(t)]),on(-.042),.0017);
   }
 }
 
@@ -180,6 +205,11 @@ function addHeadlamp(body, car, shape, m, sign) {
     on(mix(-.0008, -cavityDepth, d))(...toward(k, mix(coverScale[0], 1, d), mix(coverScale[1], .98, d))), normal);
   patch(body, 'headlamp_housing', m.lens, loop, steps(4), (k, r) =>
     on(-cavityDepth)(...toward(k, r, .98*r)), normal);
+  if (car.id === 'coupe') {
+    // The lower guide sits behind five projector cells fitted to the cover in Blender.
+    pipe(body,'projector_guide',m.light_head,p.guide,on(-.016),.0028);
+    return;
+  }
   const [u,v,rx,ry] = p.projector;
   const project = (x, y, r) => {
     // Parabolic reflector sections curl forward around a luminous lens.
@@ -193,33 +223,37 @@ function addHeadlamp(body, car, shape, m, sign) {
   };
   project(u,v,1);
   if (car.id==='rally') project(.54,.746,.80);
-  if (car.id==='coupe') project(.62,.794,.84);
-  pipe(body, 'front_running_light', m.light_head,p.brow,on(.029 - recess),car.id==='coupe'?.007:.009);
+  pipe(body, 'front_running_light', m.light_head,p.brow,on(.029 - recess),.009);
 }
 
 function sideInlet(body,intake,face,m,sgn,id) {
   const normal = v3(0,0,1);
   const on = depth => (u,v) => face(sgn*u,v).addScaledVector(normal,depth);
-  panel(body, 'corner_duct_back', m.rubber, intake, on(.007), normal);
   rim(body, 'corner_duct_bezel', m.dark, intake, on(0), normal, cornerRim);
+  panel(body, 'corner_duct_back', m.liner, intake, on(-.066), normal);
   if (id==='hatch') {
+    // Three polished cells return into the recessed duct below the vanes.
+    for (const u of [.766,.808,.85]) {
+      patch(body,'inlet_cells',m.alloy,steps(4),[0,1,2],(s,i)=>
+        on([-.026,-.008,-.024][i])(u+.033*s,.231+.010*i+.062*(u+s*.033-.77)),normal);
+    }
     // Two vertical fins follow the rounded corners of the small hot hatch.
     for(const u of [.777,.841]) {
       patch(body,'intake_blade',m.lens,steps(8),[0,1,2],(t,k)=>
-        on([.012,.024,.015][k])(u+.012*t+.010*(k-1),.223+.17*t),normal);
+        on([-.059,-.017,-.043][k])(u+.012*t+.010*(k-1),.216+.204*t),normal);
     }
   } else if(id==='coupe'){
-    // A single arched aerodynamic blade forks upwards into each cheek.
-    for (const base of [.245,.315]) {
-      patch(body,'air_curtain',m.dark,steps(16),[0,1,2,3],(t,k)=>
-        on([.009,.032,.033,.012][k])(.72+.178*t,base+.065*t**2+[-.024,-.01,.004,.019][k]),normal);
+    // Three fins arch up the brake duct towards the shoulder.
+    for (const base of [.236,.322,.408]) {
+      patch(body,'air_curtain',m.lens,steps(14),[0,1,2,3],(t,k)=>
+        on([-.052,-.009,-.005,-.045][k])(.676+.24*t,base+.075*t**2+[-.036,-.01,.004,.033][k]),normal);
     }
   } else {
     // Recessed round fog-light bucket. The smaller reflector inside it
     // stays unlit. Only the two existing headlamps have running lights.
     const stage = (mat, profile) => patch(body,'fog_lamp',mat,steps(28),profile,(t,[r,d])=>{
       const a=2*Math.PI*t;
-      return on(d)(.817+.079*r*Math.cos(a), .335+.082*r*Math.sin(a));
+      return on(d-.047)(.817+.079*r*Math.cos(a), .335+.082*r*Math.sin(a));
     },normal);
     stage(m.dark,[[1.18,.007],[1,.035],[.86,.037],[.83,.010]]);
     stage(m.chrome,[[.94,.038],[.87,.039],[.82,.016],[.52,.018]]);
@@ -246,6 +280,35 @@ function frontSplitter(body, shape, m, stations) {
     patch(body,'splitter_end',m.dark,[0,1],[0,1],(t,h) =>
       section(u,h ? 3 : 0).lerp(section(u,h ? 2 : 1),t),v3(Math.sign(u),0,0));
   }
+}
+
+// Join the outer lens seal to the wheel return. The y coordinate follows a
+// continuous parting line across the fascia and its round, swept-back flank.
+function bumperJoint(body,shape,m,side,target) {
+  const edge=shape.headlampOpenings.get(side).ring.map(r=>r.skin)
+    .filter(([u])=>Math.abs(u)>.8).sort((a,b)=>Math.abs(a[1]-target)-Math.abs(b[1]-target))[0];
+  const [u0,y0]=edge;
+  const seam=steps(16).map(t=>shape.skinPoint(mix(u0,side,Math.sin(t*Math.PI/2)),y0-.025*t));
+  for (const t of steps(17).slice(1)) {
+    const z=mix(shape.noseZ,shape.axle,t);
+    const y=y0-.025-.038*t;
+    if(shape.side(z,0,side).y>y) {
+      let lo=z, hi=mix(shape.noseZ,shape.axle,t-1/17);
+      for (let i=0; i<16; i++) {
+        const mid=(lo+hi)/2;
+        if (shape.side(mid,0,side).y>y) lo=mid; else hi=mid;
+      }
+      seam.push(shape.side(hi,0,side));
+      break;
+    }
+    let lo=0, hi=1;
+    for (let i=0; i<16; i++) {
+      const mid=(lo+hi)/2;
+      if(shape.side(z,mid,side).y<y) lo=mid; else hi=mid;
+    }
+    seam.push(shape.side(z,hi,side));
+  }
+  bead(body,'bumper_shut_line',m.dark,seam,.0018,6);
 }
 
 export function addFascias(body, car, shape, m) {
@@ -287,33 +350,31 @@ export function addFascias(body, car, shape, m) {
     addHeadlamp(body,car,shape,m,sgn);
     sideInlet(body,corner,cornerFace,m,sgn,car.id);
   }
-  const facePoint = d => (u,v) => shape.face(u,v).add(v3(0,0,d));
   if (!coupe) {
     const upperFace = resizedFace(grilleHeight);
     const grillePoint = depth => (u,v)=>upperFace(u,v).add(v3(0,0,depth));
-    panel(body,'upper_grille',m.rubber,upperGrille,grillePoint(.009),v3(0,0,1));
+    rim(body,'grille_frame',m.dark,upperGrille,grillePoint(0),v3(0,0,1),
+      [[1,1,.003],[.984,.964,.009],[.969,.891,.008],[.956,.833,-.003],[.91,.736,-.048]]);
+    panel(body,'upper_grille',m.rubber,upperGrille,grillePoint(-.038),v3(0,0,1));
+    patch(body,'badge_bridge',m.dark,steps(10),steps(8),(s,t)=>
+      grillePoint(.012-.007*(2*s-1)**6)((s-.5)*(.22-.036*t),mix(.670,.848,t)),v3(0,0,1));
     for (const u of [-1,1]) {
       if (car.id==='hatch') {
-        const lip = steps(14).map(t=>[u*(.069+.263*t),.765+.005*t+.026*t*t]);
-        pipe(body,'grille_crossbar',m.redLens,lip,grillePoint(.017),.008);
-        for (const v of [.721,.825]) {
-          pipe(body,'radiator_vane',m.lens,steps(12).map(t=>[u*(.07+.241*t),v]),grillePoint(.014),.005);
+        const lip = steps(14).map(t=>[u*(.066+.291*t),.755+.018*t+.029*t*t]);
+        pipe(body,'grille_crossbar',m.accent,lip,grillePoint(.008),.007);
+        for (const v of [.716,.752,.789,.823]) {
+          pipe(body,'radiator_vane',m.lens,steps(12).map(t=>[u*(.07+.264*t),v]),grillePoint(-.021),.004);
         }
       } else {
         for(let j=0;j<13;j++) {
           const x=u*(.075+.019*j);
           patch(body,'vent_divider',m.lens,steps(6),[0,1,2],(t,k)=>
-            grillePoint([.010,.018,.011][k])(x+.005*u*(k-1),.716+.11*t),v3(0,0,1));
+            grillePoint([-.031,-.010,-.019][k])(x+.005*u*(k-1),.692+.142*t),v3(0,0,1));
         }
-        pipe(body,'grille_crossbar',m.dark,[[.062*u,.76],[.19*u,.76],[.327*u,.76]],grillePoint(.016),.007);
+        pipe(body,'grille_crossbar',m.dark,[[.062*u,.76],[.19*u,.76],[.327*u,.76]],grillePoint(.003),.009);
       }
     }
   }
-  // The seam is an exterior reference for the bumper top and headlamp base.
-  const seam = steps(48).map(t => {
-    const u = mix(-.99,.99,t);
-    return facePoint(.002)(u,shape.bumperSeam(u));
-  });
-  bead(body,'bumper_shut_line',m.dark,seam,.0025,6);
+  for (const s of [-1,1]) bumperJoint(body,shape,m,s,shape.bumperUpperY+(coupe?.157:.116));
   frontSplitter(body,shape,m,stations);
 }

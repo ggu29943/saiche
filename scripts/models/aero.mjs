@@ -19,12 +19,25 @@ function rearWing(body, material, center, span, chord, thickness) {
 
 export function addAero(body, car, f, c, m) {
   for(const sign of [-1,1]) {
+    const gt=car.id==='coupe';
+    const end=gt?.56:car.id==='hatch'?.62:.643;
     const bonnet = steps(30).map(t=>{
-      const z = mix(f.cabin[3]+.095,f.noseZ-.067,t);
-      const p=f.top(z,sign*mix(.74,.65,t));
-      p.y+=.002; return p;
+      const u=sign*mix(.74,end,gt?t*t:t);
+      const z=mix(f.hood.column(u).rearStation,f.noseZ,t);
+      return f.top(z,u);
     });
-    bead(body,'bonnet_shut_line',m.dark,bonnet,.0035,5);
+    // Fold round the actual leading edge. The seam continues into the
+    // opposite fender rather than terminating on top of a painted panel.
+    for (const t of steps(8).slice(1)) {
+      bonnet.push(f.hood.roll(sign*(end-.042*t*t),1-t));
+    }
+    for (const t of steps(38).slice(1)) {
+      const u=sign*(end-.042)*(1-t);
+      const lip=f.hood.column(u).join.y;
+      bonnet.push(f.skinPoint(u,lip-(gt?.082:.067)*(1-(1-t)**3)));
+    }
+    for (const p of bonnet) { p.y+=.0007; p.z+=.0007; }
+    bead(body,'bonnet_shut_line',m.rubber,bonnet,.00255,6);
   }
   if(car.id==='hatch') {
     // Twin shoulder ridges feed the C posts into the two end fences. Form

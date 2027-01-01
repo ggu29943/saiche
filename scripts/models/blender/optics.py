@@ -82,35 +82,34 @@ def face(parts, car):
             line = [drl(i,.835) for i in range(1,count)]
             line.extend(drl(count-j,.835-j*.130) for j in [1,2,3])
         else:
-            line = [drl(i,.78+.08*(i/count)) for i in range(count-3)]
-        light.tube(line,.0045 if car=='coupe' else .0052,7)
+            # The cut-off in each projector follows the rake of the cover.
+            # Five inset cells sit below one unbroken blade, narrowing towards
+            # the centre of the car. Dark hoods separate the reflectors.
+            line = [drl(i,.81+.04*i/count) for i in range(count)]
+            line += [drl(count-1-j,.85-.16*j) for j in (1,2)]
+            for j in range(5):
+                start=8+j*5
+                band=range(start,start+5)
+                low=.31-.023*j
+                for mat,profile in [
+                    (parts['weatherstrip'],[(low,-.022),(.637,-.012),(.703,-.003)]),
+                    (satin,[(low,-.006),(low+.06,-.011),(.583,-.022)]),
+                    (light,[(low+.096,-.012),(.552,-.012)])]:
+                    mat.sheet([[drl(i,v,d) for i in band] for v,d in profile], (0,0,1))
+            satin.tube([drl(i,.705,-.004) for i in range(7,count-5)],.002,5)
+        light.tube(line,.0062 if car=='coupe' else .0052,7)
         chrome.tube([drl(i,.112,-.007) for i in range(2,count)],.002,5)
-        for i in (3,5,7):
+        for i in {'hatch': (3,5,7), 'coupe': (2,4), 'rally': ()}[car]:
             satin.tube([drl(i,.33,-.011),drl(i+2,.63,-.010)],.0038,5)
-        if car=='hatch':
-            # Three rectangular, polished cells under the fog grille lip.
-            for i in range(3):
-                x=.668+i*.033
-                satin.sheet([[nose.front(sign*u,.303+i*.003+dy,lift)
-                              for u in samples(4,x,x+.027)]
-                             for dy,lift in [(-.007,.002),(0,.006),(.008,.003)]],(0,0,1))
-        if car=='coupe':
-            # A high, polished leading edge on the outboard dive planes.
-            for y in (.245,.301):
-                satin.tube([nose.front(sign*x,y+.84*(x-.655)**2,.002)
-                            for x in samples(20,.65,.79)],.0022,5)
-    # The lower mesh remains open between the vanes. Slim vertical ribs land
-    # behind the grille lip and the centre crest sits on a separate carrier.
-    for x in samples(10,-.365,.365):
-        y0,y1=(.237,.332) if car=='coupe' else (.306,.423)
-        parts['lamp_housing'].sheet([[nose.front(x+dx,y,.002) for dx in [-.003,.003]]
-                                     for y in samples(7,y0,y1)],(0,0,1))
-    h = {'hatch':.665,'rally':.648,'coupe':.524}[car]
+    # The lower mesh remains open between the vanes.
+    h = {'hatch':.601,'rally':.593,'coupe':.524}[car]
     def shield(x,y,d):
         return nose.front(x,y,d)
-    parts['satin_graphite'].sheet([[shield(x,h+dh,.006) for x in samples(10,-.075,.075)]
-                                   for dh in [-.020,-.007,.006,.020]],(0,0,1))
-    badge(parts,lambda x,y:shield(x,y,.009),(0,h),.126,(0,0,1))
+    span=.115
+    for i in (-1,0,1):
+        parts['satin_graphite'].sheet([[shield(span*(.345*i+u+.45*v),h+v*span,.003)
+                                         for u in [-.145,.145]] for v in [-.116,.116]],(0,0,1))
+    badge(parts,lambda x,y:shield(x,y,.005),(0,h),span,(0,0,1))
 
 
 def exhaust(parts, car):

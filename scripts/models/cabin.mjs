@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { v3, mix, clamp, profile, smooth, steps, patch, bead, oval, mesh } from './geometry.mjs';
+import { centreMirror, doorMirror, seatTrim } from './cockpit.mjs';
 
 const rearGlassSlope = Math.tan(Math.PI / 6); // 30° from vertical on the hatch
 const screenSill = .060;
@@ -139,14 +140,21 @@ export function buildCabin(body, car, f, m) {
       windowEdge.push(...columns.slice(1));
     }
     sideWindow('C_pillar',m.paint,0,pillarEnd);
+    const rearReturn=windowEdge.slice();
     sideWindow('C_pillar_gasket',m.rubber,pillarEnd,pillarEnd+sideSeal);
     sideWindow(sign > 0 ? 'quarter_glass_L' : 'quarter_glass_R',m.glass,pillarEnd+sideSeal,f.doorSplit-.017);
     sideWindow('B_pillar',m.dark,f.doorSplit-.017,f.doorSplit+.026);
     sideWindow(sign > 0 ? 'door_glass_L' : 'door_glass_R',m.glass,f.doorSplit+.026,.933);
     sideWindow('A_pillar_gasket',m.rubber,.933,aPillarStart);
-    const sillEdge = [...windowEdge,...range(aPillarStart,1,12).slice(1)];
+    const frontReturn=range(aPillarStart,1,12);
+    const aperture=windowEdge.slice(rearReturn.length-1);
+    const sillEdge = [...windowEdge,...frontReturn.slice(1)];
     patch(body,'side_window_sill',m.paint,sillEdge,range(0,.054,5),at,normal);
-    patch(body,'side_window_seal',m.rubber,sillEdge,[.054,.059,.065],at,normal);
+    // End the rubber at the daylight opening. Carry paint over the whole
+    // width of each post, including the narrow lip directly above the sill.
+    for (const post of [rearReturn,frontReturn])
+      patch(body,'pillar_foot',m.paint,post,[.054,.059,.065],at,normal);
+    patch(body,'side_window_seal',m.rubber,aperture,[.054,.059,.065],at,normal);
     {
       // Stop the seal at the A-pillar gasket. Use the window's exact top edge
       // and carry the pillar through the matching rows to the painted roof.
@@ -158,7 +166,8 @@ export function buildCabin(body, car, f, m) {
         if (u > aPillarStart) p.x -= sign*.0005;
         return p;
       };
-      patch(body,'roof_seal',m.rubber,[...windowEdge,aPillarStart+.0006],sealRows,sealPoint,normal);
+      patch(body,'cant_rail_return',m.paint,rearReturn,sealRows,at,normal);
+      patch(body,'roof_seal',m.rubber,[...aperture,aPillarStart+.0006],sealRows,sealPoint,normal);
       patch(body,'upper_roof_rail',m.paint,windowEdge,railRows,at,normal);
       const pillarRows = [...windowRows,...sealRows.slice(1),...railRows.slice(1)];
       patch(body,'A_pillar',m.paint,range(aPillarStart,1,12),pillarRows,at,normal);
@@ -199,12 +208,7 @@ export function buildCabin(body, car, f, m) {
     const root = rail(.916,.12,sign), elbow = root.clone().add(v3(sign*.080,.025,-.006));
     bead(body,'mirror_stalk',m.dark,[root,elbow,elbow.clone().add(v3(sign*.026,.022,0))],.024,8);
     const housing = elbow.clone().add(v3(sign*.042,.040,0));
-    oval(body,'mirror_cap',m.paint,housing,[.114,.055,.093]);
-    oval(body,'mirror_backplate',m.rubber,housing.clone().add(v3(0,-.009,-.035)),[.103,.048,.066]);
-    // A slightly convex rear-facing pane sits proud of the backing, including
-    // the centre. Two nested ellipsoids used to clip through each other here.
-    patch(body,'mirror_glass',m.alloy,steps(36).map(t=>2*Math.PI*t),steps(5),(a,r)=>
-      housing.clone().add(v3(.09*Math.cos(a)*r,-.009+.039*Math.sin(a)*r,-.104+.028*r*r)),v3(0,0,-1));
+    doorMirror(body,m,housing,sign,car.id);
   }
 
   for (const front of [false,true]) {
@@ -251,6 +255,7 @@ export function buildCabin(body, car, f, m) {
       }
     }
     if (front) {
+      centreMirror(body,m,at,top);
       for (const shift of [-.40,.36]) {
         const points = steps(12).map(t => {
           const p = at(shift-.33+.55*t,.067+.052*t);
@@ -421,20 +426,22 @@ function buildInterior(body, car, f, m) {
     oval(body,'front_cushion',m.textile,v3(x,cushionY,frontZ+.16),[.225,.091,.26]);
     // The seat inclines towards the rear as it rises; shoulders taper into
     // a narrower head rest. This also keeps the head rests below the roof.
+    const bucket=car.id!=='hatch';
     const seatSections = [
       [cushionY-.055,.135,.064,frontZ+.035],
       [cushionY+.075,.185,.076,frontZ+.026],
       [mix(cushionY,seatHeight,.47),.196,.080,frontZ-.056],
-      [mix(cushionY,seatHeight,.71),.213,.068,frontZ-.105],
-      [mix(cushionY,seatHeight,.79),.171,.050,frontZ-.127],
-      [mix(cushionY,seatHeight,.82),.057,.037,frontZ-.132],
-      [mix(cushionY,seatHeight,.865),.101,.048,frontZ-.133],
-      [mix(cushionY,seatHeight,.95),.105,.048,frontZ-.147],
+      [mix(cushionY,seatHeight,.71),bucket?.222:.213,.068,frontZ-.105],
+      [mix(cushionY,seatHeight,.79),bucket?.190:.171,.050,frontZ-.127],
+      [mix(cushionY,seatHeight,.82),bucket?.139:.057,.037,frontZ-.132],
+      [mix(cushionY,seatHeight,.865),bucket?.123:.101,.048,frontZ-.133],
+      [mix(cushionY,seatHeight,.95),bucket?.111:.105,.048,frontZ-.147],
       [seatHeight-.011,.087,.041,frontZ-.149],
       [seatHeight-.003,.062,.031,frontZ-.150],
       [seatHeight,.008,.008,frontZ-.150]
     ];
     const seat = seatLoft(body,'sport_seat',m.textile,x,seatSections);
+    seatTrim(body,m,seat,car.id,cushionY,seatHeight);
     for (const angle of [.20,Math.PI-.20]) {
       const piping = steps(20).map(t => seat(angle,mix(cushionY+.04,seatHeight-.14,t)));
       bead(body,'seat_welt',m.piping,piping,.005,6);

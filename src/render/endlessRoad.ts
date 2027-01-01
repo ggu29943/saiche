@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { AssetManager } from '@/assets/assetManager';
 import { hash2, valueNoise } from '@/math/noise';
 import { get } from '@/game/settings';
-import { EndlessRailMotion, endlessRailPosition } from '@/game/endlessRailMotion';
+import { EndlessRailMotion } from '@/game/endlessRailMotion';
 import type { TrackMaterials } from './materials';
 import type { Quality } from './quality';
 import type { CanopyLight } from './foliage';
@@ -11,6 +11,7 @@ import { endlessRiverGeometry, endlessRiverMaterial } from './endlessRiver';
 import { endlessForest, forestCover, TREE_NAMES, type EndlessTree } from './endlessForest';
 import { riverReflection } from './riverReflection';
 import { electrify } from './railway';
+import { rollingStock } from './rollingStock';
 import { riverBanks, type BankMaps } from './riverBanks';
 import { smoothstep as smooth } from '@/math/scalar';
 
@@ -110,7 +111,18 @@ export function endlessTrees(index:number, ground=terrainGrid(index).ground): En
       const halfWidth = 12 + 3*hash2(index,band,150);
       // A forward-looking ray crosses the outer row several metres later.
       const forward = x < -19 ? 9 : 0;
-      if (z > center-halfWidth && z < center+halfWidth+forward) x = -39 - 6*hash2(index,j,151);
+      if (z > center-halfWidth && z < center+halfWidth+forward) {
+        x = -39 - 6*hash2(index,j,151);
+      } else {
+        // Leave short groups of mature firs between wide stretches of
+        // saplings. The two staggered rows must open onto the same track.
+        const start = band*100;
+        const at = center-start < 50 ? 80 : 20;
+        const grove = index===0 && band===0 ? 51 : start+at+12*(hash2(index,band,153)-.5);
+        const young = .067 + .047*hash2(index,j,154);
+        const edge = 8 + 5*hash2(index,band,155);
+        scale += (young-scale)*smooth(edge-2,edge+6,Math.abs(z-grove));
+      }
     }
     let y=ground(x,worldZ);
     if (road && x>0 && y<=WATER_Y+.75) { x=14.3; y=ground(x,worldZ); }
@@ -280,16 +292,7 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     const stripe=new THREE.Mesh(box,line);stripe.scale.set(3.02,.32,locomotive?14:19);stripe.position.y=2.4;group.add(stripe);
     return group;
   };
-  const ordinary=new THREE.Group(), highSpeed=new THREE.Group();
-  ordinary.name='endless-ordinary-train';highSpeed.name='endless-highspeed-train';
-  ordinary.add(engine??fallbackCar(true));
-  for(let i=0;i<5;i++){ const car=coach?.clone(true)??fallbackCar(false);car.position.z=-19.5-i*21;ordinary.add(car); }
-  highSpeed.add(highCab??fallbackCar(true));
-  for(let i=1;i<=4;i++){const car=highCoach?.clone(true)??fallbackCar(false);car.position.z=-25.6*i;highSpeed.add(car);}
-  const tail=highCab?.clone(true)??fallbackCar(true);
-  tail.position.z=-25.6*5;tail.rotation.y=Math.PI;highSpeed.add(tail);
-  train.add(ordinary,highSpeed);
-  train.traverse(o=>{if(o instanceof THREE.Mesh){o.castShadow=true;o.receiveShadow=true;}});
+  const updateTrain = rollingStock(train, light, RAIL_X, fallbackCar, engine, coach, highCab, highCoach);
 
   const pose=new THREE.Object3D();
   function instances(parent:THREE.Group, geometry:THREE.BufferGeometry, mat:THREE.Material|THREE.Material[], boxes:Box[], name:string) {
@@ -446,9 +449,6 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
   const initialRailMotion=new EndlessRailMotion();
   let lastCenter=NaN,lastRadius=0,lastZ=0;
   function update(z:number,dt:number,motion:Readonly<EndlessRailMotion> = initialRailMotion){
-    const rail=get().endlessRail;
-    ordinary.visible=rail==='train';highSpeed.visible=rail==='highSpeed';
-    train.userData.rail=rail;train.userData.speedKmh=motion.speedKmh;
     riverTime.value=(riverTime.value+Math.max(0,dt))%2000;
     const radius=quality==='low'?4:5,center=Math.floor(z/ROAD_CHUNK);
     if(center!==lastCenter||radius!==lastRadius){
@@ -468,7 +468,7 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
       }
     }
     lastZ=z;
-    train.position.set(RAIL_X,.36,endlessRailPosition(motion.travel,z));
+    updateTrain(get().endlessRail, motion, z, dt);
   }
   function setQuality(next: Quality) {
     pending = undefined;

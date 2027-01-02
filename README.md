@@ -2,6 +2,12 @@
 
 一款可在浏览器里直接玩的写实拟真赛车游戏，支持用键盘、手柄或触屏驾驶三辆车，在两条原创赛道上跑单人计时赛或参加最多 8 人的联机比赛，还可以用分享码交换最佳圈录像。
 
+## 许可证 / Licensing
+
+- 源代码以 [MIT License](LICENSE) 授权；范围与例外详见 [LICENSE-SCOPE.md](LICENSE-SCOPE.md)。
+- 原创建模资源单独适用 [模型资源版权保留声明](public/assets/MODEL-LICENSE.md)（All Rights Reserved），不属于 MIT 授权。本游戏仍允许正常下载、安装与游玩。
+- 既往版本已合法获得的许可不受本次调整影响。第三方素材继续遵循其原许可（见 [素材出处](docs/CREDITS.md)）。
+
 ## 运行方式
 
 使用 Node.js 22 和 npm 10。在仓库根目录安装依赖并启动开发服务器。

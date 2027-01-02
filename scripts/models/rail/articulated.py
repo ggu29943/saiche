@@ -19,6 +19,9 @@ ENGINES = [('Rear', -4.81, tau*.20, .235, 1.015),
            ('Front', 3.48, -tau*.10, 9.536, 1.53)]
 LEADING = (8.608, 11.088)
 TRAILING = (-10.632, -8.696)
+# Wheelset name, tread radius, axle stations, frame centre and spring seat.
+CARRYING = [('Leading', .4572, LEADING, 9.848, 1.04),
+            ('Trailing', .5334, TRAILING, -9.686, 1.26)]
 TENDER = (-15.092, -17.046, -19.806, -21.258, -22.710, -24.162, -25.614)
 
 
@@ -28,7 +31,6 @@ def wheel_pair(loco, label, radius, centres, phases=None):
     pair.tilt = angles[0]
     for i, z in enumerate(centres[1:], 1):
         pair.instances.append((label+str(i), (0, radius, z), angles[i]))
-    pair.cylinder((0, 0, 0), X, .109, 1.661, DARK, 10)
     return pair
 
 
@@ -57,6 +59,7 @@ def drivers(loco):
     centres = [z+i*PITCH for _,z,*_ in ENGINES for i in (-1,0,1,2)]
     phases = [phase for _,_,phase,*_ in ENGINES for _ in range(4)]
     pair = wheel_pair(loco, 'Drivers', R, centres, phases)
+    pair.cylinder((0, 0, 0), X, .109, 1.661, DARK, 10)
     for side in SIDES:
         pair.lathe((side*.76, 0, 0), X, [(-.088,.767),(-.088,R),(.088,R),(.088,.767),
                                           (-.088,.767)], RIM, 40, False)
@@ -77,26 +80,84 @@ def drivers(loco):
         pair.cylinder((side*.984,dy,dz), X, .097, .27, RIM, 12)
 
 
+def carrying_axle(pair, radius, journal):
+    # Turned axle, collars and inner wheel webs rotate as a single wheelset.
+    # The narrower journals continue through the backs of the fixed boxes.
+    profile = [(.415,.101),(.525,.121),(.57,.152),(.627,.152),(.656,.188),
+               (.711,.188),(.738,.096),(journal+.041,.096)]
+    pair.lathe((0,0,0), X, [(-x,r) for x,r in reversed(profile)] + profile, STEEL, 12, False)
+    for s in SIDES:
+        pair.cylinder((s*.581,0,0), X, .162,.034,RIM,12,caps=False)
+        pair.cylinder((s*.653,0,0), X, .207,.067,WEB,16,.012)
+        pair.cylinder((s*.76,0,0), X, radius, .167, STEEL, 20)
+        pair.cylinder((s*.847,0,0), X, radius-.037, .043, DARK, 20)
+        pair.cylinder((s*.869,0,0), X, radius-.132, .039, WEB, 16)
+        pair.cylinder((s*.676,0,0), X, radius-.052,.027,DARK,20)
+        pair.cylinder((s*.887,0,0), X, .166,.053,STEEL,14,.009)
+        for i in range(8):
+            y, z = .246*cos(i*tau/8), .246*sin(i*tau/8)
+            # The shallow dark recesses sit on the web. Only their outer faces show.
+            pair.face(((s*.89, y+.065*cos(j*tau/6), z+.065*sin(j*tau/6)) for j in range(6)),
+                      SOOT, flip=s < 0)
+
+
+def axle_box(loco, side, x, y, z):
+    p, b = loco.paint, loco.steel
+    # Dust sleeve, cast journal box, retaining strap and bolted inspection cover.
+    b.cylinder((side*(x+.9)/2,y,z), X, .135,x-.9,SOOT,12,caps=False)
+    p.box((side*(x+.04),y+.015,z),(.208,.36,.352),WEB,.062,X)
+    for sign in SIDES:
+        b.box((side*(x+.057),y+.029,z+sign*.197),(.139,.426,.052),DARK)
+    b.box((side*(x+.051),y-.18,z),(.165,.048,.458),STEEL)
+    b.box((side*(x+.026),y+.238,z),(.195,.099,.473),WEB)
+    b.cylinder((side*(x+.153),y,z),X,.143,.04,STEEL,14,.008)
+    p.cylinder((side*(x+.179),y,z),X,.105,.033,DARK,14,.008)
+    b.cylinder((side*(x+.197),y,z),X,.064,.014,STEEL,10)
+    for i in range(4):
+        a = tau*(i+.5)/4
+        b.cylinder((side*(x+.175),y+.119*cos(a),z+.119*sin(a)),X,.014,.024,RIM,6)
+
+
+def truck_frame(loco, r, axles):
+    p, b = loco.paint, loco.steel
+    mid = sum(axles)/2
+    # The transverse bolster carries the pivot between the two axles. The
+    # inboard longitudinals arch over the axle shafts, leaving them free to roll.
+    p.box((0,r+.063,mid),(2.086,.254,.446),WEB,.051,X)
+    p.cylinder((0,r+.214,mid),Y,.29,.495,DARK,16)
+    b.cylinder((0,r-.086,mid),Y,.239,.067,STEEL,16,.011)
+    b.cylinder((0,r-.132,mid),Y,.127,.054,WEB,12)
+    for side in SIDES:
+        x = side*.43
+        p.box((x,r+.092,mid),(.155,.224,.592),WEB)
+        for z in axles:
+            sign = 1 if z > mid else -1
+            b.bar((x,r+.103,mid+sign*.19),(x,r+.27,z-sign*.21),.156,WEB,.17)
+            p.box((x,r+.276,z),(.156,.17,.506),WEB,.045,X)
+            # Brake hangers and their cross-shaft lie inboard of the treads.
+            k = z-sign*(r+.091)
+            b.bar((x,r+.286,z),(x,r-.054,k),.058,STEEL,.077)
+            p.box((side*.647,r-.015,k),(.11,.272,.108),SOOT,.032,X)
+            b.bar((side*.317,r-.064,k),(side*.191,r-.08,mid),.044,STEEL,sides=6)
+    for z in axles:
+        sign = 1 if z > mid else -1
+        p.box((0,r+.3,z+sign*.183),(1.017,.146,.129),DARK)
+        b.cylinder((0,r-.057,z-sign*(r+.091)),X,.044,1.269,STEEL,8,caps=False)
+
+
 def trucks(loco):
     paint, metal = loco.paint, loco.steel
-    for label, radius, axles in [('Leading',.4572,LEADING), ('Trailing',.5334,TRAILING),
-                                 ('TenderWheel',.5334,TENDER)]:
+    for label, radius, axles, *_ in [*CARRYING, ('TenderWheel',.5334,TENDER)]:
         pair = wheel_pair(loco, label, radius, axles)
+        x = 1.104 if label == 'TenderWheel' else .994
+        carrying_axle(pair, radius, x)
+        if label != 'TenderWheel':
+            truck_frame(loco, radius, axles)
         for side in SIDES:
-            pair.cylinder((side*.76,0,0), X, radius, .167, STEEL, 20)
-            pair.cylinder((side*.847,0,0), X, radius-.037, .043, DARK, 20)
-            pair.cylinder((side*.869,0,0), X, radius-.132, .039, WEB, 16)
-            for i in range(8):
-                y, z = .246*cos(i*tau/8), .246*sin(i*tau/8)
-                pair.cylinder((side*.891,y,z), X, .065, .019, SOOT, 6)
-            x = 1.104 if label == 'TenderWheel' else .982
-            length = axles[-1]-axles[0]
             for z in axles:
-                metal.cylinder((side*x,radius,z), X, .147, (x-.86)*2+.126, WEB, 12)
-                paint.box((side*x,radius+.046,z), (.145,.355,.38), DARK,.038,X)
-                metal.cylinder((side*(x+.112),radius,z), X, .101,.115,STEEL,10)
-                metal.box((side*x,radius+.262,z), (.195,.138,.462), WEB)
+                axle_box(loco, side, x, radius, z)
             if label != 'TenderWheel':
+                length = axles[-1]-axles[0]
                 paint.box((side*x, radius+.09, sum(axles)/2), (.128,.148,length+.56), DARK)
                 for s in SIDES:
                     metal.bar((side*x,radius+.136, sum(axles)/2+s*.48),
@@ -215,8 +276,10 @@ def running_gear(loco):
                 p.box((side*.729,1.738,k),(.249,.127,.877),SOOT)
                 p.bar((side*.641,1.916,k-.285),(side*.64,1.013,k-.55),.156,DARK)
     # Equalisers connect both carrying trucks to the load-bearing frame.
-    for z, axles, y in [(-9.686,TRAILING,1.26),(9.848,LEADING,1.04)]:
-        p.box((0,y,z),(1.28,1.001,4.85),DARK)
+    for _, radius, axles, z, y in CARRYING:
+        underside = radius+.413
+        top = y+.5005
+        p.box((0,(underside+top)*.5,z),(1.28,top-underside,4.85),DARK)
         for s in SIDES:
             p.box((s*.971,y+.129,z),(.24,.343,4.437),DARK,.068,X)
             for k in axles:

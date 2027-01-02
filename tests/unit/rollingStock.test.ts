@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
-import { BackSide, Box3, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, ShaderMaterial, Vector3 } from 'three';
+import { BackSide, Box3, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Raycaster, ShaderMaterial, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { EndlessRailMotion } from '@/game/endlessRailMotion';
@@ -64,6 +64,32 @@ test('the packed engine has a 4-8-8-4 wheel arrangement ahead of the separate te
   for (let i=1; i<z.length; i++) {
     if (i===4) expect(z[i]-z[i-1]).toBeGreaterThan(2*.8636+1.01);
     else expect(z[i]-z[i-1]).toBeCloseTo(1.8288,3);
+  }
+});
+
+test('both carrying trucks have axle shoulders, outboard journals and a central pivot under the frame', async () => {
+  const loco = await stock('locomotive');
+  loco.updateMatrixWorld();
+  const up = new Vector3(0, 1, 0);
+  for (const label of ['Leading', 'Trailing']) {
+    const pairs = loco.children.filter(node => node.name.startsWith(label));
+    expect(pairs).toHaveLength(2);
+    for (const wheel of pairs) {
+      const { y, z } = wheel.position;
+      for (const side of [-1, 1]) {
+        // The forged shoulder turns with the wheel. The outer bearing stays on the frame.
+        const shoulder = new Raycaster(new Vector3(.6 * side, 0, z), up).intersectObject(wheel)[0];
+        expect(shoulder.point.y).toBeLessThan(y - .14);
+        const journal = new Raycaster(new Vector3(2 * side, y, z), new Vector3(-side, 0, 0))
+          .intersectObject(loco)[0];
+        expect(journal.object).not.toBe(wheel);
+        expect(journal.point.x * side).toBeGreaterThan(1.16);
+      }
+    }
+    const centre = pairs[0].position.clone().lerp(pairs[1].position, .5);
+    const pivot = new Raycaster(new Vector3(0, 0, centre.z), up).intersectObject(loco)[0];
+    expect(pivot.point.y).toBeGreaterThan(0);
+    expect(pivot.point.y).toBeLessThan(centre.y);
   }
 });
 

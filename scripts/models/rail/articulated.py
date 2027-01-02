@@ -55,12 +55,35 @@ def cast_web(pair, side, a):
         outer = inner
 
 
+def driving_box(loco, x, z):
+    # Driving wheels have their rods outside. Fit a split bearing inside each
+    # wheel, with its bronze bush facing the centre of the engine bed.
+    p, b = loco.paint, loco.steel
+    side = 1 if x > 0 else -1
+    p.box((x,R+.007,z),(.288,.41,.408),WEB,.073,X)
+    b.cylinder((side*.342,R,z),X,.178,.044,STEEL,14)
+    b.cylinder((side*.319,R,z),X,.142,.027,BRONZE,14)
+    # Pedestal jaws straddle the box. A removable keeper and oil sump hang below.
+    for d in SIDES:
+        k = z+d*.239
+        p.box((x,R+.045,k),(.266,.522,.072),DARK)
+        b.box((x,R-.15,k),(.301,.079,.105),WEB)
+        b.cylinder((x,R-.288,k),Y,.036,.046,STEEL,6)
+    b.box((x,R-.24,z),(.265,.069,.569),WEB,.021,X,1)
+    b.box((x,R-.282,z),(.182,.046,.303),STEEL,.025,Y,1)
+    b.cylinder((x,R-.312,z),Y,.039,.026,DARK,6)
+
+
 def drivers(loco):
     centres = [z+i*PITCH for _,z,*_ in ENGINES for i in (-1,0,1,2)]
     phases = [phase for _,_,phase,*_ in ENGINES for _ in range(4)]
     pair = wheel_pair(loco, 'Drivers', R, centres, phases)
-    pair.cylinder((0, 0, 0), X, .109, 1.661, DARK, 10)
+    pair.cylinder((0, 0, 0), X, .114, 1.661, STEEL, 12, caps=False)
     for side in SIDES:
+        pair.cylinder((side*.285,0,0),X,.135,.044,WEB,12)
+        pair.cylinder((side*.667,0,0),X,.178,.061,DARK,12)
+        for z in centres:
+            driving_box(loco, side*.49, z)
         pair.lathe((side*.76, 0, 0), X, [(-.088,.767),(-.088,R),(.088,R),(.088,.767),
                                           (-.088,.767)], RIM, 40, False)
         pair.lathe((side*.805, 0, 0), X, [(-.068,.733),(-.068,.80),(.068,.80),
@@ -238,7 +261,11 @@ def running_gear(loco):
     for key, z, phase, chest, width in ENGINES:
         rods(loco,key,z,phase)
         # Articulated engine beds stop short of the central cylinder block.
-        p.box((0,1.416,z+1.016),(1.317,.952,7.255),SOOT)
+        p.box((0,1.522,z+1.016),(1.317,.74,7.255),SOOT)
+        for side in SIDES:
+            p.box((side*.49,1.123,z+1.016),(.289,.141,7.255),DARK)
+        for offset in (-.5,.5,1.5):
+            p.box((0,1.106,z+offset*PITCH),(.824,.134,.157),WEB)
         p.box((0,1.206,chest),(2.411,1.195,width-.092),DARK,.08)
         p.box((0,1.83,chest),(2.828,.431,width+.067),WEB,.066)
         for side in SIDES:

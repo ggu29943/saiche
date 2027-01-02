@@ -93,6 +93,25 @@ test('both carrying trucks have axle shoulders, outboard journals and a central 
   }
 });
 
+test('all eight driver axles have fixed inboard axleboxes clear of the moving wheel backs', async () => {
+  const loco = await stock('locomotive');
+  loco.updateMatrixWorld();
+  const drivers = loco.children.filter(node => node.name.startsWith('Drivers'));
+  expect(drivers).toHaveLength(8);
+  for (const wheel of drivers) {
+    const { y, z } = wheel.position;
+    for (const side of [-1, 1]) {
+      const below = (x: number) => new Raycaster(new Vector3(side * x, 0, z), new Vector3(0, 1, 0))
+        .intersectObject(loco)[0];
+      const box = below(.49);
+      expect(box.object).not.toBe(wheel);
+      expect(box.point.y).toBeLessThan(y - .22);
+      expect(below(.21).object).toBe(wheel);
+      expect(below(.76).object).toBe(wheel);
+    }
+  }
+});
+
 function joint(root: Group, name: string, i: number) {
   const batch = root.getObjectByName(name) as InstancedMesh;
   const position = new Vector3(), rotation = new Quaternion(), matrix = new Matrix4();

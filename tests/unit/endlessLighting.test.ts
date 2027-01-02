@@ -1,7 +1,8 @@
 import { expect, test, vi } from 'vitest';
 import * as THREE from 'three';
 import { endlessRiverMaterial, RIVER_WARP } from '@/render/endlessRiver';
-import { forestCover, type EndlessTree } from '@/render/endlessForest';
+import { forestCover, TREE_NAMES, type EndlessTree } from '@/render/endlessForest';
+import { treeSize } from '@/track/trees';
 import { reflectCamera, riverReflection, scissorRiver } from '@/render/riverReflection';
 import { QUALITY } from '@/render/quality';
 import { buildEndlessRoad, ROAD_CHUNK, endlessTrees } from '@/render/endlessRoad';
@@ -113,6 +114,10 @@ test('the two rows leave shared train sightlines without moving the trees into e
     expect(near.length).toBeLessThan(trees.length);
     expect(near.length).toBeGreaterThan(trees.length * .6);
     expect(trees.every(t => t.x <= -39 || (t.x >= -21 && t.x <= -15))).toBe(true);
+    const height=(t:EndlessTree)=>treeSize(TREE_NAMES[t.variant]).height*t.scale;
+    // Check the full tree fallback as well as the clear gaps between plants.
+    expect(Math.max(...near.map(height))).toBeLessThan(1.55);
+    expect(trees.some(t=>t.x<=-39 && height(t)>7)).toBe(true);
     for (let start=0; start<ROAD_CHUNK; start+=100) {
       const z = [start, ...near.map(t=>t.z).filter(z=>z>start && z<start+100), start+100].sort((a,b)=>a-b);
       expect(z.some((x,i) => i>0 && x-z[i-1] >= 20)).toBe(true);

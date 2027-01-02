@@ -56,7 +56,7 @@ function rosette() {
 
 interface Plant {
   x:number; y:number; z:number; width:number; height:number;
-  kind:number; tone:number;
+  kind:number; tone:number; castShadow:boolean;
 }
 
 // One draw for each visible cell, including flowers, straw, scrub and
@@ -64,11 +64,11 @@ interface Plant {
 export class Understory {
   private readonly tiles = new Map<number,Plant[]>();
 
-  add(x:number,y:number,z:number,width:number,height:number,kind:number,tone:number) {
+  add(x:number,y:number,z:number,width:number,height:number,kind:number,tone:number,castShadow=false) {
     const key=Math.floor(x/88)*4096+Math.floor(z/88);
     let tile=this.tiles.get(key);
     if(!tile){ tile=[]; this.tiles.set(key,tile); }
-    tile.push({x,y,z,width,height,kind,tone});
+    tile.push({x,y,z,width,height,kind,tone,castShadow});
   }
 
   build(material: MeshLambertMaterial, quality:Quality, offsetZ=0) {
@@ -82,6 +82,7 @@ export class Understory {
       const mesh=new InstancedMesh(g,material,batch.length);
       mesh.name='meadow';
       mesh.receiveShadow=true;
+      mesh.castShadow=batch.some(p=>p.castShadow);
       const lod=new LOD();
       for(const p of batch){ lod.position.x+=p.x; lod.position.z+=p.z; lod.position.y+=p.y; }
       lod.position.divideScalar(batch.length);

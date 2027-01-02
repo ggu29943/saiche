@@ -103,8 +103,8 @@ export function endlessTrees(index:number, ground=terrainGrid(index).ground): En
   const trees:EndlessTree[]=[];
   const add=(j:number,x:number,z:number,scale:number,road:boolean)=>{
     const worldZ=index*ROAD_CHUNK+z;
-    // 规格未指定：每百米在铁路侧留一处错开的观景空隙。两排近树共用同一
-    // 空隙，把挡在路与列车之间的树移至铁轨后方，山坡林线仍然连续。
+    // A gap across both rows lets the bogies and connecting rods show.
+    // The mature trees continue on the far side of the railway.
     if (road && x < 0) {
       const band = Math.floor(z/100);
       const center = index===0 && band===0 ? 16 : band*100 + 25 + 52*hash2(index,band,148);
@@ -114,14 +114,10 @@ export function endlessTrees(index:number, ground=terrainGrid(index).ground): En
       if (z > center-halfWidth && z < center+halfWidth+forward) {
         x = -39 - 6*hash2(index,j,151);
       } else {
-        // Leave short groups of mature firs between wide stretches of
-        // saplings. The two staggered rows must open onto the same track.
-        const start = band*100;
-        const at = center-start < 50 ? 80 : 20;
-        const grove = index===0 && band===0 ? 51 : start+at+12*(hash2(index,band,153)-.5);
-        const young = .067 + .047*hash2(index,j,154);
-        const edge = 8 + 5*hash2(index,band,155);
-        scale += (young-scale)*smooth(edge-2,edge+6,Math.abs(z-grove));
+        // Group low growth along the cutting. Even the tallest tree
+        // fallback (11.6 m) must stay below the windows at this scale.
+        const density = smooth(-.74,.68,valueNoise(x/10,worldZ/26,153));
+        scale = .048 + .048*density + .036*hash2(index,j,154);
       }
     }
     let y=ground(x,worldZ);
@@ -383,20 +379,28 @@ export async function buildEndlessRoad(scene:THREE.Scene, assets:AssetManager, m
     const batches=new Map<string,EndlessTree[]>(),forestBatches=new Map<string,EndlessTree[]>();
     const {ground} = grid;
     yield;
-    const {rocks:skerries,detail}=yield* banks(group,index,ground,quality);
-    const prepare=chunkDetail(group,land,detail);
     const trees = endlessTrees(index,ground);
     yield;
-    const mirrored = trees.filter(t=>t.x>=-168 && t.x<=280 && cards[t.variant]);
-    const reflectionTrees = forest.tile(mirrored,true);
-    yield;
+    // Render the low band in the existing verge batches. Keep the planting
+    // points for reflections, ground cover and the missing-atlas fallback.
+    const shrubs:EndlessTree[]=[];
     for(const tree of trees){
       const road=tree.cell.startsWith('road');
+      if(maps?.brush && road && tree.x>RAIL_X && tree.x<0){
+        shrubs.push(tree);
+        continue;
+      }
       if(!road&&!cards[tree.variant])continue;
       const target=road?batches:forestBatches,key=road?tree.cell+':'+tree.variant:tree.cell;
       const batch=target.get(key);
       if(batch)batch.push(tree);else target.set(key,[tree]);
     }
+    yield;
+    const {rocks:skerries,detail}=yield* banks(group,index,ground,quality,shrubs);
+    const prepare=chunkDetail(group,land,detail);
+    const mirrored = trees.filter(t=>t.x>=-168 && t.x<=280 && cards[t.variant]);
+    const reflectionTrees = forest.tile(mirrored,true);
+    yield;
     // 规格未指定：每步最多准备 8 批单面树，或 4 批带独立阴影的近树。
     let count = 0;
     for (const batch of forestBatches.values()) {

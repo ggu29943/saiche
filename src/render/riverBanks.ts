@@ -7,6 +7,7 @@ import { boulder, graniteRidge, stoneMaterial, type HeightAt } from './geology';
 import type { TrackMaterials } from './materials';
 import type { Quality } from './quality';
 import { brushMaterial, Understory } from './understory';
+import type { EndlessTree } from './endlessForest';
 
 export interface BankMaps {
   brush:Texture | null;
@@ -37,7 +38,7 @@ export function riverBanks(mats:TrackMaterials, maps:BankMaps|undefined,
   if(brush)sharedMats.add(brush);
   const pose=new Object3D();
 
-  return function* plant(group:Group,index:number,ground:HeightAt,quality:Quality) {
+  return function* plant(group:Group,index:number,ground:HeightAt,quality:Quality,shrubs:readonly EndlessTree[]) {
     const plants=brush ? new Understory():null;
     const offset=index*length, rng=mulberry32(12752+index);
     const rocks=new InstancedMesh(scree,stone,400);
@@ -108,8 +109,20 @@ export function riverBanks(mats:TrackMaterials, maps:BankMaps|undefined,
           if (thicket<-.25)continue;
           const x=(12.05+rng()*6.8)*side, y=ground(x,z+offset);
           const type=rng()<.44 ? 2 : rng()<.47 ? 0 : 1;
-          const h=(type===2 ? 1.48 : .6)*(.58+rng()*.75)*(.98+.46*thicket);
+          const h=(type===2 && side>0 ? 1.48 : .6)*(.58+rng()*.75)*(.98+.46*thicket);
           if(y>level+.2 && Math.abs(x)-h>10.4)plants.add(x,y-.06,z,h*1.61,h,type,rng());
+        }
+      }
+      // Keep the line of sight above the rail embankment. Use the existing
+      // verge tiles and mix grasses around the off-centre woody core.
+      for(const p of shrubs){
+        const h=p.scale*10.1;
+        const kind=h>1 && p.variant===0 ? 3 : 2;
+        plants.add(p.x,p.y+.05,p.z,h*(1.36+rng()),h,kind,rng(),true);
+        for(const side of [-1,1]){
+          const x=p.x+(rng()-.5)*1.38,z=p.z+side*(.36+rng())*h;
+          const size=h*(.28+.47*rng());
+          plants.add(x,ground(x,offset+z)-.04,z,1.9*size,size,rng()<.38?2:1,rng());
         }
       }
       yield;

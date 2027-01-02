@@ -173,6 +173,15 @@ test('passenger stock is instanced and a paused switch leaves only the right lig
   expect(express.visible).toBe(true);
   expect((express.getObjectByName('ArrowTrailer') as InstancedMesh).count).toBe(4);
   expect((express.getObjectByName('Collector') as InstancedMesh).count).toBe(2);
+  const shells: Mesh<BufferGeometry, MeshStandardMaterial>[] = [];
+  express.traverse(part => {
+    if (part instanceof Mesh && ['Arrow', 'ArrowTrailer'].includes(part.name)) shells.push(part);
+  });
+  expect(shells).toHaveLength(3);
+  for (const shell of shells) {
+    expect(shell.castShadow && shell.receiveShadow).toBe(true);
+    expect(shell.material.shadowSide).toBe(BackSide);
+  }
   const lamps: Color[] = [];
   express.traverse(part => {
     if (part instanceof Mesh && part.name === 'ArrowBeams') lamps.push(part.material.emissive);

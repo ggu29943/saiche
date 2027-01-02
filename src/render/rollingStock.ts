@@ -106,6 +106,16 @@ function coaches(parent: THREE.Group, stock: THREE.Group | null, service: Endles
   });
 }
 
+// The closed shells are exported with double-sided paint. Casting both
+// sides puts the lit skin into its own shadow at grazing sun angles.
+function castFromInside(model: THREE.Group) {
+  model.traverse(part => {
+    if (part instanceof THREE.Mesh && part.material instanceof THREE.MeshStandardMaterial) {
+      part.material.shadowSide = THREE.BackSide;
+    }
+  });
+}
+
 export function rollingStock(
   train: THREE.Group, light: CanopyLight, railX: number, fallback: (engine: boolean) => THREE.Group,
   engine: THREE.Group | null, coach: THREE.Group | null, cab: THREE.Group | null, trailer: THREE.Group | null,
@@ -115,13 +125,9 @@ export function rollingStock(
   express.name = 'endless-highspeed-train';
   steam.add(engine ?? fallback(true));
   const drive = engine?.getObjectByName('BigBoy') ? steamGear(engine) : null;
-  // The boiler is a closed hull. Its double-sided GLB finish would otherwise
-  // shadow its own sunlit surface in diagonal bands at grazing angles.
-  if (drive && engine) engine.traverse(part => {
-    if (part instanceof THREE.Mesh && part.material instanceof THREE.MeshStandardMaterial) {
-      part.material.shadowSide = THREE.BackSide;
-    }
-  });
+  if (drive && engine) castFromInside(engine);
+  if (cab) castFromInside(cab);
+  if (trailer) castFromInside(trailer);
   coaches(steam, coach, 'train', () => fallback(false), !!drive);
   express.add(cab ?? fallback(true));
   coaches(express, trailer, 'highSpeed', () => fallback(false));

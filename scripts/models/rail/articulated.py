@@ -7,8 +7,8 @@ the back. The two engines are quartered internally, not locked together.
 from math import asin, atan2, cos, hypot, sin, sqrt, tau
 from mesh import X, Y, Z, SIDES
 
-SOOT, DARK, WEB = 0x15181c, 0x33383d, 0x626972
-RIM, STEEL, PLATE = 0xa6a8a6, 0x818b91, 0xd7d3c4
+SOOT, DARK, WEB = 0x15181c, 0x33383d, 0x363f49
+RIM, STEEL, PLATE = 0xbcbcb2, 0x818b91, 0xd7d3c4
 OIL, BRONZE = 0x2d302f, 0xaa8250
 R = .8636
 PIN = .4064

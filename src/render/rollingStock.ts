@@ -124,7 +124,7 @@ export function rollingStock(
   steam.name = 'endless-ordinary-train';
   express.name = 'endless-highspeed-train';
   steam.add(engine ?? fallback(true));
-  const drive = engine?.getObjectByName('BigBoy') ? steamGear(engine) : null;
+  const drive = engine?.getObjectByName('Drivers7') ? steamGear(engine) : null;
   if (drive && engine) castFromInside(engine);
   if (cab) castFromInside(cab);
   if (trailer) castFromInside(trailer);

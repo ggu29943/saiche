@@ -160,7 +160,7 @@ test('passenger stock is instanced and a paused switch leaves only the right lig
   const ordinary = root.getObjectByName('endless-ordinary-train')!;
   const express = root.getObjectByName('endless-highspeed-train')!;
   const plume = ordinary.getObjectByName('StackSteam') as Mesh<BufferGeometry, ShaderMaterial>;
-  const boiler = ordinary.getObjectByName('BigBoy') as Mesh<BufferGeometry, MeshStandardMaterial>;
+  const boiler = ordinary.getObjectByName('AL16') as Mesh<BufferGeometry, MeshStandardMaterial>;
   expect(boiler.castShadow && boiler.receiveShadow).toBe(true);
   expect(boiler.material.shadowSide).toBe(BackSide);
   const age = plume.material.uniforms.age.value;
